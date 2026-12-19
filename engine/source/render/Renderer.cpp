@@ -81,14 +81,7 @@ namespace solar
 		// Instances the buffer starts with, before any frame has asked for more
 		constexpr int initialInstanceCapacity = 64;
 
-		// Validation layers are expensive, so they are off in Shipping. NDEBUG is a
-		// stand-in until the SE_ feature flags exist: Debug and Development strip it,
-		// Shipping defines it.
-#ifdef NDEBUG
-		constexpr bool enableGpuDebug = false;
-#else
-		constexpr bool enableGpuDebug = true;
-#endif
+		constexpr bool enableGpuDebug = SOLAR_GPU_VALIDATION_ENABLED;
 
 		// TODO: This will need to change/be ripped out
 		//

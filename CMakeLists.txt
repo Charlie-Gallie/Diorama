@@ -101,6 +101,9 @@ target_compile_definitions(solar_flags INTERFACE
     SOLAR_LOG_TRACE_ENABLED=$<IF:$<CONFIG:Shipping>,0,1>
 
     SOLAR_ASSERTS_ENABLED=$<IF:$<CONFIG:Shipping>,0,1>
+
+    # The validation layers slow every frame down, so frame times are only representative with this off
+    SOLAR_GPU_VALIDATION_ENABLED=$<IF:$<CONFIG:Shipping>,0,1>
 )
 
 # --- Warnings ---
