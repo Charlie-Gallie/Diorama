@@ -4,6 +4,7 @@ project(SolarEngine VERSION 0.1.0 LANGUAGES C CXX) # Using C for SDL3
 
 set(CMAKE_CXX_STANDARD 20) # Set C++20
 set(CMAKE_CXX_STANDARD_REQUIRED ON) # Fail if C++20 isn't available
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF) # No C++20 named modules are used, and scanning for them costs a step per file
 set(CMAKE_CXX_EXTENSIONS OFF) # Disable MSVC extensions so that it still compiles on Linux
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -183,6 +184,9 @@ target_compile_definitions(solar_flags INTERFACE
 
     # The validation layers slow every frame down, so frame times are only representative with this off
     SOLAR_GPU_VALIDATION_ENABLED=$<IF:$<CONFIG:Shipping>,0,1>
+
+    # Saving a module's source rebuilds it while the game runs. Needs the source tree and the compiler, so never shipped
+    SOLAR_MODULE_REBUILD_ENABLED=$<IF:$<CONFIG:Shipping>,0,1>
 )
 
 # --- Warnings ---
@@ -211,20 +215,28 @@ add_custom_target(game_assets ALL
 # --- Modules ---
 # mods/ is compiled to WebAssembly by wasi-sdk, so it is a CMake project of its own, built from this one.
 # Built every time, which costs next to nothing because Ninja inside it decides what is out of date.
-# The .wasm files land beside the executable, where the engine looks for them
+# The .wasm files land beside the executable, which is where a shipped game finds them. Dev builds read
+# them straight from the module build instead, so a rebuild while the game runs needs no copy step
+# The engine runs this build itself when module sources change, so it needs to know where it is and
+# where the .wasm files appear
+set(SOLAR_MODULE_BUILD_DIR "${CMAKE_BINARY_DIR}/mods")
+set(SOLAR_MODULE_OUTPUT_DIR "${SOLAR_MODULE_BUILD_DIR}/out")
+
 include(ExternalProject)
 ExternalProject_Add(mods
     SOURCE_DIR "${CMAKE_SOURCE_DIR}/mods"
-    BINARY_DIR "${CMAKE_BINARY_DIR}/mods"
+    BINARY_DIR "${SOLAR_MODULE_BUILD_DIR}"
     CMAKE_GENERATOR Ninja
     CMAKE_ARGS
         "-DCMAKE_TOOLCHAIN_FILE=${wasi_sdk_SOURCE_DIR}/share/cmake/wasi-sdk-p1.cmake"
         "-DWASI_SDK_PREFIX=${wasi_sdk_SOURCE_DIR}"
         "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+        "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${SOLAR_MODULE_OUTPUT_DIR}"
         -DCMAKE_BUILD_TYPE=Release
+    BUILD_COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${SOLAR_MODULE_BUILD_DIR}" -P "${CMAKE_SOURCE_DIR}/mods/BuildLocked.cmake"
     BUILD_ALWAYS TRUE
     INSTALL_COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
-        "<BINARY_DIR>/out"
+        "${SOLAR_MODULE_OUTPUT_DIR}"
         "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/mods"
 )
 

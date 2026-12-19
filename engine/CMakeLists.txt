@@ -13,6 +13,7 @@ add_library(solar_engine STATIC
 	"source/voxel/VoxImport.cpp"
 	"source/render/ImGuiLayer.cpp"
 	"source/modules/ModuleRuntime.cpp"
+	"source/modules/ModuleBuilder.cpp"
 )
 add_library(solar::engine ALIAS solar_engine)
 
@@ -26,6 +27,14 @@ target_include_directories(solar_engine PRIVATE source shaders)
 # game instead of waiting for the next build to copy it across. Shipping has no source tree
 target_compile_definitions(solar_engine PRIVATE
 	$<$<NOT:$<CONFIG:Shipping>>:SOLAR_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}/\">
+)
+
+# What a dev build runs to rebuild modules when their source changes, and where the result appears.
+# The module build is plain Ninja with wasi-sdk's compiler, so it needs nothing from Visual Studio
+target_compile_definitions(solar_engine PRIVATE
+	$<$<NOT:$<CONFIG:Shipping>>:SOLAR_CMAKE_COMMAND=\"${CMAKE_COMMAND}\">
+	$<$<NOT:$<CONFIG:Shipping>>:SOLAR_MODULE_BUILD_DIR=\"${SOLAR_MODULE_BUILD_DIR}\">
+	$<$<NOT:$<CONFIG:Shipping>>:SOLAR_MODULE_OUTPUT_DIR=\"${SOLAR_MODULE_OUTPUT_DIR}\">
 )
 
 # PUBLIC: feature flags must be identical in every target that links the engine

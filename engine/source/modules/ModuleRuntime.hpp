@@ -1,5 +1,6 @@
 #pragma once
 
+#include "modules/ModuleBuilder.hpp"
 #include "solar/core/Error.hpp"
 
 #include <memory>
@@ -22,9 +23,9 @@ namespace solar
 
 		[[nodiscard]] Error Initialize();
 
-		// A module that fails to load is reported and then watched, so the next good build loads
-		// by itself without restarting
-		[[nodiscard]] Error Load(const char* in_path);
+		// Loads a module by name, such as "hello" for hello.wasm. One that fails to load is reported
+		// and then watched, so the next good build loads by itself without restarting
+		[[nodiscard]] Error Load(const char* in_name);
 
 		// Calls the module's OnTick, then reloads it if its file has changed
 		void Tick();
@@ -32,5 +33,9 @@ namespace solar
 	private:
 		struct WasmtimeState;
 		std::unique_ptr<WasmtimeState> state;
+
+#if SOLAR_MODULE_REBUILD_ENABLED
+		ModuleBuilder builder;
+#endif
 	};
 }

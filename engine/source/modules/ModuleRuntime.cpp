@@ -73,7 +73,9 @@ namespace solar
 		// Set when the running module traps, and cleared by the next build that starts
 		bool isStopped = false;
 
+		// Where the module is read from, and just its file name for messages, since the path can be long
 		std::string path;
+		std::string fileName;
 		int64_t loadedTime = 0;
 		int64_t lastSeenTime = 0;
 		int ticksSincePoll = 0;
@@ -95,7 +97,7 @@ namespace solar
 
 			if (func == nullptr)
 			{
-				SOLAR_LOG_ERR(MODULES, "{} exports {} as something other than a function", path, in_name);
+				SOLAR_LOG_ERR(MODULES, "{} exports {} as something other than a function", fileName, in_name);
 				return Error::INVALID_DATA;
 			}
 
@@ -103,7 +105,7 @@ namespace solar
 
 			if (!typed)
 			{
-				SOLAR_LOG_ERR(MODULES, "{} defines {}, but it has to take nothing and return nothing", path, in_name);
+				SOLAR_LOG_ERR(MODULES, "{} defines {}, but it has to take nothing and return nothing", fileName, in_name);
 				return Error::INVALID_DATA;
 			}
 
@@ -128,7 +130,7 @@ namespace solar
 
 			if (!compiled)
 			{
-				SOLAR_LOG_ERR(MODULES, "{} failed to compile: {}", path, compiled.err().message());
+				SOLAR_LOG_ERR(MODULES, "{} failed to compile: {}", fileName, compiled.err().message());
 				return Error::INVALID_DATA;
 			}
 
@@ -145,7 +147,7 @@ namespace solar
 
 			if (!configured)
 			{
-				SOLAR_LOG_ERR(MODULES, "Could not set up WASI for {}: {}", path, configured.err().message());
+				SOLAR_LOG_ERR(MODULES, "Could not set up WASI for {}: {}", fileName, configured.err().message());
 				return Error::MODULE_FAILURE;
 			}
 
@@ -153,7 +155,7 @@ namespace solar
 
 			if (!instantiated)
 			{
-				SOLAR_LOG_ERR(MODULES, "{} failed to start: {}", path, instantiated.err().message());
+				SOLAR_LOG_ERR(MODULES, "{} failed to start: {}", fileName, instantiated.err().message());
 				return Error::INVALID_DATA;
 			}
 
@@ -183,7 +185,7 @@ namespace solar
 
 				if (!called)
 				{
-					SOLAR_LOG_ERR(MODULES, "{} stopped while starting: {}", path, called.err().message());
+					SOLAR_LOG_ERR(MODULES, "{} stopped while starting: {}", fileName, called.err().message());
 					return Error::INVALID_DATA;
 				}
 			}
@@ -191,7 +193,7 @@ namespace solar
 			running.emplace(std::move(store), onTick);
 			isStopped = false;
 
-			SOLAR_LOG_INFO(MODULES, "Started {}", path);
+			SOLAR_LOG_INFO(MODULES, "Started {}", fileName);
 
 			return Error::NONE;
 		}
@@ -225,7 +227,7 @@ namespace solar
 
 			loadedTime = time;
 
-			SOLAR_LOG_INFO(MODULES, "{} changed on disk, restarting it", path);
+			SOLAR_LOG_INFO(MODULES, "{} changed on disk, restarting it", fileName);
 
 			// A build that fails to start has already said why, and whatever was running carries on
 			(void)Start();
@@ -255,19 +257,31 @@ namespace solar
 			return Error::MODULE_FAILURE;
 		}
 
+#if SOLAR_MODULE_REBUILD_ENABLED
+		builder.Initialize();
+#endif
+
 		return Error::NONE;
 	}
 
-	Error ModuleRuntime::Load(const char* in_path)
+	Error ModuleRuntime::Load(const char* in_name)
 	{
 		SOLAR_ASSERT(state != nullptr, "Load called before Initialize");
 
-		state->path = in_path;
+		state->fileName = std::string(in_name) + ".wasm";
+
+		// Dev builds read straight from where the module build writes, so a module rebuilt while the
+		// game runs is seen without being copied anywhere. A shipped game finds them beside itself
+#if SOLAR_MODULE_REBUILD_ENABLED
+		state->path = std::string(SOLAR_MODULE_OUTPUT_DIR) + "/" + state->fileName;
+#else
+		state->path = "mods/" + state->fileName;
+#endif
 
 		// Recorded before the file is read, so a module that fails to start is reported once and then
 		// left alone until it changes
 		state->loadedTime = 0;
-		(void)filesystem::GetModifiedTime(in_path, state->loadedTime);
+		(void)filesystem::GetModifiedTime(state->path.c_str(), state->loadedTime);
 		state->lastSeenTime = state->loadedTime;
 
 		return state->Start();
@@ -285,10 +299,14 @@ namespace solar
 			// than called again every tick, and the next build that starts replaces it
 			if (!called)
 			{
-				SOLAR_LOG_ERR(MODULES, "{} stopped: {}", state->path, called.err().message());
+				SOLAR_LOG_ERR(MODULES, "{} stopped: {}", state->fileName, called.err().message());
 				state->isStopped = true;
 			}
 		}
+
+#if SOLAR_MODULE_REBUILD_ENABLED
+		builder.Update();
+#endif
 
 		state->Poll();
 	}

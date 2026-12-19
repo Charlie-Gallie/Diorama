@@ -7,11 +7,11 @@ project(SolarModules LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF) # No C++20 named modules are used, and scanning for them costs a step per file
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Collected in one folder, which the main build copies next to the executable. The toolchain file asks
-# for .wasm too, but CMake's own platform defaults replace it when project() runs
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/out")
+# The main build says where the .wasm files go, because the engine reads them from there. The toolchain
+# file asks for .wasm too, but CMake's own platform defaults replace it when project() runs
 set(CMAKE_EXECUTABLE_SUFFIX ".wasm")
 
 # What every module links. No exceptions, as in the engine. A reactor is a library the engine calls

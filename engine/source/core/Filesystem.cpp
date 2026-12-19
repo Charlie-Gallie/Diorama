@@ -2,9 +2,11 @@
 
 #include "solar/core/Log.hpp"
 
-#include <string>
-
 #include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <string>
 
 namespace solar
 {
@@ -16,6 +18,12 @@ namespace solar
 		// Anything the source tree does not have - compiled shaders, for one - falls through too
 		std::string ResolvePath(const char* in_path)
 		{
+			// Already says exactly where it is, such as a dev build's module build folder
+			if (std::filesystem::path(in_path).is_absolute())
+			{
+				return in_path;
+			}
+
 			// SDL can give the path of where the program is executed from which apparently std:: can't
 			// (though the execution path works bit differently for macOS).
 			// SDL says "The returned path is guaranteed to end with a path separator" so no need to add it
@@ -74,6 +82,47 @@ namespace solar
 		}
 
 		out_time = static_cast<int64_t>(info.modify_time);
+
+		return Error::NONE;
+	}
+
+	Error filesystem::GetNewestModifiedTime(const char* in_directory, int64_t& out_time)
+	{
+		const std::string fullPath = ResolvePath(in_directory);
+
+		SDL_PathInfo info{};
+
+		if (SDL_GetPathInfo(fullPath.c_str(), &info) == false)
+		{
+			return Error::FILESYSTEM_FAILURE;
+		}
+
+		// The folder's own time counts too, and so do every subfolder's, because deleting a file
+		// changes the time of the folder it was in and nothing else
+		int64_t newest = static_cast<int64_t>(info.modify_time);
+
+		int count = 0;
+		char** entries = SDL_GlobDirectory(fullPath.c_str(), nullptr, 0, &count);
+
+		if (entries == nullptr)
+		{
+			return Error::FILESYSTEM_FAILURE;
+		}
+
+		for (int index = 0; index < count; ++index)
+		{
+			const std::string entryPath = fullPath + "/" + entries[index];
+
+			if (SDL_GetPathInfo(entryPath.c_str(), &info))
+			{
+				newest = std::max(newest, static_cast<int64_t>(info.modify_time));
+			}
+		}
+
+		// One allocation holds the array and every string in it
+		SDL_free(entries);
+
+		out_time = newest;
 
 		return Error::NONE;
 	}

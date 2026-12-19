@@ -26,7 +26,7 @@ namespace solar
 		constexpr double maxFrameTime = 0.25;
 
 		// The only module there is so far. A list of installed mods replaces this once there is more than one
-		constexpr const char* helloModulePath = "mods/hello.wasm";
+		constexpr const char* helloModule = "hello";
 
 		// RAII so the early failure returns below cannot skip Shutdown.
 		struct LogScope
@@ -92,7 +92,7 @@ namespace solar
 
 		// A module that fails to load has already said why. It is watched rather than fatal, so the
 		// next good build starts without a restart
-		(void)modules.Load(helloModulePath);
+		(void)modules.Load(helloModule);
 
 		// steady_clock, not system_clock: the latter can jump when the OS syncs time.
 		auto previousTime = std::chrono::steady_clock::now();
