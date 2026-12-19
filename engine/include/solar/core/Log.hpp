@@ -1,7 +1,9 @@
 #pragma once
 
-#include <format>
+#include "solar/text/Format.hpp"
+
 #include <string_view>
+#include <type_traits>
 
 // Source location is compiled out in Shipping: __FILE__ embeds the build
 // machine's absolute path, which should not reach a released binary.
@@ -74,10 +76,10 @@ namespace solar::log
 		Category in_category,
 		Level in_level,
 		const Location& in_location,
-		std::format_string<Args...> in_format,
-		Args&&... in_args
+		text::FormatString<std::type_identity_t<Args>...> in_format,
+		const Args&... in_args
 	)
 	{
-		Write(in_category, in_level, in_location, std::format(in_format, std::forward<Args>(in_args)...));
+		Write(in_category, in_level, in_location, text::Format(in_format, in_args...));
 	}
 }

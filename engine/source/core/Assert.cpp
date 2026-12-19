@@ -1,5 +1,7 @@
 #include "solar/core/Assert.hpp"
 
+#include "solar/text/Format.hpp"
+
 #include <SDL3/SDL.h>
 
 #if defined(_WIN32)
@@ -15,10 +17,10 @@ namespace solar::assertion
 {
 	void Fail(const char* in_condition, const log::Location& in_location, std::string_view in_message)
 	{
-		const std::string text = std::format("Assertion failed: {} - {}", in_condition, in_message);
+		const std::string message = text::Format("Assertion failed: {} - {}", in_condition, in_message);
 
 		// Fatal is flushed as it is written, so this survives the abort below
-		log::Write(log::Category::CORE, log::Level::FATAL, in_location, text);
+		log::Write(log::Category::CORE, log::Level::FATAL, in_location, message);
 
 #if defined(_WIN32)
 		if (IsDebuggerPresent())
@@ -28,7 +30,7 @@ namespace solar::assertion
 		else
 #endif
 		{
-			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Assertion failed", text.c_str(), nullptr);
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Assertion failed", message.c_str(), nullptr);
 		}
 
 		std::abort();

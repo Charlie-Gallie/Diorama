@@ -17,11 +17,12 @@ namespace solar
 		// About four times a second at 60 ticks a second, the same as the other file watchers
 		constexpr int ticksBetweenPolls = 15;
 
-		// Everything a module build reads from. The SDK is included because every module is built
-		// against it, so changing it has to rebuild them all
+		// Everything a module build reads from. Modules are built against the engine's headers and the SDK,
+		// so changing either has to rebuild them all
 		constexpr const char* watchedFolders[] = {
 			SOLAR_SOURCE_DIR "mods",
 			SOLAR_SOURCE_DIR "sdk",
+			SOLAR_SOURCE_DIR "engine/include",
 		};
 
 		Error GetNewestSourceTime(int64_t& out_time)

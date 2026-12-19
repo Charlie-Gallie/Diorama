@@ -1,8 +1,8 @@
 #pragma once
 
 #include "solar/core/Log.hpp"
+#include "solar/text/Format.hpp"
 
-#include <format>
 #include <string_view>
 
 // For programmer errors only. Anything that can arrive from a file, the network or a script is
@@ -14,7 +14,7 @@
 		{ \
 			if (!(condition)) \
 			{ \
-				solar::assertion::Fail(#condition, SOLAR_LOG_LOCATION, std::format(__VA_ARGS__)); \
+				solar::assertion::Fail(#condition, SOLAR_LOG_LOCATION, solar::text::Format(__VA_ARGS__)); \
 			} \
 		} while (false)
 #else

@@ -1,12 +1,13 @@
 #pragma once
 
-// What a module sees of the engine. Written by hand for now, until a binding generator writes it from
-// the engine's own declarations
+// What only a module needs. Engine headers are included directly, and this holds the entry points the
+// engine calls and, until the binding generator writes them, the calls into the engine
+
+#include "solar/text/Format.hpp"
 
 #include <cstdint>
-#include <format>
 #include <string>
-#include <utility>
+#include <type_traits>
 
 // How a function crosses the boundary depends on what the module is built for, so that is decided
 // here and nowhere else. A WebAssembly module names its exports and imports in the binary, and the
@@ -42,12 +43,12 @@ extern "C"
 
 namespace solar::log
 {
-	// Formats like the engine's own logging, so a literal brace is written {{ or }}
+	// Formats with the engine's own formatter, so a literal brace is written {{ or }}
 	template <typename... Args>
-	void Info(std::format_string<Args...> in_format, Args&&... in_args)
+	void Info(text::FormatString<std::type_identity_t<Args>...> in_format, const Args&... in_args)
 	{
-		const std::string text = std::format(in_format, std::forward<Args>(in_args)...);
+		const std::string message = text::Format(in_format, in_args...);
 
-		solar_log(text.data(), static_cast<uint32_t>(text.size()));
+		solar_log(message.data(), static_cast<uint32_t>(message.size()));
 	}
 }

@@ -18,7 +18,13 @@ set(CMAKE_EXECUTABLE_SUFFIX ".wasm")
 # into, rather than a program whose main runs once and exits. Debug info is stripped, which is most of
 # a module's size, but function names are kept so a crash still says which function it happened in
 add_library(solar_module INTERFACE)
-target_include_directories(solar_module INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/include")
+# Modules are built against the engine's own headers, so anything they share exists once, in the engine.
+# glm is header-only, so its headers are all a module needs of it, and they are SYSTEM so its warnings stay its own
+target_include_directories(solar_module INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../engine/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/include"
+)
+target_include_directories(solar_module SYSTEM INTERFACE "${SOLAR_GLM_INCLUDE_DIR}")
 target_compile_options(solar_module INTERFACE -fno-exceptions -Wall -Wextra -Wpedantic -Wundef)
 target_link_options(solar_module INTERFACE -mexec-model=reactor -Wl,--strip-debug)
 
