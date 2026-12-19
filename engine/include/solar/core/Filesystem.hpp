@@ -4,7 +4,6 @@
 #include <cstdint>
 
 #include "solar/core/Error.hpp"
-#include "solar/core/Log.hpp"
 
 namespace solar
 {
@@ -13,7 +12,7 @@ namespace solar
 		struct Buffer;
 
 		// The contents of the buffer will be freed (if required)
-		Error ReadFile(const char* in_path, Buffer& out_buffer);
+		[[nodiscard]] Error ReadFile(const char* in_path, Buffer& out_buffer);
 
 		// Nanoseconds since the epoch, for noticing that a file has been written since it was read.
 		// Resolved exactly as ReadFile resolves it, so a watcher cannot end up watching one file

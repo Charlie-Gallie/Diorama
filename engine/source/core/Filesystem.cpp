@@ -1,5 +1,7 @@
 #include "solar/core/Filesystem.hpp"
 
+#include "solar/core/Log.hpp"
+
 #include <string>
 
 #include <SDL3/SDL.h>
