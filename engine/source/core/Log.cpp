@@ -6,6 +6,11 @@
 
 #include <array>
 #include <memory>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace solar::log
@@ -20,6 +25,39 @@ namespace solar::log
 
 		// For devtools console panel to read recent messages back
 		std::shared_ptr<spdlog::sinks::ringbuffer_sink_mt> ringBufferSink;
+
+		// The ring buffer keeps a message's file name as a pointer and formats it later, so the name has
+		// to outlive the call. A module's lives in its own memory, which is gone once it reloads, so
+		// every name is copied here once and kept. Capped, since a module decides what it passes
+		constexpr size_t maxFileNames = 1024;
+		std::mutex fileNamesMutex;
+		std::unordered_set<std::string> fileNames;
+
+		const char* KeepFileName(std::string_view in_file)
+		{
+			if (in_file.empty())
+			{
+				return "";
+			}
+
+			const std::lock_guard lock(fileNamesMutex);
+
+			std::string name(in_file);
+			const auto found = fileNames.find(name);
+
+			if (found != fileNames.end())
+			{
+				return found->c_str();
+			}
+
+			if (fileNames.size() >= maxFileNames)
+			{
+				return "?";
+			}
+
+			// Elements of an unordered_set never move, so the pointer stays valid as it grows
+			return fileNames.insert(std::move(name)).first->c_str();
+		}
 
 		constexpr const char* CategoryName(Category in_category)
 		{
@@ -60,6 +98,9 @@ namespace solar::log
 
 			case Level::FATAL:
 				return spdlog::level::critical;
+
+			case Level::COUNT_:
+				break;
 			}
 
 			return spdlog::level::info;
@@ -143,7 +184,7 @@ namespace solar::log
 		}
 
 		const spdlog::source_loc sourceLocation{
-			in_location.file != nullptr ? in_location.file : "",
+			KeepFileName(in_location.file),
 			in_location.line,
 			""
 		};

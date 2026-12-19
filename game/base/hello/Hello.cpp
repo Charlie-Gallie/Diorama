@@ -1,4 +1,5 @@
 #include "solar/Module.hpp"
+#include "solar/core/Log.hpp"
 
 namespace
 {
@@ -9,7 +10,7 @@ namespace
 
 void OnInit()
 {
-	solar::log::Info("Hello from a module");
+	SOLAR_LOG_INFO(MODULES, "Hello from a module");
 }
 
 void OnTick()
@@ -18,6 +19,6 @@ void OnTick()
 
 	if (ticks % 60 == 0)
 	{
-		solar::log::Info("Running for {} seconds", ticks / 60);
+		SOLAR_LOG_INFO(MODULES, "Running for {} seconds", ticks / 60);
 	}
 }

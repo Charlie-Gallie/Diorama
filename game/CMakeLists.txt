@@ -26,7 +26,25 @@ target_include_directories(solar_module INTERFACE
 )
 target_include_directories(solar_module SYSTEM INTERFACE "${SOLAR_GLM_INCLUDE_DIR}")
 target_compile_options(solar_module INTERFACE -fno-exceptions -Wall -Wextra -Wpedantic -Wundef)
-target_link_options(solar_module INTERFACE -mexec-model=reactor -Wl,--strip-debug)
+
+# The engine's flags, which its headers read. A module is built once for every configuration, so they
+# are fixed here rather than following the engine's. Asserts are off because failing one would need
+# the engine's assertion handler, which modules cannot call yet
+target_compile_definitions(solar_module INTERFACE
+    SOLAR_LOG_LOCATION_ENABLED=1
+    SOLAR_LOG_TRACE_ENABLED=1
+    SOLAR_ASSERTS_ENABLED=0
+)
+
+# File names in a module's log lines are written from the repository root, as game/base/hello/Hello.cpp,
+# rather than as a path on the machine that built it
+cmake_path(GET CMAKE_CURRENT_SOURCE_DIR PARENT_PATH solar_repository_dir)
+target_compile_options(solar_module INTERFACE "-ffile-prefix-map=${solar_repository_dir}/=")
+
+# A module calls engine functions through the engine's own declarations, with no definition anywhere
+# in the module. allow-undefined turns each of those into an import, which the engine checks against
+# its list of what modules may call when the module loads
+target_link_options(solar_module INTERFACE -mexec-model=reactor -Wl,--strip-debug -Wl,--allow-undefined)
 
 # Each folder is one package of modules. base is the game itself
 add_subdirectory(base)

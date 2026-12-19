@@ -1,5 +1,6 @@
 #include "modules/ModuleRuntime.hpp"
 
+#include "modules/ModuleApi.hpp"
 #include "solar/core/Assert.hpp"
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
@@ -11,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <variant>
 
 namespace solar
@@ -23,33 +25,6 @@ namespace solar
 
 		// What the engine calls in a module, which takes nothing and returns nothing
 		using LifecycleFunc = wasmtime::TypedFunc<std::tuple<>, std::monostate>;
-
-		// solar.log, as a module imports it. Anything wrong with what the module passed traps the module
-		// rather than being trusted, which stops it the same way as any other bug inside it would
-		wasmtime::Result<std::monostate, wasmtime::Trap> Log(wasmtime::Caller in_caller, uint32_t in_text, uint32_t in_length)
-		{
-			const std::optional<wasmtime::Extern> exported = in_caller.get_export("memory");
-			const wasmtime::Memory* memory = exported.has_value() ? std::get_if<wasmtime::Memory>(&*exported) : nullptr;
-
-			if (memory == nullptr)
-			{
-				return wasmtime::Trap("solar.log needs the module to export its memory");
-			}
-
-			const wasmtime::Span<uint8_t> bytes = memory->data(in_caller.context());
-
-			// Added in 64 bits, where a range ending near the top of a 32-bit memory cannot wrap round
-			if (uint64_t{ in_text } + in_length > bytes.size())
-			{
-				return wasmtime::Trap("solar.log was given text outside the module's memory");
-			}
-
-			const std::string_view text(reinterpret_cast<const char*>(bytes.data() + in_text), in_length);
-
-			SOLAR_LOG_INFO(MODULES, "{}", text);
-
-			return std::monostate();
-		}
 	}
 
 	struct ModuleRuntime::WasmtimeState
@@ -131,6 +106,13 @@ namespace solar
 			if (!compiled)
 			{
 				SOLAR_LOG_ERR(MODULES, "{} failed to compile: {}", fileName, compiled.err().message());
+				return Error::INVALID_DATA;
+			}
+
+			// Engine functions are defined in the linker as modules import them, so a function nothing
+			// calls is never set up
+			if (modules::DefineImports(linker, compiled.ok(), fileName) != Error::NONE)
+			{
 				return Error::INVALID_DATA;
 			}
 
@@ -249,13 +231,8 @@ namespace solar
 			return Error::MODULE_FAILURE;
 		}
 
-		defined = state->linker.func_wrap("solar", "log", &Log);
-
-		if (!defined)
-		{
-			SOLAR_LOG_ERR(MODULES, "Could not give modules solar.log: {}", defined.err().message());
-			return Error::MODULE_FAILURE;
-		}
+		// Each load defines the engine functions its module imports, and a reload defines them again
+		state->linker.allow_shadowing(true);
 
 #if SOLAR_MODULE_REBUILD_ENABLED
 		builder.Initialize();

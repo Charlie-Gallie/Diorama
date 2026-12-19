@@ -58,10 +58,23 @@ FetchContent_Declare(glm
     GIT_SHALLOW    TRUE
     SYSTEM EXCLUDE_FROM_ALL)
 
+# Boost.PFR lists a plain struct's fields with no annotation, which is how a struct crosses into a
+# module. Header-only, and needs nothing else from Boost. Only its headers are used, so SOURCE_SUBDIR
+# points somewhere with no CMakeLists.txt and the target below is made ourself
+FetchContent_Declare(pfr
+    GIT_REPOSITORY https://github.com/boostorg/pfr.git
+    GIT_TAG        boost-1.93.0
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  headers-only
+    SYSTEM EXCLUDE_FROM_ALL)
+
 # Use std::format (C++20) instead of the bundled fmt.
 set(SPDLOG_USE_STD_FORMAT ON CACHE BOOL "" FORCE)
 
-FetchContent_MakeAvailable(SDL3 imgui spdlog glm)
+FetchContent_MakeAvailable(SDL3 imgui spdlog glm pfr)
+
+add_library(pfr INTERFACE)
+target_include_directories(pfr SYSTEM INTERFACE "${pfr_SOURCE_DIR}/include")
 
 add_library(imgui STATIC
     "${imgui_SOURCE_DIR}/imgui.cpp"

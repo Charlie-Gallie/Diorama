@@ -54,12 +54,14 @@ namespace solar::log
 		INFO,
 		WARN,
 		ERR,
-		FATAL
+		FATAL,
+
+		COUNT_ // Lets a module's value be range checked when it crosses into the engine
 	};
 
 	struct Location
 	{
-		const char* file = nullptr;
+		std::string_view file;
 		int line = 0;
 	};
 

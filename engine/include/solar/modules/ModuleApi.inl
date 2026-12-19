@@ -1,0 +1,11 @@
+// Every engine function a module can call. Nothing else is reachable from a module.
+//
+// To make a function callable from modules, add a line here and include its header in
+// engine/source/modules/ModuleApi.cpp. A module then calls it through the engine's own header, exactly
+// as engine code does. If a line is missing, the module refuses to load and the log says which line
+// to add. A type that cannot cross yet is a compile error pointing at the line that uses it.
+//
+// Not an ordinary header, which is why it has no #pragma once: a file defines SOLAR_API, includes
+// this and undefines it again, and each line becomes whatever that file needs
+
+SOLAR_API(solar::log::Write)
