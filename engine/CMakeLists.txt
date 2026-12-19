@@ -12,6 +12,7 @@ add_library(solar_engine STATIC
 	"source/core/Filesystem.cpp"
 	"source/voxel/VoxImport.cpp"
 	"source/render/ImGuiLayer.cpp"
+	"source/modules/ModuleRuntime.cpp"
 )
 add_library(solar::engine ALIAS solar_engine)
 
@@ -37,6 +38,7 @@ target_link_libraries(solar_engine PUBLIC glm::glm)
 target_link_libraries(solar_engine PRIVATE SDL3::SDL3) # Keep SDL out of public headers
 target_link_libraries(solar_engine PRIVATE imgui) # Also keep out of public headers
 target_link_libraries(solar_engine PRIVATE spdlog::spdlog) # Backend for solar::Log*, never exposed
+target_link_libraries(solar_engine PRIVATE wasmtime::wasmtime) # Only ModuleRuntime.cpp includes it
 
 # --- Shaders ---
 # HLSL is compiled to SPIR-V at build time by dxc from the Vulkan SDK

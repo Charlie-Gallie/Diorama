@@ -12,6 +12,7 @@ namespace solar
 		case Error::PLATFORM_FAILURE:   return "Platform failure";
 		case Error::RENDERER_FAILURE:   return "Renderer failure";
 		case Error::FILESYSTEM_FAILURE: return "Filesystem failure";
+		case Error::MODULE_FAILURE:     return "Module failure";
 		case Error::INVALID_DATA:       return "Invalid data";
 		}
 

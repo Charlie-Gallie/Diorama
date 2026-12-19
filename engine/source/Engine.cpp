@@ -1,6 +1,7 @@
 #include "solar/Engine.hpp"
 
 #include "DebugClient.hpp"
+#include "modules/ModuleRuntime.hpp"
 #include "platform/Platform.hpp"
 #include "solar/core/DebugUiHook.hpp"
 #include "solar/core/Log.hpp"
@@ -23,6 +24,9 @@ namespace solar
 		// take even longer to run - the "spiral of death". Dropping simulation time
 		// makes the game briefly run slow instead of freezing permanently.
 		constexpr double maxFrameTime = 0.25;
+
+		// The only module there is so far. A list of installed mods replaces this once there is more than one
+		constexpr const char* helloModulePath = "mods/hello.wasm";
 
 		// RAII so the early failure returns below cannot skip Shutdown.
 		struct LogScope
@@ -79,6 +83,17 @@ namespace solar
 			return 1;
 		}
 
+		ModuleRuntime modules;
+		if (modules.Initialize() != Error::NONE)
+		{
+			SOLAR_LOG_FATAL(MODULES, "Failed to initialize the module runtime");
+			return 1;
+		}
+
+		// A module that fails to load has already said why. It is watched rather than fatal, so the
+		// next good build starts without a restart
+		(void)modules.Load(helloModulePath);
+
 		// steady_clock, not system_clock: the latter can jump when the OS syncs time.
 		auto previousTime = std::chrono::steady_clock::now();
 		double accumulator = 0.0;
@@ -101,6 +116,7 @@ namespace solar
 
 			while (accumulator >= fixedDeltaTime)
 			{
+				modules.Tick();
 				debugClient.FixedUpdate(static_cast<float>(fixedDeltaTime));
 				accumulator -= fixedDeltaTime;
 			}

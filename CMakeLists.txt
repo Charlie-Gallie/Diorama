@@ -85,6 +85,85 @@ target_link_libraries(imgui PUBLIC SDL3::SDL3)
 set_target_properties(imgui PROPERTIES FOLDER "ThirdParty")
 set_target_properties(spdlog PROPERTIES FOLDER "ThirdParty")
 
+# --- WebAssembly ---
+# Wasmtime runs modules and wasi-sdk compiles them. Both are fetched prebuilt, so building needs
+# neither Rust (which Wasmtime is written in) nor a compiler installed by hand.
+# Nothing here cross compiles, so the machine building is the machine running.
+if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(AMD64|x86_64)$")
+    set(solar_host_arch x86_64)
+elseif(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
+    set(solar_host_arch arm64)
+else()
+    message(FATAL_ERROR "No prebuilt Wasmtime or wasi-sdk is set up for ${CMAKE_HOST_SYSTEM_PROCESSOR}")
+endif()
+
+if(CMAKE_HOST_WIN32)
+    set(solar_host_os windows)
+elseif(CMAKE_HOST_APPLE)
+    set(solar_host_os macos)
+else()
+    set(solar_host_os linux)
+endif()
+
+set(solar_host "${solar_host_arch}-${solar_host_os}")
+
+# Wasmtime spells arm64 as aarch64, and only the Windows build comes as a zip
+set(WASMTIME_VERSION 51.0.2)
+set(wasmtime_sha256_x86_64-windows 347b94aa34323358debd03a4cdba15e04a8daeb6db0073d1d11d8e3545e21962)
+set(wasmtime_sha256_arm64-windows 85f2dd075c0bb76bba7a86888ef719fb8cf88c35515fce8bffdd9f5ea62c9f4d)
+set(wasmtime_sha256_x86_64-linux f3ba9833ebf8de262d21e1fa0c3ad584911d4525719d17c4ad912edf3efdfd72)
+set(wasmtime_sha256_arm64-linux 8862c10642ebab729ee64531c776f2002839d8851e6ff7079654ec4396562028)
+set(wasmtime_sha256_x86_64-macos ba02b2f71a1ab8029f1ab9b1004afb8c09474390a293812f73f832a020790049)
+set(wasmtime_sha256_arm64-macos 74f4af5c75168c6ddd10003459519e2bbb5dcb783fc51c25faa400d0a83e899c)
+
+string(REPLACE "arm64" "aarch64" wasmtime_host "${solar_host}")
+if(CMAKE_HOST_WIN32)
+    set(wasmtime_archive "wasmtime-v${WASMTIME_VERSION}-${wasmtime_host}-c-api.zip")
+else()
+    set(wasmtime_archive "wasmtime-v${WASMTIME_VERSION}-${wasmtime_host}-c-api.tar.xz")
+endif()
+
+FetchContent_Declare(wasmtime
+    URL      "https://github.com/bytecodealliance/wasmtime/releases/download/v${WASMTIME_VERSION}/${wasmtime_archive}"
+    URL_HASH SHA256=${wasmtime_sha256_${solar_host}}
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+
+set(WASI_SDK_VERSION 35)
+set(wasi_sdk_sha256_x86_64-windows 1b7b1a913800d15a033e70ec0d2ea5809023e683e08d0d57fd88c752545935ab)
+set(wasi_sdk_sha256_arm64-windows 954213d3a1dd008ae82d0b028a1721f51dc1dd4c41b1ec12595b8c7ebff4e7c5)
+set(wasi_sdk_sha256_x86_64-linux 92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72)
+set(wasi_sdk_sha256_arm64-linux 9f80f1cf1a9fcbcd205a9ac1f0a73b3e979b1f21a91838969429a4fd6401c76d)
+set(wasi_sdk_sha256_x86_64-macos 6499bc021cfe4d9130505ea54e3fa2334c994db8839051fb400eefbbe55f3b52)
+set(wasi_sdk_sha256_arm64-macos 257b6c4cf1fa06006418c59e7c53a5ccf7d7020a8f18698ddef5550c17db3109)
+
+# About 650 MB on Windows, downloaded once per build directory
+FetchContent_Declare(wasi_sdk
+    URL      "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION}/wasi-sdk-${WASI_SDK_VERSION}.0-${solar_host}.tar.gz"
+    URL_HASH SHA256=${wasi_sdk_sha256_${solar_host}}
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+
+# Neither has a CMakeLists.txt, so this only downloads them
+FetchContent_MakeAvailable(wasmtime wasi_sdk)
+
+# On Windows the DLL is used rather than the static library, which was built against the release
+# C runtime and would clash with the debug one in Debug builds. Untested on Linux and macOS
+if(WIN32)
+    add_library(wasmtime SHARED IMPORTED)
+    set_target_properties(wasmtime PROPERTIES
+        IMPORTED_LOCATION "${wasmtime_SOURCE_DIR}/lib/wasmtime.dll"
+        IMPORTED_IMPLIB "${wasmtime_SOURCE_DIR}/lib/wasmtime.dll.lib")
+else()
+    add_library(wasmtime STATIC IMPORTED)
+    set_target_properties(wasmtime PROPERTIES
+        IMPORTED_LOCATION "${wasmtime_SOURCE_DIR}/lib/libwasmtime.a")
+    if(NOT APPLE)
+        set_property(TARGET wasmtime PROPERTY INTERFACE_LINK_LIBRARIES pthread dl m)
+    endif()
+endif()
+
+set_target_properties(wasmtime PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "${wasmtime_SOURCE_DIR}/include")
+add_library(wasmtime::wasmtime ALIAS wasmtime)
+
 # --- Feature flags ----
 # Carried on an interface target and linked PUBLIC through the engine, so every target agrees.
 # Defined as 1/0 rather than defined/undefined
@@ -127,6 +206,26 @@ add_custom_target(game_assets ALL
             "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/assets"
     COMMENT "Copying assets"
     VERBATIM
+)
+
+# --- Modules ---
+# mods/ is compiled to WebAssembly by wasi-sdk, so it is a CMake project of its own, built from this one.
+# Built every time, which costs next to nothing because Ninja inside it decides what is out of date.
+# The .wasm files land beside the executable, where the engine looks for them
+include(ExternalProject)
+ExternalProject_Add(mods
+    SOURCE_DIR "${CMAKE_SOURCE_DIR}/mods"
+    BINARY_DIR "${CMAKE_BINARY_DIR}/mods"
+    CMAKE_GENERATOR Ninja
+    CMAKE_ARGS
+        "-DCMAKE_TOOLCHAIN_FILE=${wasi_sdk_SOURCE_DIR}/share/cmake/wasi-sdk-p1.cmake"
+        "-DWASI_SDK_PREFIX=${wasi_sdk_SOURCE_DIR}"
+        "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+        -DCMAKE_BUILD_TYPE=Release
+    BUILD_ALWAYS TRUE
+    INSTALL_COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
+        "<BINARY_DIR>/out"
+        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/mods"
 )
 
 add_subdirectory(engine)

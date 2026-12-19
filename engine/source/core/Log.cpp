@@ -34,6 +34,9 @@ namespace solar::log
 			case Category::RENDER:
 				return "RENDER";
 
+			case Category::MODULES:
+				return "MODULES";
+
 			default:
 				return "UNKNOWN";
 			}
