@@ -75,6 +75,9 @@ namespace solar::log
 			case Category::MODULES:
 				return "MODULES";
 
+			case Category::WORLD:
+				return "WORLD";
+
 			default:
 				return "UNKNOWN";
 			}

@@ -4,6 +4,7 @@
 #include "solar/core/Assert.hpp"
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
+#include "world/EntityStore.hpp"
 
 #include <wasmtime.hh>
 
@@ -25,6 +26,24 @@ namespace solar
 
 		// What the engine calls in a module, which takes nothing and returns nothing
 		using LifecycleFunc = wasmtime::TypedFunc<std::tuple<>, std::monostate>;
+
+		// Whatever a module does while this exists is done as in_owner, so the entities it spawns are
+		// known to be its own
+		struct OwnerScope
+		{
+			explicit OwnerScope(world::OwnerId in_owner) :
+				previous(world::GetCurrentOwner())
+			{
+				world::SetCurrentOwner(in_owner);
+			}
+
+			~OwnerScope() { world::SetCurrentOwner(previous); }
+
+			OwnerScope(const OwnerScope&) = delete;
+			OwnerScope& operator=(const OwnerScope&) = delete;
+
+			world::OwnerId previous;
+		};
 	}
 
 	struct ModuleRuntime::WasmtimeState
@@ -35,12 +54,18 @@ namespace solar
 		// The engine functions a module may import, shared by every module and every reload
 		wasmtime::Linker linker{ engine };
 
+		world::EntityStore* entities = nullptr;
+
 		// A store owns a module's memory and everything it made, so replacing it whole is what gives a
 		// rebuilt module a clean start
 		struct Running
 		{
 			wasmtime::Store store;
 			std::optional<LifecycleFunc> onTick;
+
+			// Owns what this build spawned. A rebuild is a new owner, so its entities and the old
+			// build's can be told apart
+			world::OwnerId owner = world::engineOwner;
 		};
 
 		std::optional<Running> running;
@@ -156,23 +181,39 @@ namespace solar
 				return Error::INVALID_DATA;
 			}
 
-			for (const std::optional<LifecycleFunc>& func : { initialize, onInit })
+			const world::OwnerId owner = entities->AddOwner(fileName);
+
 			{
-				if (func.has_value() == false)
-				{
-					continue;
-				}
+				OwnerScope scope(owner);
 
-				auto called = func->call(store.context(), {});
-
-				if (!called)
+				for (const std::optional<LifecycleFunc>& func : { initialize, onInit })
 				{
-					SOLAR_LOG_ERR(MODULES, "{} stopped while starting: {}", fileName, called.err().message());
-					return Error::INVALID_DATA;
+					if (func.has_value() == false)
+					{
+						continue;
+					}
+
+					auto called = func->call(store.context(), {});
+
+					if (!called)
+					{
+						SOLAR_LOG_ERR(MODULES, "{} stopped while starting: {}", fileName, called.err().message());
+
+						// Whatever it spawned before stopping goes, and the build still running keeps its own
+						entities->DestroyOwnedBy(owner);
+						return Error::INVALID_DATA;
+					}
 				}
 			}
 
-			running.emplace(std::move(store), onTick);
+			// The new build has made its own, so the old build's go. Both changes land at the end of this
+			// tick, so nothing is ever drawn with neither or both
+			if (running.has_value())
+			{
+				entities->DestroyOwnedBy(running->owner);
+			}
+
+			running.emplace(std::move(store), onTick, owner);
 			isStopped = false;
 
 			SOLAR_LOG_INFO(MODULES, "Started {}", fileName);
@@ -219,9 +260,10 @@ namespace solar
 	ModuleRuntime::ModuleRuntime() = default;
 	ModuleRuntime::~ModuleRuntime() = default;
 
-	Error ModuleRuntime::Initialize()
+	Error ModuleRuntime::Initialize(world::EntityStore& inout_entities)
 	{
 		state = std::make_unique<WasmtimeState>();
+		state->entities = &inout_entities;
 
 		auto defined = state->linker.define_wasi();
 
@@ -270,6 +312,8 @@ namespace solar
 
 		if (state->running.has_value() && state->running->onTick.has_value() && state->isStopped == false)
 		{
+			OwnerScope scope(state->running->owner);
+
 			auto called = state->running->onTick->call(state->running->store.context(), {});
 
 			// A trap is a bug in the module, such as reading outside its memory. It is stopped rather

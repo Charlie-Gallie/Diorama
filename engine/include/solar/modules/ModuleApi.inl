@@ -9,3 +9,11 @@
 // this and undefines it again, and each line becomes whatever that file needs
 
 SOLAR_API(solar::log::Write)
+
+SOLAR_API(solar::world::Spawn)
+SOLAR_API(solar::world::Destroy)
+SOLAR_API(solar::world::IsAlive)
+SOLAR_API(solar::world::SetTransform)
+SOLAR_API(solar::world::GetTransform)
+SOLAR_API(solar::world::Teleport)
+SOLAR_API(solar::world::SetModel)

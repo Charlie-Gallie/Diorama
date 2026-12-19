@@ -15,6 +15,8 @@ add_library(solar_engine STATIC
 	"source/modules/ModuleRuntime.cpp"
 	"source/modules/ModuleBuilder.cpp"
 	"source/modules/ModuleApi.cpp"
+	"source/world/EntityStore.cpp"
+	"source/world/World.cpp"
 )
 add_library(solar::engine ALIAS solar_engine)
 

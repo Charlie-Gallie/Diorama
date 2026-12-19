@@ -5,6 +5,11 @@
 
 #include <memory>
 
+namespace solar::world
+{
+	class EntityStore;
+}
+
 namespace solar
 {
 	// Runs game code compiled to WebAssembly. A module can only touch its own memory and the
@@ -21,9 +26,10 @@ namespace solar
 		ModuleRuntime(const ModuleRuntime&) = delete;
 		ModuleRuntime& operator=(const ModuleRuntime&) = delete;
 
-		[[nodiscard]] Error Initialize();
+		// Modules spawn into in_entities, which has to outlive this
+		[[nodiscard]] Error Initialize(world::EntityStore& inout_entities);
 
-		// Loads a module by name, such as "base/hello" for hello.wasm in the base package. One that fails to load is reported
+		// Loads a module by name, such as "base/sponge" for sponge.wasm in the base package. One that fails to load is reported
 		// and then watched, so the next good build loads by itself without restarting
 		[[nodiscard]] Error Load(const char* in_name);
 

@@ -8,6 +8,14 @@
 #include "solar/render/ShadingSettings.hpp"
 #include "solar/render/VoxelModel.hpp"
 
+#include <cstdint>
+#include <vector>
+
+namespace solar::world
+{
+	class EntityStore;
+}
+
 namespace solar
 {
 	class Renderer;
@@ -24,23 +32,22 @@ namespace solar
 	public:
 		[[nodiscard]] Error Initialize(Renderer& inout_renderer);
 
-		// Advances whatever moves in ticks by exactly one, never by the frame time
-		void FixedUpdate(float in_fixedDeltaTime);
-
-		// Reads input and applies anything the debug panel changed last frame. The alpha is how
-		// far between the last two ticks this frame lands, for drawing what moves in ticks
-		void Update(Window& inout_window, Renderer& inout_renderer, float in_deltaTime, float in_alpha);
+		// Reads input, applies anything the debug panel changed last frame and builds this frame's
+		// instances from the scene and the entities. The alpha is how far between the last two ticks
+		// this frame lands, for drawing what moves in ticks
+		void Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha);
 
 		const Camera& GetCamera() const { return camera; }
 
-		const VoxelInstance* GetInstances() const { return instances; }
-		int GetInstanceCount() const { return instanceCount; }
+		const VoxelInstance* GetInstances() const { return instances.data(); }
+		int GetInstanceCount() const { return static_cast<int>(instances.size()); }
 		DebugUiContext& GetDebugUi() { return debugUi; }
 
 	private:
 		void UpdateFlyCamera(Window& inout_window, float in_deltaTime);
 		void UpdateSelection(Renderer& inout_renderer);
 		void UpdateHotReload(Renderer& inout_renderer, float in_deltaTime);
+		void BuildInstances(const world::EntityStore& in_entities, float in_alpha);
 
 		// Uploads the selected model and the reference figure, then places both. Called again
 		// whenever the panel picks a different model or density
@@ -53,19 +60,19 @@ namespace solar
 		DebugUiContext debugUi;
 
 		// A field of ground tiles with the detailed patch in the middle, then whichever test model
-		// the panel has selected, a figure for human scale and two Menger sponges to shade against
+		// the panel has selected, a figure for human scale and a Menger sponge to shade against.
 		// The hard-coded scene's own limits. The renderer has none of its own
 		static constexpr int maxInstances = 32;
 		static constexpr int maxModels = 8;
 
-		VoxelInstance instances[maxInstances];
-		int instanceCount = 0;
+		VoxelInstance sceneInstances[maxInstances];
+		int sceneInstanceCount = 0;
 
-		// The small sponge turns in ticks, as the one thing in the scene with a previous and a
-		// current state to draw between. Its index is wherever LoadScene placed it
-		int spinnerIndex = -1;
-		float spinnerPreviousYaw = 0.0f;
-		float spinnerYaw = 0.0f;
+		// The scene followed by every entity with a model, rebuilt each frame
+		std::vector<VoxelInstance> instances;
+
+		// Model names an entity has asked for that nothing here has loaded, so each is reported once
+		std::vector<uint32_t> unknownModels;
 
 		// Every file the current scene was built from, so saving one in MagicaVoxel reloads it
 		struct WatchedModel

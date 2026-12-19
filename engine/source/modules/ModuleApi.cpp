@@ -2,6 +2,7 @@
 
 #include "modules/ModuleBinding.hpp"
 #include "solar/core/Log.hpp"
+#include "solar/world/World.hpp"
 
 #include <wasmtime.hh>
 

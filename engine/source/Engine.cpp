@@ -8,6 +8,7 @@
 #include "solar/platform/Events.hpp"
 #include "solar/platform/Window.hpp"
 #include "solar/render/Renderer.hpp"
+#include "world/EntityStore.hpp"
 
 #include <chrono>
 #include <thread>
@@ -26,7 +27,7 @@ namespace solar
 		constexpr double maxFrameTime = 0.25;
 
 		// The only module there is so far. A list of installed mods replaces this once there is more than one
-		constexpr const char* helloModule = "base/hello";
+		constexpr const char* spongeModule = "base/sponge";
 
 		// RAII so the early failure returns below cannot skip Shutdown.
 		struct LogScope
@@ -36,6 +37,16 @@ namespace solar
 
 			LogScope(const LogScope&) = delete;
 			LogScope& operator=(const LogScope&) = delete;
+		};
+
+		// Makes the store the one entity functions act on for as long as it exists
+		struct CurrentStoreScope
+		{
+			explicit CurrentStoreScope(world::EntityStore& in_store) { world::SetCurrentStore(&in_store); }
+			~CurrentStoreScope() { world::SetCurrentStore(nullptr); }
+
+			CurrentStoreScope(const CurrentStoreScope&) = delete;
+			CurrentStoreScope& operator=(const CurrentStoreScope&) = delete;
 		};
 	}
 
@@ -83,8 +94,12 @@ namespace solar
 			return 1;
 		}
 
+		// Declared before the module runtime, which spawns into it, so it is destroyed after
+		world::EntityStore entities;
+		CurrentStoreScope currentStoreScope(entities);
+
 		ModuleRuntime modules;
-		if (modules.Initialize() != Error::NONE)
+		if (modules.Initialize(entities) != Error::NONE)
 		{
 			SOLAR_LOG_FATAL(MODULES, "Failed to initialize the module runtime");
 			return 1;
@@ -92,7 +107,7 @@ namespace solar
 
 		// A module that fails to load has already said why. It is watched rather than fatal, so the
 		// next good build starts without a restart
-		(void)modules.Load(helloModule);
+		(void)modules.Load(spongeModule);
 
 		// steady_clock, not system_clock: the latter can jump when the OS syncs time.
 		auto previousTime = std::chrono::steady_clock::now();
@@ -116,8 +131,9 @@ namespace solar
 
 			while (accumulator >= fixedDeltaTime)
 			{
+				entities.BeginTick();
 				modules.Tick();
-				debugClient.FixedUpdate(static_cast<float>(fixedDeltaTime));
+				entities.EndTick();
 				accumulator -= fixedDeltaTime;
 			}
 
@@ -135,7 +151,7 @@ namespace solar
 			// at any frame rate. The cost is that what is drawn is always up to one tick behind
 			const float alpha = static_cast<float>(accumulator / fixedDeltaTime);
 
-			debugClient.Update(window, renderer, static_cast<float>(frameTime), alpha);
+			debugClient.Update(window, renderer, entities, static_cast<float>(frameTime), alpha);
 
 			renderer.Render(
 				debugClient.GetCamera(),

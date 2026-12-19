@@ -10,10 +10,15 @@
 //   a struct with a single field        as that field
 //   any other struct, std::string_view  as the address of a copy in the module's memory
 //   const T&                            as the address of the T in the module's memory
+//   a returned struct of several fields  through an address the module passes first, which the engine
+//                                        writes the result to
 //
 // Text arrives as a view straight into the module's memory, which is only valid for the call, because
 // the module's memory is thrown away when it reloads. An engine function that keeps text a module
 // passed has to copy it.
+//
+// A float or double has to be finite. NaN and infinity are refused everywhere rather than checked per
+// function, so no engine function ever has to wonder whether a module sent one.
 //
 // Shared structs use fixed-size types only. A module is 32-bit, so a field such as size_t or long is a
 // different size on each side, and nothing here can tell.
@@ -24,6 +29,7 @@
 #include <wasmtime.hh>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -56,6 +62,7 @@ namespace solar::modules
 	namespace detail
 	{
 		using Memory = std::span<const uint8_t>;
+		using WritableMemory = std::span<uint8_t>;
 
 		template <typename T>
 		inline constexpr bool alwaysFalse = false;
@@ -114,6 +121,33 @@ namespace solar::modules
 				else
 				{
 					std::memcpy(&out_value, in_memory.data() + in_address, size);
+
+					if constexpr (std::is_floating_point_v<T>)
+					{
+						if (!std::isfinite(out_value))
+						{
+							return false;
+						}
+					}
+				}
+
+				return true;
+			}
+
+			static bool Write(WritableMemory in_memory, uint64_t in_address, const T& in_value)
+			{
+				if (!IsInMemory(in_memory, in_address, size))
+				{
+					return false;
+				}
+
+				if constexpr (std::is_same_v<T, bool>)
+				{
+					in_memory[in_address] = in_value ? 1 : 0;
+				}
+				else
+				{
+					std::memcpy(in_memory.data() + in_address, &in_value, size);
 				}
 
 				return true;
@@ -159,6 +193,11 @@ namespace solar::modules
 
 				out_value = static_cast<T>(value);
 				return true;
+			}
+
+			static bool Write(WritableMemory in_memory, uint64_t in_address, const T& in_value)
+			{
+				return Layout<Underlying>::Write(in_memory, in_address, static_cast<Underlying>(in_value));
 			}
 		};
 
@@ -234,6 +273,20 @@ namespace solar::modules
 
 				return isValid;
 			}
+
+			// Padding between fields is left as it was, since nothing reads it
+			static bool Write(WritableMemory in_memory, uint64_t in_address, const T& in_value)
+			{
+				bool isValid = true;
+
+				boost::pfr::for_each_field(in_value, [&](const auto& in_field, size_t in_index)
+				{
+					using FieldType = std::remove_cvref_t<decltype(in_field)>;
+					isValid = isValid && Layout<FieldType>::Write(in_memory, in_address + offsets[in_index], in_field);
+				});
+
+				return isValid;
+			}
 		};
 
 		// --- Values passed as Wasm numbers rather than through memory ---
@@ -272,6 +325,14 @@ namespace solar::modules
 				}
 				else
 				{
+					if constexpr (std::is_floating_point_v<T>)
+					{
+						if (!std::isfinite(in_raw))
+						{
+							return false;
+						}
+					}
+
 					// A narrower type has to fit, since the module could have passed any i32
 					if constexpr (std::is_integral_v<T> && sizeof(T) < 4)
 					{
@@ -409,14 +470,22 @@ namespace solar::modules
 		template <typename R>
 		struct Return
 		{
-			static_assert(Direct<R>::isDirect, "A module API function can only return a number, a bool, an enum or a single-field struct so far");
+			// Written into the module's memory rather than returned as a Wasm number
+			static constexpr bool isIndirect = !Direct<R>::isDirect;
 
-			using Result = wasmtime::Result<typename Direct<R>::Raw, wasmtime::Trap>;
+			static_assert(isIndirect == false || Struct<R>, "A module API function can only return a number, a bool, an enum or a struct so far");
+
+			using Result = std::conditional_t<
+				isIndirect,
+				wasmtime::Result<std::monostate, wasmtime::Trap>,
+				wasmtime::Result<typename RawOf<R>::Type, wasmtime::Trap>>;
 		};
 
 		template <>
 		struct Return<void>
 		{
+			static constexpr bool isIndirect = false;
+
 			using Result = wasmtime::Result<std::monostate, wasmtime::Trap>;
 		};
 
@@ -440,6 +509,52 @@ namespace solar::modules
 			return out_export.has_value() ? std::get_if<wasmtime::Memory>(&*out_export) : nullptr;
 		}
 
+		// The function returns a struct the module cannot receive as numbers, so the module passes the
+		// address to put it at before its own arguments, and the call itself returns nothing
+		template <auto Function, typename R, typename... Args>
+		wasmtime::Result<std::monostate> DefineReturningThroughMemory(
+			wasmtime::Linker& in_linker,
+			std::string_view in_module,
+			std::string_view in_import,
+			std::string_view in_name
+		)
+		{
+			return in_linker.func_wrap(
+				in_module,
+				in_import,
+				[in_name](wasmtime::Caller in_caller, uint32_t in_result, typename Param<Args>::Raw... in_raw) -> wasmtime::Result<std::monostate, wasmtime::Trap>
+			{
+				std::optional<wasmtime::Extern> exported;
+				const wasmtime::Memory* found = FindMemory(in_caller, exported);
+
+				if (found == nullptr)
+				{
+					return wasmtime::Trap(text::Format("{} needs the module to export its memory", in_name));
+				}
+
+				const wasmtime::Span<uint8_t> bytes = found->data(in_caller.context());
+				const WritableMemory memory(bytes.data(), bytes.size());
+
+				std::tuple<typename Param<Args>::Value...> values;
+				const size_t invalid = DecodeArguments<Args...>(memory, values, std::index_sequence_for<Args...>{}, in_raw...);
+
+				if (invalid != 0)
+				{
+					return wasmtime::Trap(text::Format("{} was given an invalid argument {}", in_name, invalid));
+				}
+
+				const R result = std::apply(Function, values);
+
+				if (!Layout<R>::Write(memory, in_result, result))
+				{
+					return wasmtime::Trap(text::Format("{} was given somewhere outside the module's memory to put its result", in_name));
+				}
+
+				return std::monostate();
+			}
+			);
+		}
+
 		template <auto Function, typename R, typename... Args>
 		wasmtime::Result<std::monostate> Define(
 			wasmtime::Linker& in_linker,
@@ -453,7 +568,8 @@ namespace solar::modules
 			return in_linker.func_wrap(
 				in_module,
 				in_import,
-				[in_name](wasmtime::Caller in_caller, typename Param<Args>::Raw... in_raw) -> typename Return<R>::Result
+				// The caller is only needed to reach the module's memory, which a function taking only numbers never does
+				[in_name]([[maybe_unused]] wasmtime::Caller in_caller, typename Param<Args>::Raw... in_raw) -> typename Return<R>::Result
 			{
 				Memory memory;
 				std::optional<wasmtime::Extern> exported;
@@ -493,15 +609,28 @@ namespace solar::modules
 		}
 
 		template <auto Function, typename R, typename... Args>
+		constexpr DefineFunc Choose()
+		{
+			if constexpr (Return<R>::isIndirect)
+			{
+				return &DefineReturningThroughMemory<Function, R, Args...>;
+			}
+			else
+			{
+				return &Define<Function, R, Args...>;
+			}
+		}
+
+		template <auto Function, typename R, typename... Args>
 		constexpr DefineFunc DefineFor(R (*)(Args...))
 		{
-			return &Define<Function, R, Args...>;
+			return Choose<Function, R, Args...>();
 		}
 
 		template <auto Function, typename R, typename... Args>
 		constexpr DefineFunc DefineFor(R (*)(Args...) noexcept)
 		{
-			return &Define<Function, R, Args...>;
+			return Choose<Function, R, Args...>();
 		}
 	}
 

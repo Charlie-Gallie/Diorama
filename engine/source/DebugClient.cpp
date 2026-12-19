@@ -6,8 +6,11 @@
 #include "solar/platform/Window.hpp"
 #include "solar/render/Renderer.hpp"
 #include "solar/voxel/VoxImport.hpp"
+#include "world/EntityStore.hpp"
 
-#include <cmath>
+#include <algorithm>
+#include <iterator>
+#include <string_view>
 
 namespace solar
 {
@@ -32,17 +35,11 @@ namespace solar
 		// Debug blocks of a known size, kept in the scene because a shape that is corners and
 		// holes at several scales at once is where shading problems show up first.
 		//
-		// Uploaded once as a 1 m cube and instanced twice, the second at half scale. One voxel
-		// per Menger cell means iteration 3 is 27 across whatever it fills, so the two end up at
-		// 27 and 54 voxels per metre from the same grid
+		// Uploaded once as a 1 m cube. One voxel per Menger cell means iteration 3 is 27 across
+		// whatever it fills, so it is 27 voxels per metre here and 54 for the half-size one the sponge
+		// module spawns
 		constexpr const char* mengerPath = "assets/models/test/menger_3.vox";
 		constexpr float mengerVoxelSize = 1.0f / 27.0f;
-		constexpr float mengerSmallScale = 0.5f;
-		constexpr float mengerSmallYaw = glm::radians(25.0f);
-
-		// Radians per second for the small sponge, slow enough that a stepped turn is easy to tell
-		// from a smooth one
-		constexpr float spinnerSpeed = glm::radians(20.0f);
 
 		// How often the model files are checked for having been written. Often enough to feel
 		// immediate, rarely enough that the cost of asking the OS never matters
@@ -76,10 +73,23 @@ namespace solar
 		// the two sponges share one
 		constexpr int sceneModelCount = 7;
 
-		// A 5 by 5 of ground with the detailed patch taking the middle, then the four props.
+		// What an entity's model name means here, as an index into the models LoadScene uploads. A
+		// stand-in for a model registry, which arrives once packages carry their own assets
+		struct NamedModel
+		{
+			std::string_view name;
+			int model;
+		};
+
+		constexpr NamedModel namedModels[] = {
+			{ "base:figure", 1 },
+			{ "base:menger", 2 },
+		};
+
+		// A 5 by 5 of ground with the detailed patch taking the middle, then the three props.
 		// What the scene asks for, not what it gets - the placement is bounded by
 		// maxInstances and reports if it had to drop any
-		constexpr int sceneInstanceCount = 29;
+		constexpr int sceneInstancesWanted = 28;
 
 		constexpr int cameraPresetCount = 6;
 		constexpr int modelCount = 2;
@@ -265,7 +275,7 @@ namespace solar
 		{
 			if (next < maxInstances)
 			{
-				instances[next++] = in_instance;
+				sceneInstances[next++] = in_instance;
 			}
 		};
 
@@ -303,40 +313,21 @@ namespace solar
 
 		place({ .position = { 2.2f, 0.0f, -1.0f }, .model = 2 });
 
-		// Turned and halved, because a cube is the one shape where both are obvious at a glance.
-		// Placed last, so if anything is dropped it is this and the index check in Update notices
-		spinnerIndex = next;
+		sceneInstanceCount = next;
 
-		place({
-			.position = { 2.6f, 0.0f, -2.0f },
-			.yaw = mengerSmallYaw,
-			.scale = mengerSmallScale,
-			.model = 2,
-		});
-
-		instanceCount = next;
-
-		if (next < sceneInstanceCount)
+		if (next < sceneInstancesWanted)
 		{
 			SOLAR_LOG_WARN(
 				RENDER,
 				"The scene wanted {} instances but only {} fit, so some of it is missing",
-				sceneInstanceCount, next
+				sceneInstancesWanted, next
 			);
 		}
 
 		return Error::NONE;
 	}
 
-	void DebugClient::FixedUpdate(float in_fixedDeltaTime)
-	{
-		// Wrapped as it becomes the previous state rather than after the step, so the two are
-		// never either side of a wrap and the blend between them never turns the long way round
-		spinnerPreviousYaw = std::fmod(spinnerYaw, glm::radians(360.0f));
-		spinnerYaw = spinnerPreviousYaw + spinnerSpeed * in_fixedDeltaTime;
-	}
-
-	void DebugClient::Update(Window& inout_window, Renderer& inout_renderer, float in_deltaTime, float in_alpha)
+	void DebugClient::Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha)
 	{
 		// Typing "1" into a panel field used to toggle smooth normals as well. The latches are
 		// still updated while a panel has the keyboard, so releasing a key over a text field does
@@ -379,16 +370,49 @@ namespace solar
 		UpdateFlyCamera(inout_window, in_deltaTime);
 		UpdateSelection(inout_renderer);
 		UpdateHotReload(inout_renderer, in_deltaTime);
-
-		// After the reload, which rebuilds the instance list with the spinner back at its rest yaw
-		if (spinnerIndex >= 0 && spinnerIndex < instanceCount)
-		{
-			instances[spinnerIndex].yaw = mengerSmallYaw + glm::mix(spinnerPreviousYaw, spinnerYaw, in_alpha);
-		}
+		BuildInstances(in_entities, in_alpha);
 
 		inout_renderer.SetShadingSettings(shading);
 		inout_renderer.SetLightSettings(lights);
 		inout_renderer.SetAtmosphereSettings(atmosphere);
+	}
+
+	void DebugClient::BuildInstances(const world::EntityStore& in_entities, float in_alpha)
+	{
+		instances.assign(sceneInstances, sceneInstances + sceneInstanceCount);
+
+		in_entities.ForEachDrawn(in_alpha, [&](const world::Transform& in_transform, world::ModelId in_model)
+		{
+			const std::string_view name = in_entities.GetModelName(in_model);
+			const auto named = std::find_if(std::begin(namedModels), std::end(namedModels), [&](const NamedModel& in_named)
+			{
+				return in_named.name == name;
+			});
+
+			if (named == std::end(namedModels))
+			{
+				if (std::find(unknownModels.begin(), unknownModels.end(), in_model) == unknownModels.end())
+				{
+					SOLAR_LOG_WARN(RENDER, "Nothing has loaded a model called {}, so entities using it are not drawn", name);
+					unknownModels.push_back(in_model);
+				}
+
+				return;
+			}
+
+			// The renderer is still float and yaw only. Positions become relative to the camera once
+			// the world is large enough for that to matter, which is where the doubles pay off
+			instances.push_back({
+				.position = Vec3(
+					static_cast<float>(in_transform.position.x),
+					static_cast<float>(in_transform.position.y),
+					static_cast<float>(in_transform.position.z)
+				),
+				.yaw = in_transform.rotation.GetYaw(),
+				.scale = in_transform.scale,
+				.model = named->model,
+			});
+		});
 	}
 	void DebugClient::UpdateFlyCamera(Window& inout_window, float in_deltaTime)
 	{
