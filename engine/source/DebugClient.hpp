@@ -24,8 +24,12 @@ namespace solar
 	public:
 		[[nodiscard]] Error Initialize(Renderer& inout_renderer);
 
-		// Reads input and applies anything the debug panel changed last frame
-		void Update(Window& inout_window, Renderer& inout_renderer, float in_deltaTime);
+		// Advances whatever moves in ticks by exactly one, never by the frame time
+		void FixedUpdate(float in_fixedDeltaTime);
+
+		// Reads input and applies anything the debug panel changed last frame. The alpha is how
+		// far between the last two ticks this frame lands, for drawing what moves in ticks
+		void Update(Window& inout_window, Renderer& inout_renderer, float in_deltaTime, float in_alpha);
 
 		const Camera& GetCamera() const { return camera; }
 
@@ -56,6 +60,12 @@ namespace solar
 
 		VoxelInstance instances[maxInstances];
 		int instanceCount = 0;
+
+		// The small sponge turns in ticks, as the one thing in the scene with a previous and a
+		// current state to draw between. Its index is wherever LoadScene placed it
+		int spinnerIndex = -1;
+		float spinnerPreviousYaw = 0.0f;
+		float spinnerYaw = 0.0f;
 
 		// Every file the current scene was built from, so saving one in MagicaVoxel reloads it
 		struct WatchedModel

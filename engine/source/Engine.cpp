@@ -101,7 +101,7 @@ namespace solar
 
 			while (accumulator >= fixedDeltaTime)
 			{
-				// TODO: FixedUpdate(fixedDeltaTime)
+				debugClient.FixedUpdate(static_cast<float>(fixedDeltaTime));
 				accumulator -= fixedDeltaTime;
 			}
 
@@ -113,10 +113,14 @@ namespace solar
 				continue;
 			}
 
-			debugClient.Update(window, renderer, static_cast<float>(frameTime));
+			// How far the next tick has got, from 0 just after one ran to almost 1 just before the
+			// next. A frame lands between ticks, so anything that moves in ticks is drawn this far
+			// from its previous state towards its current one, which is what keeps motion smooth
+			// at any frame rate. The cost is that what is drawn is always up to one tick behind
+			const float alpha = static_cast<float>(accumulator / fixedDeltaTime);
 
-			// TODO: pass accumulator / fixedDeltaTime as the interpolation alpha once
-			// there is anything with a previous and current transform to blend.
+			debugClient.Update(window, renderer, static_cast<float>(frameTime), alpha);
+
 			renderer.Render(
 				debugClient.GetCamera(),
 				debugClient.GetInstances(),

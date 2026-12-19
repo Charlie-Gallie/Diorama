@@ -7,6 +7,8 @@
 #include "solar/render/Renderer.hpp"
 #include "solar/voxel/VoxImport.hpp"
 
+#include <cmath>
+
 namespace solar
 {
 	namespace
@@ -36,6 +38,11 @@ namespace solar
 		constexpr const char* mengerPath = "assets/models/test/menger_3.vox";
 		constexpr float mengerVoxelSize = 1.0f / 27.0f;
 		constexpr float mengerSmallScale = 0.5f;
+		constexpr float mengerSmallYaw = glm::radians(25.0f);
+
+		// Radians per second for the small sponge, slow enough that a stepped turn is easy to tell
+		// from a smooth one
+		constexpr float spinnerSpeed = glm::radians(20.0f);
 
 		// How often the model files are checked for having been written. Often enough to feel
 		// immediate, rarely enough that the cost of asking the OS never matters
@@ -296,10 +303,13 @@ namespace solar
 
 		place({ .position = { 2.2f, 0.0f, -1.0f }, .model = 2 });
 
-		// Turned and halved, because a cube is the one shape where both are obvious at a glance
+		// Turned and halved, because a cube is the one shape where both are obvious at a glance.
+		// Placed last, so if anything is dropped it is this and the index check in Update notices
+		spinnerIndex = next;
+
 		place({
 			.position = { 2.6f, 0.0f, -2.0f },
-			.yaw = glm::radians(25.0f),
+			.yaw = mengerSmallYaw,
 			.scale = mengerSmallScale,
 			.model = 2,
 		});
@@ -317,7 +327,16 @@ namespace solar
 
 		return Error::NONE;
 	}
-	void DebugClient::Update(Window& inout_window, Renderer& inout_renderer, float in_deltaTime)
+
+	void DebugClient::FixedUpdate(float in_fixedDeltaTime)
+	{
+		// Wrapped as it becomes the previous state rather than after the step, so the two are
+		// never either side of a wrap and the blend between them never turns the long way round
+		spinnerPreviousYaw = std::fmod(spinnerYaw, glm::radians(360.0f));
+		spinnerYaw = spinnerPreviousYaw + spinnerSpeed * in_fixedDeltaTime;
+	}
+
+	void DebugClient::Update(Window& inout_window, Renderer& inout_renderer, float in_deltaTime, float in_alpha)
 	{
 		// Typing "1" into a panel field used to toggle smooth normals as well. The latches are
 		// still updated while a panel has the keyboard, so releasing a key over a text field does
@@ -360,6 +379,12 @@ namespace solar
 		UpdateFlyCamera(inout_window, in_deltaTime);
 		UpdateSelection(inout_renderer);
 		UpdateHotReload(inout_renderer, in_deltaTime);
+
+		// After the reload, which rebuilds the instance list with the spinner back at its rest yaw
+		if (spinnerIndex >= 0 && spinnerIndex < instanceCount)
+		{
+			instances[spinnerIndex].yaw = mengerSmallYaw + glm::mix(spinnerPreviousYaw, spinnerYaw, in_alpha);
+		}
 
 		inout_renderer.SetShadingSettings(shading);
 		inout_renderer.SetLightSettings(lights);
