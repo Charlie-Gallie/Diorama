@@ -275,7 +275,7 @@ namespace solar
 #if SOLAR_MODULE_REBUILD_ENABLED
 		state->path = std::string(SOLAR_MODULE_OUTPUT_DIR) + "/" + state->fileName;
 #else
-		state->path = "mods/" + state->fileName;
+		state->path = "game/" + state->fileName;
 #endif
 
 		// Recorded before the file is read, so a module that fails to start is reported once and then

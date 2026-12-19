@@ -23,7 +23,7 @@ namespace solar
 
 		[[nodiscard]] Error Initialize();
 
-		// Loads a module by name, such as "hello" for hello.wasm. One that fails to load is reported
+		// Loads a module by name, such as "base/hello" for hello.wasm in the base package. One that fails to load is reported
 		// and then watched, so the next good build loads by itself without restarting
 		[[nodiscard]] Error Load(const char* in_name);
 

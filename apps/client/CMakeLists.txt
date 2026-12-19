@@ -9,7 +9,7 @@ target_link_libraries(client PRIVATE $<$<NOT:$<CONFIG:Shipping>>:solar::devtools
 # Defined as 1/0 rather than defined/undefined so a misspelling in an #if is an actual warning
 target_compile_definitions(client PRIVATE SOLAR_DEBUG_TOOLS_ENABLED=$<IF:$<CONFIG:Shipping>,0,1>)
 
-add_dependencies(client game_assets mods)
+add_dependencies(client game_assets game_modules)
 
 # Windows finds a DLL beside the executable, and Wasmtime's arrives in the build folder rather than
 # being built into it like SDL3.dll. Copied only when the client relinks, and only if it differs

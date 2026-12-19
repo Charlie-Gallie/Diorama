@@ -28,5 +28,5 @@ target_include_directories(solar_module SYSTEM INTERFACE "${SOLAR_GLM_INCLUDE_DI
 target_compile_options(solar_module INTERFACE -fno-exceptions -Wall -Wextra -Wpedantic -Wundef)
 target_link_options(solar_module INTERFACE -mexec-model=reactor -Wl,--strip-debug)
 
-add_executable(hello "hello/Hello.cpp")
-target_link_libraries(hello PRIVATE solar_module)
+# Each folder is one package of modules. base is the game itself
+add_subdirectory(base)

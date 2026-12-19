@@ -26,7 +26,7 @@ namespace solar
 		constexpr double maxFrameTime = 0.25;
 
 		// The only module there is so far. A list of installed mods replaces this once there is more than one
-		constexpr const char* helloModule = "hello";
+		constexpr const char* helloModule = "base/hello";
 
 		// RAII so the early failure returns below cannot skip Shutdown.
 		struct LogScope

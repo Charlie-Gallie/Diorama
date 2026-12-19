@@ -213,18 +213,18 @@ add_custom_target(game_assets ALL
 )
 
 # --- Modules ---
-# mods/ is compiled to WebAssembly by wasi-sdk, so it is a CMake project of its own, built from this one.
+# game/ is compiled to WebAssembly by wasi-sdk, so it is a CMake project of its own, built from this one.
 # Built every time, which costs next to nothing because Ninja inside it decides what is out of date.
 # The .wasm files land beside the executable, which is where a shipped game finds them. Dev builds read
 # them straight from the module build instead, so a rebuild while the game runs needs no copy step
 # The engine runs this build itself when module sources change, so it needs to know where it is and
 # where the .wasm files appear
-set(SOLAR_MODULE_BUILD_DIR "${CMAKE_BINARY_DIR}/mods")
+set(SOLAR_MODULE_BUILD_DIR "${CMAKE_BINARY_DIR}/game")
 set(SOLAR_MODULE_OUTPUT_DIR "${SOLAR_MODULE_BUILD_DIR}/out")
 
 include(ExternalProject)
-ExternalProject_Add(mods
-    SOURCE_DIR "${CMAKE_SOURCE_DIR}/mods"
+ExternalProject_Add(game_modules
+    SOURCE_DIR "${CMAKE_SOURCE_DIR}/game"
     BINARY_DIR "${SOLAR_MODULE_BUILD_DIR}"
     CMAKE_GENERATOR Ninja
     CMAKE_ARGS
@@ -234,11 +234,11 @@ ExternalProject_Add(mods
         "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${SOLAR_MODULE_OUTPUT_DIR}"
         "-DSOLAR_GLM_INCLUDE_DIR=${glm_SOURCE_DIR}"
         -DCMAKE_BUILD_TYPE=Release
-    BUILD_COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${SOLAR_MODULE_BUILD_DIR}" -P "${CMAKE_SOURCE_DIR}/mods/BuildLocked.cmake"
+    BUILD_COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${SOLAR_MODULE_BUILD_DIR}" -P "${CMAKE_SOURCE_DIR}/game/BuildLocked.cmake"
     BUILD_ALWAYS TRUE
     INSTALL_COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
         "${SOLAR_MODULE_OUTPUT_DIR}"
-        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/mods"
+        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game"
 )
 
 add_subdirectory(engine)

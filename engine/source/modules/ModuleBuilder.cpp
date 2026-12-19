@@ -20,7 +20,7 @@ namespace solar
 		// Everything a module build reads from. Modules are built against the engine's headers and the SDK,
 		// so changing either has to rebuild them all
 		constexpr const char* watchedFolders[] = {
-			SOLAR_SOURCE_DIR "mods",
+			SOLAR_SOURCE_DIR "game",
 			SOLAR_SOURCE_DIR "sdk",
 			SOLAR_SOURCE_DIR "engine/include",
 		};
@@ -123,7 +123,7 @@ namespace solar
 			SOLAR_CMAKE_COMMAND,
 			"-DBUILD_DIR=" SOLAR_MODULE_BUILD_DIR,
 			"-P",
-			SOLAR_SOURCE_DIR "mods/BuildLocked.cmake",
+			SOLAR_SOURCE_DIR "game/BuildLocked.cmake",
 			nullptr,
 		};
 
