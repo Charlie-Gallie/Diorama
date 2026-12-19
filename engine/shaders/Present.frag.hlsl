@@ -39,6 +39,31 @@ float3 LinearToSrgb(float3 in_colour)
 	return select(in_colour <= 0.0031308f, low, high);
 }
 
+// A well mixed integer hash (Chris Wellons' lowbias32), so neighbouring texels get unrelated values
+uint Hash(uint in_value)
+{
+	in_value ^= in_value >> 16;
+	in_value *= 0x7feb352du;
+	in_value ^= in_value >> 15;
+	in_value *= 0x846ca68bu;
+	in_value ^= in_value >> 16;
+
+	return in_value;
+}
+
+// The swapchain holds 8 bits a channel, and a slow gradient like the sky moves less than one of
+// those steps over a dozen or more pixels, so rounding turns it into visible bands. Half a step of
+// noise either way makes the rounding go up or down in proportion to where the value really lies,
+// which dissolves the band edges into grain too faint to see.
+// Keyed on the internal texel so the grain follows the pixel-art grid, and static so it cannot shimmer
+float3 DitherToEightBit(float3 in_colour, int2 in_texel)
+{
+	const uint hash = Hash((uint)in_texel.x + Hash((uint)in_texel.y));
+	const float noise = (float)(hash >> 8) / 16777216.0f - 0.5f;
+
+	return in_colour + noise / 255.0f;
+}
+
 float4 main(PSInput in_input) : SV_Target
 {
 	// An exact texel fetch rather than a sample: the viewport already scales by a
@@ -54,5 +79,6 @@ float4 main(PSInput in_input) : SV_Target
 	// That stops being true the moment anything filters between texels here
 	const float3 exposed = scene * sceneSize.z;
 
-	return float4(LinearToSrgb(TonemapAces(exposed)), 1.0f);
+	// Dithered last, once the value is in the encoding that actually gets rounded
+	return float4(DitherToEightBit(LinearToSrgb(TonemapAces(exposed)), texel), 1.0f);
 }
