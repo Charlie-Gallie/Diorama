@@ -22,6 +22,17 @@ namespace solar::world
 
 	inline constexpr BlockType airBlock = 0;
 
+	// Which chunk, counted in whole chunks from the origin. 64-bit so nothing derived from it can
+	// overflow on the way to a voxel, long before the world's size would matter
+	struct ChunkCoord
+	{
+		int64_t x = 0;
+		int64_t y = 0;
+		int64_t z = 0;
+
+		bool operator==(const ChunkCoord&) const = default;
+	};
+
 	// One cell of terrain: the type in the low 16 bits, then 5 bits of orientation. The orientation
 	// is one of 24, but only the four quarter turns about the vertical (0 to 3) are drawn so far
 	using BlockEntry = uint32_t;

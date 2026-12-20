@@ -1,7 +1,9 @@
 #pragma once
 
-// Entities, as game code and modules see them. Every function here is in the module API, so a module
+// The world, as game code and modules see it. Every function here is in the module API, so a module
 // calls exactly what engine code calls.
+//
+// Entities:
 //
 // Changes to what exists are queued to the end of the tick: an entity Spawn returns can be set up at
 // once, but other code first sees it on the next tick, and one that is destroyed stays alive until the
@@ -11,8 +13,10 @@
 
 #include "solar/core/DVec3.hpp"
 #include "solar/core/Quat.hpp"
+#include "solar/world/Block.hpp"
 
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace solar::world
@@ -57,4 +61,19 @@ namespace solar::world
 
 	// Models are found by name, such as "base:menger". A name nothing has loaded draws nothing
 	void SetModel(Entity in_entity, std::string_view in_name);
+
+	// --- Terrain ---
+
+	// The number a block type has for this session, such as "base:stone". Numbers are handed out at
+	// runtime, so look one up once rather than keeping it anywhere that outlives the session. A name
+	// nothing has registered gives air and is reported
+	BlockType FindBlockType(std::string_view in_name);
+
+	// Replaces a whole chunk with in_blocks, which holds chunkBlockCount entries laid out as
+	// ChunkBlockIndex says. The usual answer to OnGenerateChunk. Any other count is reported and ignored
+	void SetChunk(const ChunkCoord& in_coord, std::span<const BlockEntry> in_blocks);
+
+	// What the world is generated from. A generator that takes everything from this and the chunk
+	// makes the same world every time
+	uint64_t GetSeed();
 }

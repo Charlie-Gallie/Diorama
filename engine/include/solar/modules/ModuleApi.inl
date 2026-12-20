@@ -17,3 +17,7 @@ SOLAR_API(solar::world::SetTransform)
 SOLAR_API(solar::world::GetTransform)
 SOLAR_API(solar::world::Teleport)
 SOLAR_API(solar::world::SetModel)
+
+SOLAR_API(solar::world::FindBlockType)
+SOLAR_API(solar::world::SetChunk)
+SOLAR_API(solar::world::GetSeed)

@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -13,17 +14,6 @@
 
 namespace solar::world
 {
-	// Which chunk, counted in whole chunks from the origin. 64-bit so nothing derived from it can
-	// overflow on the way to a voxel, long before the world's size would matter
-	struct ChunkCoord
-	{
-		int64_t x = 0;
-		int64_t y = 0;
-		int64_t z = 0;
-
-		bool operator==(const ChunkCoord&) const = default;
-	};
-
 	struct ChunkCoordHash
 	{
 		size_t operator()(const ChunkCoord& in_coord) const
@@ -69,7 +59,14 @@ namespace solar::world
 		void SetBlock(int64_t in_x, int64_t in_y, int64_t in_z, BlockEntry in_entry);
 		BlockEntry GetBlock(int64_t in_x, int64_t in_y, int64_t in_z) const;
 
+		// Replaces a whole chunk. One that is all air is removed instead, since a chunk that does not
+		// exist reads as air anyway. in_blocks has to hold chunkBlockCount entries
+		void SetChunk(const ChunkCoord& in_coord, std::span<const BlockEntry> in_blocks);
+
 		const Chunk* FindChunk(const ChunkCoord& in_coord) const;
+
+		void SetSeed(uint64_t in_seed) { seed = in_seed; }
+		uint64_t GetSeed() const { return seed; }
 
 		// Calls in_function(coord, chunk) for every resident chunk, in no particular order
 		template <typename Function>
@@ -88,5 +85,11 @@ namespace solar::world
 
 		// Behind pointers because a chunk is 128 KB and a rehash should not move them
 		std::unordered_map<ChunkCoord, std::unique_ptr<Chunk>, ChunkCoordHash> chunks;
+
+		uint64_t seed = 0;
 	};
+
+	// Makes the terrain the one the terrain functions in solar/world/World.hpp act on, as
+	// SetCurrentStore does for entities
+	void SetCurrentTerrain(Terrain* in_terrain);
 }

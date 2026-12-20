@@ -9,13 +9,14 @@
 //   numbers, bool and enums             as themselves (i32, i64, f32 or f64)
 //   a struct with a single field        as that field
 //   any other struct, std::string_view  as the address of a copy in the module's memory
+//   std::span<const T> of numbers       the same, a copy of where the values start and how many there are
 //   const T&                            as the address of the T in the module's memory
 //   a returned struct of several fields  through an address the module passes first, which the engine
 //                                        writes the result to
 //
-// Text arrives as a view straight into the module's memory, which is only valid for the call, because
-// the module's memory is thrown away when it reloads. An engine function that keeps text a module
-// passed has to copy it.
+// Text and spans arrive as views straight into the module's memory, which are only valid for the call,
+// because the module's memory is thrown away when it reloads. An engine function that keeps what a
+// module passed has to copy it.
 //
 // A float or double has to be finite. NaN and infinity are refused everywhere rather than checked per
 // function, so no engine function ever has to wonder whether a module sent one.
@@ -221,6 +222,50 @@ namespace solar::modules
 				}
 
 				out_value = std::string_view(reinterpret_cast<const char*>(in_memory.data() + data), length);
+				return true;
+			}
+		};
+
+		// Read in place, which only works because a number is laid out the same in a module as in the
+		// engine. A struct is not, so a span of structs would have to be copied field by field
+		template <Number T>
+		struct Layout<std::span<const T>>
+		{
+			static_assert(!std::is_same_v<T, bool>, "A span of bool cannot cross the module boundary, since each would need checking");
+			static_assert(!std::is_same_v<T, long double>, "long double is a different size in a module");
+			static_assert(!std::is_same_v<T, wchar_t>, "wchar_t is a different size in a module");
+
+			static constexpr uint64_t size = 8;
+			static constexpr uint64_t align = 4;
+
+			static bool Read(Memory in_memory, uint64_t in_address, std::span<const T>& out_value)
+			{
+				uint32_t data = 0;
+				uint32_t count = 0;
+
+				// Aligned as well as inside the memory, so the engine can use the values where they are
+				if (!Layout<uint32_t>::Read(in_memory, in_address, data) ||
+					!Layout<uint32_t>::Read(in_memory, in_address + 4, count) ||
+					data % alignof(T) != 0 ||
+					!IsInMemory(in_memory, data, static_cast<uint64_t>(count) * sizeof(T)))
+				{
+					return false;
+				}
+
+				const std::span<const T> values(reinterpret_cast<const T*>(in_memory.data() + data), count);
+
+				if constexpr (std::is_floating_point_v<T>)
+				{
+					for (const T value : values)
+					{
+						if (!std::isfinite(value))
+						{
+							return false;
+						}
+					}
+				}
+
+				out_value = values;
 				return true;
 			}
 		};

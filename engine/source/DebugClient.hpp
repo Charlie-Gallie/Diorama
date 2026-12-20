@@ -8,6 +8,7 @@
 #include "solar/render/LightSettings.hpp"
 #include "solar/render/ShadingSettings.hpp"
 #include "solar/render/VoxelModel.hpp"
+#include "solar/world/Block.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -52,6 +53,18 @@ namespace solar
 		// True once a benchmark has finished and logged its results
 		bool WantsToQuit() const { return benchmark.IsFinished(); }
 
+		// The chunks the renderer holds, as a box counted in whole chunks
+		struct TerrainRegion
+		{
+			world::ChunkCoord min;
+			world::ChunkCoord size;
+		};
+
+		TerrainRegion GetTerrainRegion() const;
+
+		// Hands every chunk in the region to the renderer, as air where the terrain holds none
+		[[nodiscard]] Error UploadTerrain(Renderer& inout_renderer, const world::Terrain& in_terrain);
+
 	private:
 		void UpdateFlyCamera(Window& inout_window, float in_deltaTime);
 		void UpdateSelection(Renderer& inout_renderer);
@@ -62,9 +75,8 @@ namespace solar
 		// whenever the panel picks a different model or density
 		[[nodiscard]] Error LoadScene(Renderer& inout_renderer);
 
-		// Registers the block types, uploads their patterns, fills the terrain with test ground and
-		// hands every chunk to the renderer. A stand-in for a generator module and for packages
-		// registering their own blocks
+		// Registers the block types, uploads their patterns and tells the renderer which chunks it holds.
+		// A stand-in for packages registering their own blocks
 		[[nodiscard]] Error LoadTerrain(Renderer& inout_renderer, world::Terrain& inout_terrain);
 
 		Camera camera;

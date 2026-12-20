@@ -4,6 +4,8 @@
 // engine's own headers, and the engine functions a module can call are listed in
 // solar/modules/ModuleApi.inl
 
+#include <cstdint>
+
 // How a function crosses the boundary depends on what the module is built for, so that is decided
 // here and nowhere else. A WebAssembly module names its exports in the binary, and the attribute for
 // that is the same in any compiler targeting WebAssembly on any platform. A native module, built only
@@ -28,4 +30,11 @@ extern "C"
 	// Every simulation tick, 60 times a second
 	SOLAR_MODULE_EXPORT(OnTick)
 	void OnTick();
+
+	// In the module generating the world, once for each chunk the engine needs, in whole chunks from the
+	// origin. It answers with world::SetChunk. Whatever it decides has to come from the seed and the
+	// chunk alone, because the engine asks for chunks in any order, asks again after a rebuild and will
+	// later ask from several threads at once
+	SOLAR_MODULE_EXPORT(OnGenerateChunk)
+	void OnGenerateChunk(int64_t in_x, int64_t in_y, int64_t in_z);
 }

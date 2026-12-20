@@ -1,7 +1,10 @@
 #include "world/Terrain.hpp"
 
+#include "solar/core/Assert.hpp"
 #include "solar/core/Log.hpp"
+#include "solar/world/World.hpp"
 
+#include <algorithm>
 #include <limits>
 
 namespace solar::world
@@ -34,6 +37,14 @@ namespace solar::world
 			location.index = ChunkBlockIndex(x, y, z);
 
 			return location;
+		}
+
+		Terrain* currentTerrain = nullptr;
+
+		Terrain& CurrentTerrain()
+		{
+			SOLAR_ASSERT(currentTerrain != nullptr, "A terrain function was called with no terrain set");
+			return *currentTerrain;
 		}
 	}
 
@@ -104,10 +115,70 @@ namespace solar::world
 		return chunk != nullptr ? chunk->blocks[location.index] : MakeBlock(airBlock);
 	}
 
+	void Terrain::SetChunk(const ChunkCoord& in_coord, std::span<const BlockEntry> in_blocks)
+	{
+		SOLAR_ASSERT(in_blocks.size() == chunkBlockCount, "A chunk is {} blocks, not {}", chunkBlockCount, in_blocks.size());
+
+		const bool isAir = std::all_of(in_blocks.begin(), in_blocks.end(), [](BlockEntry in_entry)
+		{
+			return BlockTypeOf(in_entry) == airBlock;
+		});
+
+		if (isAir)
+		{
+			chunks.erase(in_coord);
+			return;
+		}
+
+		std::unique_ptr<Chunk>& chunk = chunks[in_coord];
+
+		if (chunk == nullptr)
+		{
+			chunk = std::make_unique<Chunk>();
+		}
+
+		std::copy(in_blocks.begin(), in_blocks.end(), chunk->blocks.begin());
+		++chunk->revision;
+	}
+
 	const Chunk* Terrain::FindChunk(const ChunkCoord& in_coord) const
 	{
 		const auto found = chunks.find(in_coord);
 
 		return found != chunks.end() ? found->second.get() : nullptr;
+	}
+
+	void SetCurrentTerrain(Terrain* in_terrain)
+	{
+		currentTerrain = in_terrain;
+	}
+
+	BlockType FindBlockType(std::string_view in_name)
+	{
+		const BlockType type = CurrentTerrain().FindBlockType(in_name);
+
+		if (type == airBlock && in_name != "air")
+		{
+			SOLAR_LOG_WARN(WORLD, "No block type is called {}, so it will be air", in_name);
+		}
+
+		return type;
+	}
+
+	void SetChunk(const ChunkCoord& in_coord, std::span<const BlockEntry> in_blocks)
+	{
+		// Checked here rather than asserted, because a module can pass any count
+		if (in_blocks.size() != chunkBlockCount)
+		{
+			SOLAR_LOG_WARN(WORLD, "Ignoring chunk {} {} {}, which was given {} blocks rather than {}", in_coord.x, in_coord.y, in_coord.z, in_blocks.size(), chunkBlockCount);
+			return;
+		}
+
+		CurrentTerrain().SetChunk(in_coord, in_blocks);
+	}
+
+	uint64_t GetSeed()
+	{
+		return CurrentTerrain().GetSeed();
 	}
 }

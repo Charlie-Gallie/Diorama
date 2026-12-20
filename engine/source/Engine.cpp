@@ -12,6 +12,7 @@
 #include "world/Terrain.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <string_view>
 #include <thread>
 
@@ -32,7 +33,14 @@ namespace solar
 		// packages until packages have manifests
 		constexpr const char* gameModules[] = {
 			"base/sponge",
+			"base/worldgen",
 		};
+
+		// The module that decides what the terrain is, by answering OnGenerateChunk
+		constexpr const char* worldGenerator = "base/worldgen";
+
+		// Fixed until worlds can be created and saved
+		constexpr uint64_t worldSeed = 20261220;
 
 		// RAII so the early failure returns below cannot skip Shutdown.
 		struct LogScope
@@ -43,6 +51,57 @@ namespace solar
 			LogScope(const LogScope&) = delete;
 			LogScope& operator=(const LogScope&) = delete;
 		};
+
+		// Makes the terrain the one terrain functions act on for as long as it exists
+		struct CurrentTerrainScope
+		{
+			explicit CurrentTerrainScope(world::Terrain& in_terrain) { world::SetCurrentTerrain(&in_terrain); }
+			~CurrentTerrainScope() { world::SetCurrentTerrain(nullptr); }
+
+			CurrentTerrainScope(const CurrentTerrainScope&) = delete;
+			CurrentTerrainScope& operator=(const CurrentTerrainScope&) = delete;
+		};
+
+		// Asks the generator for every chunk the client can see and hands them to the renderer. All at
+		// once on the main thread for now, which is a visible pause. Streaming and worker threads replace it
+		void GenerateTerrain(ModuleRuntime& inout_modules, world::Terrain& inout_terrain, DebugClient& inout_client, Renderer& inout_renderer)
+		{
+			const auto start = std::chrono::steady_clock::now();
+			const DebugClient::TerrainRegion region = inout_client.GetTerrainRegion();
+
+			for (int64_t z = 0; z < region.size.z; ++z)
+			{
+				for (int64_t y = 0; y < region.size.y; ++y)
+				{
+					for (int64_t x = 0; x < region.size.x; ++x)
+					{
+						const world::ChunkCoord coord = { region.min.x + x, region.min.y + y, region.min.z + z };
+
+						// One that stops has said why, and the rest would only stop the same way
+						if (inout_modules.GenerateChunk(worldGenerator, coord) != Error::NONE)
+						{
+							return;
+						}
+					}
+				}
+			}
+
+			const auto generated = std::chrono::steady_clock::now();
+
+			if (inout_client.UploadTerrain(inout_renderer, inout_terrain) != Error::NONE)
+			{
+				SOLAR_LOG_ERR(WORLD, "Failed to hand the terrain to the renderer");
+			}
+
+			const auto uploaded = std::chrono::steady_clock::now();
+
+			SOLAR_LOG_INFO(
+				WORLD,
+				"Generated the terrain in {:.0f} ms and uploaded it in {:.0f} ms",
+				std::chrono::duration<double, std::milli>(generated - start).count(),
+				std::chrono::duration<double, std::milli>(uploaded - generated).count()
+			);
+		}
 
 		// Makes the store the one entity functions act on for as long as it exists
 		struct CurrentStoreScope
@@ -91,9 +150,10 @@ namespace solar
 			return 1;
 		}
 
-		// TODO: becomes a module the client registers once modules exist
-		// The world's blocks. Filled with test ground by the debug client until a generator module does it
+		// The world's blocks, filled by the generator module. The debug client registers the block types
 		world::Terrain terrain;
+		terrain.SetSeed(worldSeed);
+		CurrentTerrainScope currentTerrainScope(terrain);
 
 		DebugClient debugClient;
 		if (debugClient.Initialize(renderer, terrain) != Error::NONE)
@@ -134,6 +194,10 @@ namespace solar
 			(void)modules.Load(module);
 		}
 
+		// The generator build the terrain was last made by. A new one regenerates it, so saving the
+		// generator changes the world on screen
+		uint64_t generatedBuild = 0;
+
 		// steady_clock, not system_clock: the latter can jump when the OS syncs time.
 		auto previousTime = std::chrono::steady_clock::now();
 		double accumulator = 0.0;
@@ -160,6 +224,12 @@ namespace solar
 				modules.Tick();
 				entities.EndTick();
 				accumulator -= fixedDeltaTime;
+			}
+
+			if (const uint64_t build = modules.GetBuildCount(worldGenerator); build != generatedBuild)
+			{
+				generatedBuild = build;
+				GenerateTerrain(modules, terrain, debugClient, renderer);
 			}
 
 			// Nothing can be drawn, so rather than spin, sleep until the next tick is due. The

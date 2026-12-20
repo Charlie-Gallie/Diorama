@@ -2,8 +2,11 @@
 
 #include "modules/ModuleBuilder.hpp"
 #include "solar/core/Error.hpp"
+#include "solar/world/Block.hpp"
 
+#include <cstdint>
 #include <memory>
+#include <string_view>
 
 namespace solar::world
 {
@@ -38,6 +41,14 @@ namespace solar
 
 		// Calls every module's OnTick in the order they were loaded, then reloads any whose file has changed
 		void Tick();
+
+		// Asks a module for one chunk of terrain through its OnGenerateChunk. Fails if the module is not
+		// running, does not generate, or stops while generating
+		[[nodiscard]] Error GenerateChunk(std::string_view in_module, const world::ChunkCoord& in_coord);
+
+		// How many builds of a module have started, so a caller can tell when it has been replaced. 0
+		// until one has
+		uint64_t GetBuildCount(std::string_view in_module) const;
 
 	private:
 		struct State;

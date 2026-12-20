@@ -7,8 +7,10 @@
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_loadso.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Modules built as native libraries rather than WebAssembly, so the debugger can step through them like
@@ -23,6 +25,7 @@ namespace solar
 	namespace
 	{
 		using EntryFunc = void (*)();
+		using GenerateChunkFunc = void (*)(int64_t, int64_t, int64_t);
 	}
 
 	struct ModuleRuntime::State
@@ -45,7 +48,9 @@ namespace solar
 
 			SDL_SharedObject* library = nullptr;
 			EntryFunc onTick = nullptr;
+			GenerateChunkFunc onGenerateChunk = nullptr;
 			world::OwnerId owner = world::engineOwner;
+			std::string name;
 			std::string fileName;
 		};
 
@@ -53,6 +58,19 @@ namespace solar
 
 		// Behind pointers so a module stays where it is as more are loaded
 		std::vector<std::unique_ptr<Module>> modules;
+
+		Module* Find(std::string_view in_name) const
+		{
+			for (const std::unique_ptr<Module>& module : modules)
+			{
+				if (module->name == in_name)
+				{
+					return module.get();
+				}
+			}
+
+			return nullptr;
+		}
 	};
 
 	ModuleRuntime::ModuleRuntime() = default;
@@ -73,7 +91,8 @@ namespace solar
 		State::Module& module = *state->modules.emplace_back(std::make_unique<State::Module>());
 
 		// The build puts them beside the executable, in a folder per package as with .wasm files
-		module.fileName = std::string(in_name) + SOLAR_NATIVE_MODULE_SUFFIX;
+		module.name = in_name;
+		module.fileName = module.name + SOLAR_NATIVE_MODULE_SUFFIX;
 
 		const char* basePath = SDL_GetBasePath();
 
@@ -96,6 +115,7 @@ namespace solar
 		// Either may be left out, as with a .wasm. SDL logs nothing for a missing one, so it is not an error
 		const EntryFunc onInit = reinterpret_cast<EntryFunc>(SDL_LoadFunction(module.library, "OnInit"));
 		module.onTick = reinterpret_cast<EntryFunc>(SDL_LoadFunction(module.library, "OnTick"));
+		module.onGenerateChunk = reinterpret_cast<GenerateChunkFunc>(SDL_LoadFunction(module.library, "OnGenerateChunk"));
 		module.owner = state->entities->AddOwner(module.fileName);
 
 		if (onInit != nullptr)
@@ -121,5 +141,32 @@ namespace solar
 				module->onTick();
 			}
 		}
+	}
+
+	Error ModuleRuntime::GenerateChunk(std::string_view in_module, const world::ChunkCoord& in_coord)
+	{
+		SOLAR_ASSERT(state != nullptr, "GenerateChunk called before Initialize");
+
+		State::Module* module = state->Find(in_module);
+
+		if (module == nullptr || module->onGenerateChunk == nullptr)
+		{
+			return Error::MODULE_FAILURE;
+		}
+
+		world::OwnerScope scope(module->owner);
+		module->onGenerateChunk(in_coord.x, in_coord.y, in_coord.z);
+
+		return Error::NONE;
+	}
+
+	uint64_t ModuleRuntime::GetBuildCount(std::string_view in_module) const
+	{
+		SOLAR_ASSERT(state != nullptr, "GetBuildCount called before Initialize");
+
+		// A native module is never rebuilt while the game runs, so a loaded one is always its first build
+		const State::Module* module = state->Find(in_module);
+
+		return module != nullptr && module->library != nullptr ? 1 : 0;
 	}
 }

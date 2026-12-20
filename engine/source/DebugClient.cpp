@@ -10,7 +10,7 @@
 #include "world/Terrain.hpp"
 
 #include <algorithm>
-#include <cmath>
+#include <array>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -83,143 +83,9 @@ namespace solar
 		constexpr int testBlockVariants = 4;
 
 		// Which chunks the renderer holds, as the lowest corner of a box of 8 by 4 by 8. Centred on the
-		// origin, so the test ground runs 64 m out each way and from 32 m below to 32 m above
+		// origin, so the ground runs 64 m out each way and from 32 m below to 32 m above
 		constexpr IVec3 terrainRegionMin = { -4, -2, -4 };
-
-		// A cheap integer hash, so the test ground is the same every run
-		uint32_t HashBlock(int64_t in_x, int64_t in_y, int64_t in_z)
-		{
-			uint32_t hash = static_cast<uint32_t>(in_x) * 73856093u ^ static_cast<uint32_t>(in_y) * 19349663u ^ static_cast<uint32_t>(in_z) * 83492791u;
-			hash ^= hash >> 13;
-			hash *= 1274126177u;
-
-			return hash ^ (hash >> 16);
-		}
-
-		struct TestBlockTypes
-		{
-			world::BlockType grass = 0;
-			world::BlockType dirt = 0;
-			world::BlockType stone = 0;
-			world::BlockType path = 0;
-			world::BlockType wood = 0;
-			world::BlockType leaf = 0;
-			world::BlockType rock = 0;
-		};
-
-		// The top block layer of the test ground. Flat around the origin where the props stand, then
-		// rolling, with one large hill
-		int64_t TestSurface(int64_t in_x, int64_t in_z)
-		{
-			const double x = static_cast<double>(in_x);
-			const double z = static_cast<double>(in_z);
-
-			const double distance = std::sqrt(x * x + z * z);
-			const double t = std::clamp((distance - 16.0) / 16.0, 0.0, 1.0);
-			const double flatness = t * t * (3.0 - 2.0 * t);
-
-			const double rolling = 3.0 * std::sin(x * 0.07) * std::cos(z * 0.05) + 2.0 * std::sin((x + z) * 0.031);
-			const double hill = 22.0 * std::exp(-((x - 60.0) * (x - 60.0) + (z + 40.0) * (z + 40.0)) / 700.0);
-
-			return -1 + static_cast<int64_t>(std::lround(flatness * (rolling + hill)));
-		}
-
-		// Natural blocks take a quarter turn from their position, as the mock-up did, so a field of one
-		// type does not line up
-		world::BlockEntry Turned(world::BlockType in_type, int64_t in_x, int64_t in_y, int64_t in_z)
-		{
-			return world::MakeBlock(in_type, (HashBlock(in_x, in_y, in_z) >> 5) & 3u);
-		}
-
-		void PlaceTestTree(world::Terrain& inout_terrain, const TestBlockTypes& in_types, int64_t in_x, int64_t in_z)
-		{
-			const int64_t ground = TestSurface(in_x, in_z);
-			constexpr int64_t trunkHeight = 6;
-
-			for (int64_t y = 1; y <= trunkHeight; ++y)
-			{
-				inout_terrain.SetBlock(in_x, ground + y, in_z, Turned(in_types.wood, in_x, ground + y, in_z));
-			}
-
-			for (int64_t y = trunkHeight - 1; y <= trunkHeight + 2; ++y)
-			{
-				const int64_t spread = y <= trunkHeight ? 2 : 1;
-
-				for (int64_t dx = -spread; dx <= spread; ++dx)
-				{
-					for (int64_t dz = -spread; dz <= spread; ++dz)
-					{
-						if ((std::abs(dx) == spread && std::abs(dz) == spread) || (dx == 0 && dz == 0 && y <= trunkHeight))
-						{
-							continue;
-						}
-
-						const int64_t x = in_x + dx;
-						const int64_t z = in_z + dz;
-
-						inout_terrain.SetBlock(x, ground + y, z, Turned(in_types.leaf, x, ground + y, z));
-					}
-				}
-			}
-		}
-
-		// Test ground in place of a generator: grass over three blocks of earth over rock, a path
-		// through the middle, a ruined wall, a few trees and bare rock on the hilltop
-		void FillTestTerrain(world::Terrain& inout_terrain, const TestBlockTypes& in_types)
-		{
-			const int64_t minX = static_cast<int64_t>(terrainRegionMin.x) * world::chunkBlocks;
-			const int64_t minY = static_cast<int64_t>(terrainRegionMin.y) * world::chunkBlocks;
-			const int64_t minZ = static_cast<int64_t>(terrainRegionMin.z) * world::chunkBlocks;
-			const int64_t span = 8 * world::chunkBlocks;
-
-			for (int64_t z = minZ; z < minZ + span; ++z)
-			{
-				for (int64_t x = minX; x < minX + span; ++x)
-				{
-					const int64_t surface = TestSurface(x, z);
-					const bool onPath = z == -1 || z == 0;
-
-					world::BlockType top = onPath ? in_types.path : in_types.grass;
-
-					if (surface >= 10)
-					{
-						top = in_types.rock;
-					}
-
-					for (int64_t y = minY; y <= surface; ++y)
-					{
-						world::BlockType type = in_types.rock;
-
-						if (y == surface)
-						{
-							type = top;
-						}
-						else if (y >= surface - 3)
-						{
-							type = in_types.dirt;
-						}
-
-						inout_terrain.SetBlock(x, y, z, Turned(type, x, y, z));
-					}
-				}
-			}
-
-			// A ruined wall off to one side of the props, stepping down at one end
-			for (int64_t x = -16; x <= -6; ++x)
-			{
-				const int64_t height = x < -12 ? 2 : 4;
-
-				for (int64_t y = 0; y < height; ++y)
-				{
-					inout_terrain.SetBlock(x, y, 8, Turned(in_types.stone, x, y, 8));
-				}
-			}
-
-			PlaceTestTree(inout_terrain, in_types, 14, -12);
-			PlaceTestTree(inout_terrain, in_types, -22, -18);
-			PlaceTestTree(inout_terrain, in_types, 30, 24);
-			PlaceTestTree(inout_terrain, in_types, -40, 36);
-		}
+		constexpr IVec3 terrainRegionSize = { 8, 4, 8 };
 
 		// Everything here is hard coded because there is no scene description yet, which is the
 		// point at which these stop being lists. There are fewer models than instances because
@@ -404,23 +270,44 @@ namespace solar
 			return patternError;
 		}
 
-		const TestBlockTypes testTypes = { types[0], types[1], types[2], types[3], types[4], types[5], types[6] };
-
-		FillTestTerrain(inout_terrain, testTypes);
-
 		inout_renderer.SetTerrainRegion(terrainRegionMin);
 
+		return Error::NONE;
+	}
+
+	DebugClient::TerrainRegion DebugClient::GetTerrainRegion() const
+	{
+		return {
+			.min = { terrainRegionMin.x, terrainRegionMin.y, terrainRegionMin.z },
+			.size = { terrainRegionSize.x, terrainRegionSize.y, terrainRegionSize.z },
+		};
+	}
+
+	Error DebugClient::UploadTerrain(Renderer& inout_renderer, const world::Terrain& in_terrain)
+	{
+		// A chunk the terrain does not hold is air, and is sent as air so that whatever the renderer had
+		// there before goes
+		static const std::array<world::BlockEntry, world::chunkBlockCount> air{};
+
 		std::vector<TerrainChunk> chunks;
+		int solidCount = 0;
 
-		inout_terrain.ForEachChunk([&chunks](const world::ChunkCoord& in_coord, const world::Chunk& in_chunk)
+		for (int z = 0; z < terrainRegionSize.z; ++z)
 		{
-			chunks.push_back({
-				.coord = IVec3(static_cast<int>(in_coord.x), static_cast<int>(in_coord.y), static_cast<int>(in_coord.z)),
-				.blocks = in_chunk.blocks.data(),
-			});
-		});
+			for (int y = 0; y < terrainRegionSize.y; ++y)
+			{
+				for (int x = 0; x < terrainRegionSize.x; ++x)
+				{
+					const IVec3 coord = terrainRegionMin + IVec3(x, y, z);
+					const world::Chunk* chunk = in_terrain.FindChunk({ coord.x, coord.y, coord.z });
 
-		SOLAR_LOG_INFO(WORLD, "Test terrain is {} chunks of {} block types", chunks.size(), typeCount);
+					solidCount += chunk != nullptr ? 1 : 0;
+					chunks.push_back({ .coord = coord, .blocks = chunk != nullptr ? chunk->blocks.data() : air.data() });
+				}
+			}
+		}
+
+		SOLAR_LOG_INFO(WORLD, "Terrain is {} chunks with blocks in them, of {} in view", solidCount, chunks.size());
 
 		return inout_renderer.SetTerrainChunks(chunks.data(), static_cast<int>(chunks.size()));
 	}

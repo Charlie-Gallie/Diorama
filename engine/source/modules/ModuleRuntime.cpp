@@ -30,8 +30,12 @@ namespace solar
 		// rarely enough that asking the OS never matters
 		constexpr int ticksBetweenPolls = 15;
 
-		// What the engine calls in a module, which takes nothing and returns nothing
-		using LifecycleFunc = wasmtime::TypedFunc<std::tuple<>, std::monostate>;
+		// What the engine calls in a module. None of them returns anything
+		template <typename... Params>
+		using ExportFunc = wasmtime::TypedFunc<std::tuple<Params...>, std::monostate>;
+
+		using LifecycleFunc = ExportFunc<>;
+		using GenerateChunkFunc = ExportFunc<int64_t, int64_t, int64_t>;
 
 		// How often a background thread moves Wasmtime's clock on, and how many of those steps one call
 		// into a module may take. A module stuck in a loop is stopped after about a second instead of
@@ -92,6 +96,7 @@ namespace solar
 		{
 			wasmtime::Store store;
 			std::optional<LifecycleFunc> onTick;
+			std::optional<GenerateChunkFunc> onGenerateChunk;
 
 			// Owns what this build spawned. A rebuild is a new owner, so its entities and the old
 			// build's can be told apart
@@ -105,6 +110,12 @@ namespace solar
 
 			// Set when the running build traps, and cleared by the next build that starts
 			bool isStopped = false;
+
+			// Counts the builds that started, so the engine can tell when this one has been replaced
+			uint64_t buildCount = 0;
+
+			// What it was loaded as, such as "base/sponge"
+			std::string name;
 
 			// Where the module is read from, and just its file name for messages, since the path can be long
 			std::string path;
@@ -124,7 +135,8 @@ namespace solar
 
 		// Looks up a function the module may or may not define. Leaving one out is fine, but one
 		// defined with the wrong signature is an error, since calling it would be meaningless
-		static Error FindLifecycleFunc(const Module& in_module, wasmtime::Instance& in_instance, wasmtime::Store::Context in_context, std::string_view in_name, std::optional<LifecycleFunc>& out_func)
+		template <typename... Params>
+		static Error FindExport(const Module& in_module, wasmtime::Instance& in_instance, wasmtime::Store::Context in_context, std::string_view in_name, std::optional<ExportFunc<Params...>>& out_func)
 		{
 			out_func.reset();
 
@@ -143,11 +155,11 @@ namespace solar
 				return Error::INVALID_DATA;
 			}
 
-			auto typed = func->typed<std::tuple<>, std::monostate>(in_context);
+			auto typed = func->typed<std::tuple<Params...>, std::monostate>(in_context);
 
 			if (!typed)
 			{
-				SOLAR_LOG_ERR(MODULES, "{} defines {}, but it has to take nothing and return nothing", in_module.fileName, in_name);
+				SOLAR_LOG_ERR(MODULES, "{} defines {}, but not with the parameters solar/Module.hpp declares", in_module.fileName, in_name);
 				return Error::INVALID_DATA;
 			}
 
@@ -219,10 +231,12 @@ namespace solar
 			std::optional<LifecycleFunc> initialize;
 			std::optional<LifecycleFunc> onInit;
 			std::optional<LifecycleFunc> onTick;
+			std::optional<GenerateChunkFunc> onGenerateChunk;
 
-			if (FindLifecycleFunc(inout_module, instance, store.context(), "_initialize", initialize) != Error::NONE ||
-				FindLifecycleFunc(inout_module, instance, store.context(), "OnInit", onInit) != Error::NONE ||
-				FindLifecycleFunc(inout_module, instance, store.context(), "OnTick", onTick) != Error::NONE)
+			if (FindExport(inout_module, instance, store.context(), "_initialize", initialize) != Error::NONE ||
+				FindExport(inout_module, instance, store.context(), "OnInit", onInit) != Error::NONE ||
+				FindExport(inout_module, instance, store.context(), "OnTick", onTick) != Error::NONE ||
+				FindExport(inout_module, instance, store.context(), "OnGenerateChunk", onGenerateChunk) != Error::NONE)
 			{
 				return Error::INVALID_DATA;
 			}
@@ -260,12 +274,26 @@ namespace solar
 				entities->DestroyOwnedBy(inout_module.running->owner);
 			}
 
-			inout_module.running.emplace(std::move(store), onTick, owner);
+			inout_module.running.emplace(std::move(store), onTick, onGenerateChunk, owner);
 			inout_module.isStopped = false;
+			++inout_module.buildCount;
 
 			SOLAR_LOG_INFO(MODULES, "Started {}", fileName);
 
 			return Error::NONE;
+		}
+
+		Module* Find(std::string_view in_name) const
+		{
+			for (const std::unique_ptr<Module>& module : modules)
+			{
+				if (module->name == in_name)
+				{
+					return module.get();
+				}
+			}
+
+			return nullptr;
 		}
 
 		void Poll(Module& inout_module)
@@ -338,7 +366,8 @@ namespace solar
 
 		State::Module& module = *state->modules.emplace_back(std::make_unique<State::Module>());
 
-		module.fileName = std::string(in_name) + ".wasm";
+		module.name = in_name;
+		module.fileName = module.name + ".wasm";
 
 		// Dev builds read straight from where the module build writes, so a module rebuilt while the
 		// game runs is seen without being copied anywhere. A shipped game finds them beside itself
@@ -397,5 +426,41 @@ namespace solar
 				state->Poll(*module);
 			}
 		}
+	}
+
+	Error ModuleRuntime::GenerateChunk(std::string_view in_module, const world::ChunkCoord& in_coord)
+	{
+		SOLAR_ASSERT(state != nullptr, "GenerateChunk called before Initialize");
+
+		State::Module* module = state->Find(in_module);
+
+		if (module == nullptr || module->running.has_value() == false || module->isStopped || module->running->onGenerateChunk.has_value() == false)
+		{
+			return Error::MODULE_FAILURE;
+		}
+
+		State::Running& running = *module->running;
+		world::OwnerScope scope(running.owner);
+
+		StartCallTimer(running.store.context());
+		auto called = running.onGenerateChunk->call(running.store.context(), { in_coord.x, in_coord.y, in_coord.z });
+
+		if (!called)
+		{
+			SOLAR_LOG_ERR(MODULES, "{} stopped generating chunk {} {} {}: {}", module->fileName, in_coord.x, in_coord.y, in_coord.z, DescribeFailure(called.err()));
+			module->isStopped = true;
+			return Error::MODULE_FAILURE;
+		}
+
+		return Error::NONE;
+	}
+
+	uint64_t ModuleRuntime::GetBuildCount(std::string_view in_module) const
+	{
+		SOLAR_ASSERT(state != nullptr, "GetBuildCount called before Initialize");
+
+		const State::Module* module = state->Find(in_module);
+
+		return module != nullptr ? module->buildCount : 0;
 	}
 }
