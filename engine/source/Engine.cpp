@@ -1,11 +1,13 @@
 #include "solar/Engine.hpp"
 
 #include "DebugClient.hpp"
+#include "Player.hpp"
 #include "modules/ModuleRuntime.hpp"
 #include "platform/Platform.hpp"
 #include "solar/core/DebugUiHook.hpp"
 #include "solar/core/Log.hpp"
 #include "solar/platform/Events.hpp"
+#include "solar/platform/Input.hpp"
 #include "solar/platform/Window.hpp"
 #include "solar/render/Renderer.hpp"
 #include "world/EntityStore.hpp"
@@ -50,6 +52,15 @@ namespace solar
 
 			LogScope(const LogScope&) = delete;
 			LogScope& operator=(const LogScope&) = delete;
+		};
+
+		struct InputScope
+		{
+			InputScope() { input::Initialize(); }
+			~InputScope() { input::Shutdown(); }
+
+			InputScope(const InputScope&) = delete;
+			InputScope& operator=(const InputScope&) = delete;
 		};
 
 		// Makes the terrain the one terrain functions act on for as long as it exists
@@ -125,6 +136,8 @@ namespace solar
 			return 1;
 		}
 
+		InputScope inputScope;
+
 		Window window;
 		if (window.Construct(
 				in_config.windowTitle,
@@ -194,6 +207,8 @@ namespace solar
 			(void)modules.Load(module);
 		}
 
+		Player player;
+
 		// The generator build the terrain was last made by. A new one regenerates it, so saving the
 		// generator changes the world on screen
 		uint64_t generatedBuild = 0;
@@ -221,6 +236,7 @@ namespace solar
 			while (accumulator >= fixedDeltaTime)
 			{
 				entities.BeginTick();
+				player.Tick(entities, terrain, debugClient.SamplePlayerCommand(), fixedDeltaTime);
 				modules.Tick();
 				entities.EndTick();
 				accumulator -= fixedDeltaTime;
@@ -246,7 +262,7 @@ namespace solar
 			// at any frame rate. The cost is that what is drawn is always up to one tick behind
 			const float alpha = static_cast<float>(accumulator / fixedDeltaTime);
 
-			debugClient.Update(window, renderer, entities, static_cast<float>(frameTime), alpha);
+			debugClient.Update(window, renderer, entities, player, static_cast<float>(frameTime), alpha);
 
 			renderer.Render(
 				debugClient.GetCamera(),

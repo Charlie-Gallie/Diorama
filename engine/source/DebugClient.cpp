@@ -1,5 +1,6 @@
 ﻿#include "DebugClient.hpp"
 
+#include "Player.hpp"
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
 #include "solar/platform/Input.hpp"
@@ -11,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -31,6 +33,23 @@ namespace solar
 
 		// Roughly chest height on the subject, which is what the presets look at
 		constexpr Vec3 sceneTarget = { 0.0f, 0.9f, 0.0f };
+
+		// The follow camera looks at the player's chest too
+		constexpr float followTargetHeight = 0.9f;
+
+		// Q and E zoom the follow camera between these, in metres of height in view, at this rate
+		// per second as a fraction of the current extent
+		constexpr float minFollowExtent = 4.0f;
+		constexpr float maxFollowExtent = 40.0f;
+		constexpr float followZoomRate = 1.5f;
+
+		// Kept between looking nearly straight down and nearly level
+		constexpr float minFollowPitch = -85.0f;
+		constexpr float maxFollowPitch = -5.0f;
+
+		// How quickly the camera's height catches up with the player's, per second. Fast enough to keep
+		// up with a jump, slow enough to turn a step up into a short glide
+		constexpr float followHeightRate = 10.0f;
 
 		constexpr float figureVoxelSize = 1.0f / 40.0f;
 		constexpr const char* figurePath = "assets/models/test/figure_40.vox";
@@ -163,6 +182,11 @@ namespace solar
 			const float distance = OrbitDistanceForExtent(in_viewMetres, glm::radians(in_fovYDegrees));
 
 			return MakeOrbitCamera(in_target, in_yawDegrees, in_pitchDegrees, distance, in_fovYDegrees);
+		}
+
+		bool SameCamera(const Camera& in_a, const Camera& in_b)
+		{
+			return in_a.position == in_b.position && in_a.yaw == in_b.yaw && in_a.pitch == in_b.pitch && in_a.fovY == in_b.fovY;
 		}
 
 		// Latched, so holding a key toggles once rather than once a frame
@@ -447,11 +471,45 @@ namespace solar
 
 	void DebugClient::StartBenchmark()
 	{
+		followPlayer = false;
 		camera = CameraPresets()[0].camera;
 		benchmark.Start();
 	}
 
-	void DebugClient::Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha)
+	world::CharacterCommand DebugClient::SamplePlayerCommand()
+	{
+		// Counted whether or not it is used, so a press made while flying does not jump on return
+		const bool jumpPressed = input::ConsumePresses(input::Key::SPACE) > 0;
+
+		if (followPlayer == false || benchmark.IsRunning() || input::IsUiCapturingKeyboard())
+		{
+			return {};
+		}
+
+		// Forward is wherever the camera faces, flattened onto the ground
+		const float yaw = glm::radians(followYaw);
+		const double forwardX = glm::sin(yaw);
+		const double forwardZ = -glm::cos(yaw);
+
+		double ahead = 0.0;
+		double across = 0.0;
+
+		if (input::IsKeyDown(input::Key::W)) { ahead += 1.0; }
+		if (input::IsKeyDown(input::Key::S)) { ahead -= 1.0; }
+		if (input::IsKeyDown(input::Key::D)) { across += 1.0; }
+		if (input::IsKeyDown(input::Key::A)) { across -= 1.0; }
+
+		// Right is forward turned a quarter clockwise seen from above
+		world::CharacterCommand command;
+		command.moveX = forwardX * ahead - forwardZ * across;
+		command.moveZ = forwardZ * ahead + forwardX * across;
+		command.jump = jumpPressed || input::IsKeyDown(input::Key::SPACE);
+		command.sprint = input::IsKeyDown(input::Key::LEFT_SHIFT);
+
+		return command;
+	}
+
+	void DebugClient::Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, const Player& in_player, float in_deltaTime, float in_alpha)
 	{
 		// Typing "1" into a panel field used to toggle smooth normals as well. The latches are
 		// still updated while a panel has the keyboard, so releasing a key over a text field does
@@ -507,13 +565,32 @@ namespace solar
 			if (input::IsKeyDown(input::Key::NUM_0)) { densityIndex = 3; }
 		}
 
+		if (input::ConsumePresses(input::Key::F) > 0 && keyboardFree)
+		{
+			followPlayer = !followPlayer;
+			SOLAR_LOG_INFO(CORE, "{}", followPlayer ? "Following the player" : "Flying freely");
+		}
+
+		// A preset or an edit from the panel changed the camera since the follow camera set it, which
+		// can only mean someone wants to look from there
+		if (followPlayer && hasFollowHeight && SameCamera(camera, followedCamera) == false)
+		{
+			followPlayer = false;
+		}
+
+		const Vec2 look = UpdateLook(inout_window);
+
 		if (benchmark.IsRunning())
 		{
 			benchmark.Update(in_deltaTime, shading);
 		}
+		else if (followPlayer && in_player.IsSpawned())
+		{
+			UpdateFollowCamera(look, in_player, in_deltaTime, in_alpha);
+		}
 		else
 		{
-			UpdateFlyCamera(inout_window, in_deltaTime);
+			UpdateFlyCamera(look, in_deltaTime);
 		}
 
 		UpdateSelection(inout_renderer);
@@ -562,7 +639,7 @@ namespace solar
 			});
 		});
 	}
-	void DebugClient::UpdateFlyCamera(Window& inout_window, float in_deltaTime)
+	Vec2 DebugClient::UpdateLook(Window& inout_window)
 	{
 		// A look already underway continues regardless of what the UI thinks, because relative
 		// mouse mode hides the cursor and ImGui's idea of where it is stops being meaningful.
@@ -579,15 +656,55 @@ namespace solar
 		// up doesn't arrive as a jump when it goes down
 		const Vec2 mouseDelta = input::ConsumeMouseDelta();
 
-		if (isLooking)
-		{
-			camera.yaw += mouseDelta.x * lookSensitivity;
-			camera.pitch -= mouseDelta.y * lookSensitivity;
+		return isLooking ? mouseDelta : Vec2(0.0f);
+	}
 
-			// At exactly +-90 degrees forward is parallel to world up and the cross product that
-			// gives us right collapses to zero
-			camera.pitch = glm::clamp(camera.pitch, minPitch, maxPitch);
+	void DebugClient::UpdateFollowCamera(const Vec2& in_look, const Player& in_player, float in_deltaTime, float in_alpha)
+	{
+		followYaw += glm::degrees(in_look.x * lookSensitivity);
+		followPitch = glm::clamp(followPitch - glm::degrees(in_look.y * lookSensitivity), minFollowPitch, maxFollowPitch);
+
+		if (input::IsUiCapturingKeyboard() == false)
+		{
+			const float zoom = std::exp(followZoomRate * in_deltaTime);
+
+			if (input::IsKeyDown(input::Key::Q)) { followExtent *= zoom; }
+			if (input::IsKeyDown(input::Key::E)) { followExtent /= zoom; }
+
+			followExtent = glm::clamp(followExtent, minFollowExtent, maxFollowExtent);
 		}
+
+		const DVec3 position = in_player.GetDrawnPosition(in_alpha);
+
+		// Eased by the same fraction per second at any frame rate
+		if (hasFollowHeight == false)
+		{
+			followHeight = position.y;
+			hasFollowHeight = true;
+		}
+
+		followHeight += (position.y - followHeight) * (1.0 - std::exp(-followHeightRate * in_deltaTime));
+
+		const Vec3 target = {
+			static_cast<float>(position.x),
+			static_cast<float>(followHeight) + followTargetHeight,
+			static_cast<float>(position.z),
+		};
+
+		const float distance = OrbitDistanceForExtent(followExtent, camera.fovY);
+
+		camera = MakeOrbitCamera(target, followYaw, followPitch, distance, glm::degrees(camera.fovY));
+		followedCamera = camera;
+	}
+
+	void DebugClient::UpdateFlyCamera(const Vec2& in_look, float in_deltaTime)
+	{
+		camera.yaw += in_look.x * lookSensitivity;
+		camera.pitch -= in_look.y * lookSensitivity;
+
+		// At exactly +-90 degrees forward is parallel to world up and the cross product that
+		// gives us right collapses to zero
+		camera.pitch = glm::clamp(camera.pitch, minPitch, maxPitch);
 
 		const CameraBasis basis = GetCameraBasis(camera);
 

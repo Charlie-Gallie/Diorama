@@ -9,6 +9,7 @@
 #include "solar/render/ShadingSettings.hpp"
 #include "solar/render/VoxelModel.hpp"
 #include "solar/world/Block.hpp"
+#include "world/CharacterMotor.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -21,6 +22,7 @@ namespace solar::world
 
 namespace solar
 {
+	class Player;
 	class Renderer;
 	class Window;
 
@@ -38,7 +40,11 @@ namespace solar
 		// Reads input, applies anything the debug panel changed last frame and builds this frame's
 		// instances from the scene and the entities. The alpha is how far between the last two ticks
 		// this frame lands, for drawing what moves in ticks
-		void Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha);
+		void Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, const Player& in_player, float in_deltaTime, float in_alpha);
+
+		// What the player is asked to do this tick, from the keys as they are now and any presses
+		// since the last tick. Called once a tick, so a tap between two frames is not lost or doubled
+		world::CharacterCommand SamplePlayerCommand();
 
 		const Camera& GetCamera() const { return camera; }
 
@@ -66,7 +72,12 @@ namespace solar
 		[[nodiscard]] Error UploadTerrain(Renderer& inout_renderer, const world::Terrain& in_terrain);
 
 	private:
-		void UpdateFlyCamera(Window& inout_window, float in_deltaTime);
+		// Holding the right button turns the view. Returns the mouse motion while it does, and nothing
+		// otherwise
+		Vec2 UpdateLook(Window& inout_window);
+
+		void UpdateFlyCamera(const Vec2& in_look, float in_deltaTime);
+		void UpdateFollowCamera(const Vec2& in_look, const Player& in_player, float in_deltaTime, float in_alpha);
 		void UpdateSelection(Renderer& inout_renderer);
 		void UpdateHotReload(Renderer& inout_renderer, float in_deltaTime);
 		void BuildInstances(const world::EntityStore& in_entities, float in_alpha);
@@ -126,6 +137,22 @@ namespace solar
 		int appliedDensityIndex = -1;
 
 		bool isLooking = false;
+
+		// Following the player, or flying freely. F switches, and so does choosing a camera preset
+		bool followPlayer = true;
+
+		// The follow camera's orbit around the player, in degrees, and how much height it frames in metres
+		float followYaw = 45.0f;
+		float followPitch = -35.0f;
+		float followExtent = 12.0f;
+
+		// The height the camera looks at, eased rather than snapped so stepping up a block does not jolt
+		// the whole view
+		double followHeight = 0.0;
+		bool hasFollowHeight = false;
+
+		// The camera as the follow camera last left it, so an edit from the panel can be noticed
+		Camera followedCamera;
 		bool smoothNormalsKeyWasDown = false;
 		bool shadowsKeyWasDown = false;
 		bool occlusionKeyWasDown = false;

@@ -1,6 +1,10 @@
 #include "solar/platform/Input.hpp"
 
+#include "platform/EventObservers.hpp"
+
 #include <SDL3/SDL.h>
+
+#include <array>
 
 namespace solar::input
 {
@@ -10,6 +14,8 @@ namespace solar::input
 		// action should yield to it
 		bool uiCapturesKeyboard = false;
 		bool uiCapturesMouse = false;
+
+		std::array<int, static_cast<size_t>(Key::COUNT_)> presses{};
 
 		SDL_Scancode ToScancode(Key in_key)
 		{
@@ -21,7 +27,10 @@ namespace solar::input
 			case Key::D:          return SDL_SCANCODE_D;
 			case Key::Q:          return SDL_SCANCODE_Q;
 			case Key::E:          return SDL_SCANCODE_E;
+			case Key::F:          return SDL_SCANCODE_F;
+			case Key::SPACE:      return SDL_SCANCODE_SPACE;
 			case Key::LEFT_SHIFT: return SDL_SCANCODE_LSHIFT;
+			case Key::LEFT_CTRL:  return SDL_SCANCODE_LCTRL;
 			case Key::NUM_1:      return SDL_SCANCODE_1;
 			case Key::NUM_2:      return SDL_SCANCODE_2;
 			case Key::NUM_3:      return SDL_SCANCODE_3;
@@ -38,6 +47,22 @@ namespace solar::input
 			return SDL_SCANCODE_UNKNOWN;
 		}
 
+		void CountPress(const SDL_Event& in_event)
+		{
+			if (in_event.type != SDL_EVENT_KEY_DOWN || in_event.key.repeat)
+			{
+				return;
+			}
+
+			for (size_t key = 0; key < presses.size(); ++key)
+			{
+				if (ToScancode(static_cast<Key>(key)) == in_event.key.scancode)
+				{
+					++presses[key];
+				}
+			}
+		}
+
 		SDL_MouseButtonFlags ToButtonMask(MouseButton in_button)
 		{
 			switch (in_button)
@@ -50,6 +75,31 @@ namespace solar::input
 
 			return 0;
 		}
+	}
+
+	void Initialize()
+	{
+		AddEventObserver(CountPress);
+	}
+
+	void Shutdown()
+	{
+		RemoveEventObserver(CountPress);
+	}
+
+	int ConsumePresses(Key in_key)
+	{
+		const size_t index = static_cast<size_t>(in_key);
+
+		if (index >= presses.size())
+		{
+			return 0;
+		}
+
+		const int count = presses[index];
+		presses[index] = 0;
+
+		return count;
 	}
 
 	void SetUiCapture(bool in_keyboard, bool in_mouse)

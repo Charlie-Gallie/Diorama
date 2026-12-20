@@ -12,6 +12,7 @@ target_sources(solar_engine PRIVATE
 	"source/Benchmark.cpp"
 	"source/DebugClient.cpp"
 	"source/Engine.cpp"
+	"source/Player.cpp"
 	"source/platform/Window.cpp"
 	"source/core/Assert.cpp"
 	"source/core/Error.cpp"
@@ -28,6 +29,7 @@ target_sources(solar_engine PRIVATE
 	"source/world/EntityStore.cpp"
 	"source/world/World.cpp"
 	"source/world/Terrain.cpp"
+	"source/world/CharacterMotor.cpp"
 )
 
 # Native modules are loaded as libraries, with none of the WebAssembly runtime's sandboxing or reloading

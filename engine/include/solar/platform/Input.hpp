@@ -12,7 +12,10 @@ namespace solar::input
 		D,
 		Q,
 		E,
+		F,
+		SPACE,
 		LEFT_SHIFT,
+		LEFT_CTRL,
 		NUM_1,
 		NUM_2,
 		NUM_3,
@@ -38,6 +41,15 @@ namespace solar::input
 
 	bool IsKeyDown(Key in_key);
 	bool IsMouseButtonDown(MouseButton in_button);
+
+	// How many times the key went down since the last call for it, counted from events rather than
+	// read from the current state, so a tap that starts and ends between two ticks is still seen.
+	// Key repeat is not counted. One caller per key, since asking clears the count
+	int ConsumePresses(Key in_key);
+
+	// Starts counting presses. Called once, after the platform is up
+	void Initialize();
+	void Shutdown();
 
 	// Motion accumulated since the previous call (in pixels) so exactly one caller per frame.
 	Vec2 ConsumeMouseDelta();
