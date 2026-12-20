@@ -12,6 +12,7 @@
 #include "world/Terrain.hpp"
 
 #include <chrono>
+#include <string_view>
 #include <thread>
 
 namespace solar
@@ -98,6 +99,20 @@ namespace solar
 			return 1;
 		}
 
+		for (int index = 1; index < in_config.argumentCount; ++index)
+		{
+			const std::string_view argument = in_config.arguments[index];
+
+			if (argument == "--benchmark")
+			{
+				debugClient.StartBenchmark();
+			}
+			else
+			{
+				SOLAR_LOG_WARN(CORE, "Ignoring unknown argument {}", argument);
+			}
+		}
+
 		// Declared before the module runtime, which spawns into it, so it is destroyed after
 		world::EntityStore entities;
 		CurrentStoreScope currentStoreScope(entities);
@@ -163,6 +178,11 @@ namespace solar
 				debugClient.GetInstanceCount(),
 				debugClient.GetDebugUi()
 			);
+
+			if (debugClient.WantsToQuit())
+			{
+				isRunning = false;
+			}
 		}
 
 		return 0;

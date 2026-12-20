@@ -35,5 +35,21 @@ namespace solar
 		// How strongly a concave corner suppresses smoothing, 0 to 2. A floor
 		// meeting a wall would otherwise be given a lit fillet neither surface has.
 		float concavityGuard = 1.0f;
+
+		// Draws how much work each pixel did instead of the shaded scene, which is where to look
+		// before optimising anything. Steps are cells crossed by any ray, camera and shadow alike,
+		// and voxel reads are what the smooth normal and ambient occlusion spend
+		enum class Heatmap
+		{
+			OFF,
+			STEPS,
+			VOXEL_READS,
+			COUNT_,
+		};
+
+		Heatmap heatmap = Heatmap::OFF;
+
+		// The count drawn at the top of the ramp. Anything above it is drawn white
+		float heatmapScale = 256.0f;
 	};
 }

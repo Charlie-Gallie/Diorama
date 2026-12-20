@@ -558,12 +558,19 @@ namespace solar
 		return Error::NONE;
 	}
 
+	void DebugClient::StartBenchmark()
+	{
+		camera = CameraPresets()[0].camera;
+		benchmark.Start();
+	}
+
 	void DebugClient::Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha)
 	{
 		// Typing "1" into a panel field used to toggle smooth normals as well. The latches are
 		// still updated while a panel has the keyboard, so releasing a key over a text field does
-		// not fire the toggle on the frame focus is lost
-		const bool keyboardFree = input::IsUiCapturingKeyboard() == false;
+		// not fire the toggle on the frame focus is lost. A running benchmark owns the camera and
+		// the shading, so the keys are ignored then too
+		const bool keyboardFree = input::IsUiCapturingKeyboard() == false && benchmark.IsRunning() == false;
 
 		if (Pressed(input::Key::NUM_1, smoothNormalsKeyWasDown) && keyboardFree)
 		{
@@ -583,6 +590,21 @@ namespace solar
 			SOLAR_LOG_INFO(RENDER, "Ambient occlusion {}", shading.ambientOcclusion ? "on" : "off");
 		}
 
+		if (Pressed(input::Key::NUM_4, heatmapKeyWasDown) && keyboardFree)
+		{
+			using Heatmap = ShadingSettings::Heatmap;
+
+			const int next = (static_cast<int>(shading.heatmap) + 1) % static_cast<int>(Heatmap::COUNT_);
+			shading.heatmap = static_cast<Heatmap>(next);
+
+			// clang-format off
+			SOLAR_LOG_INFO(RENDER, "Heatmap {}",
+				shading.heatmap == Heatmap::STEPS ? "of traversal steps"
+				: shading.heatmap == Heatmap::VOXEL_READS ? "of voxel reads"
+				: "off");
+			// clang-format on
+		}
+
 		if (keyboardFree)
 		{
 			// Presets do not need latching because holding the key just keeps reapplying the same
@@ -598,7 +620,15 @@ namespace solar
 			if (input::IsKeyDown(input::Key::NUM_0)) { densityIndex = 3; }
 		}
 
-		UpdateFlyCamera(inout_window, in_deltaTime);
+		if (benchmark.IsRunning())
+		{
+			benchmark.Update(in_deltaTime, shading);
+		}
+		else
+		{
+			UpdateFlyCamera(inout_window, in_deltaTime);
+		}
+
 		UpdateSelection(inout_renderer);
 		UpdateHotReload(inout_renderer, in_deltaTime);
 		BuildInstances(in_entities, in_alpha);

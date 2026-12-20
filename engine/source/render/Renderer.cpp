@@ -1560,7 +1560,7 @@ namespace solar
 				static_cast<float>(sceneWidth),
 				static_cast<float>(sceneHeight),
 				lights.exposure,
-				0.0f
+				shading.heatmap != ShadingSettings::Heatmap::OFF ? 1.0f : 0.0f,
 			};
 
 			SDL_PushGPUFragmentUniformData(commandBuffer, 0, &presentData, sizeof(presentData));

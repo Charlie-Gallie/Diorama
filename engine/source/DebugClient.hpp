@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Benchmark.hpp"
 #include "solar/core/DebugUiHook.hpp"
 #include "solar/core/Error.hpp"
 #include "solar/render/AtmosphereSettings.hpp"
@@ -44,6 +45,13 @@ namespace solar
 		int GetInstanceCount() const { return static_cast<int>(instances.size()); }
 		DebugUiContext& GetDebugUi() { return debugUi; }
 
+		// Moves to the first camera preset and times a fixed list of shading setups from it, with
+		// the fly camera and the debug keys ignored until it is done
+		void StartBenchmark();
+
+		// True once a benchmark has finished and logged its results
+		bool WantsToQuit() const { return benchmark.IsFinished(); }
+
 	private:
 		void UpdateFlyCamera(Window& inout_window, float in_deltaTime);
 		void UpdateSelection(Renderer& inout_renderer);
@@ -64,6 +72,7 @@ namespace solar
 		LightSettings lights;
 		AtmosphereSettings atmosphere;
 		DebugUiContext debugUi;
+		Benchmark benchmark;
 
 		// A field of ground tiles with the detailed patch in the middle, then whichever test model
 		// the panel has selected, a figure for human scale and a Menger sponge to shade against.
@@ -108,5 +117,6 @@ namespace solar
 		bool smoothNormalsKeyWasDown = false;
 		bool shadowsKeyWasDown = false;
 		bool occlusionKeyWasDown = false;
+		bool heatmapKeyWasDown = false;
 	};
 }

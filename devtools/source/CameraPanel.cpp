@@ -10,6 +10,7 @@
 #include <imgui.h>
 
 #include <cstdio>
+#include <iterator>
 
 namespace solar::devtools
 {
@@ -132,6 +133,24 @@ namespace solar::devtools
 			// Switched off one at a time, with the performance panel open, to see what each costs
 			ImGui::Checkbox("Shadow rays  [2]", &inout_shading.shadows);
 			ImGui::Checkbox("Ambient occlusion  [3]", &inout_shading.ambientOcclusion);
+
+			ImGui::Spacing();
+
+			// What each pixel cost rather than what it looks like. Read it alongside the switches
+			// above: with shadows off, the steps left are the camera rays' own
+			const char* const heatmapNames[] = { "Off", "Traversal steps", "Voxel reads" };
+			static_assert(std::size(heatmapNames) == static_cast<size_t>(ShadingSettings::Heatmap::COUNT_));
+
+			int heatmap = static_cast<int>(inout_shading.heatmap);
+			if (ImGui::Combo("Heatmap  [4]", &heatmap, heatmapNames, static_cast<int>(std::size(heatmapNames))))
+			{
+				inout_shading.heatmap = static_cast<ShadingSettings::Heatmap>(heatmap);
+			}
+
+			ImGui::BeginDisabled(inout_shading.heatmap == ShadingSettings::Heatmap::OFF);
+			ImGui::DragFloat("Heatmap scale", &inout_shading.heatmapScale, 1.0f, 8.0f, 4096.0f, "%.0f at red");
+			ImGui::TextDisabled("Blue 0, green %.0f, yellow %.0f, white above %.0f", inout_shading.heatmapScale * 0.5f, inout_shading.heatmapScale * 0.75f, inout_shading.heatmapScale);
+			ImGui::EndDisabled();
 		}
 
 		// Colours are linear, so the swatches read darker than the light they describe. Editing

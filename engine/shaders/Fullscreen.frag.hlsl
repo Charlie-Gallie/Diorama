@@ -8,6 +8,7 @@ cbuffer CameraData : register(b0, space3)
 	float4 forward;
 	float4 shadingA; // x normal radius, y normal fade, z axis tint, w smooth normals on
 	float4 shadingB; // x concavity guard, y pixel angle at unit distance, z shadows on, w occlusion on
+	float4 shadingC; // x heatmap mode (0 off, 1 steps, 2 voxel reads), y count at the top of the ramp
 };
 
 cbuffer PaletteData : register(b1, space3)
@@ -58,6 +59,11 @@ Texture3D<uint> terrainChunks : register(t4, space2);
 StructuredBuffer<ModelData> modelData : register(t5, space2);
 StructuredBuffer<InstanceData> instanceData : register(t6, space2);
 StructuredBuffer<float4> blockColours : register(t7, space2);
+
+// What this pixel has cost so far, for the heatmap view. A static global is private to each
+// pixel, so counting needs no atomics, and it costs an add where it is bumped
+static uint traversalSteps = 0;
+static uint voxelReads = 0;
 
 // Only has to be generous enough for the largest model. The fine bound, maxFineSteps, is per coarse
 // cell rather than per ray and lives with the cell size it depends on
@@ -374,6 +380,8 @@ float3 MaterialColour(Model in_model, uint in_material)
 // undefined rather than zero, so the bounds check stays
 uint SampleVoxel(Model in_model, int3 in_voxel)
 {
+	++voxelReads;
+
 	if (in_model.terrain)
 	{
 		return SampleTerrainVoxel(in_voxel);
@@ -616,6 +624,8 @@ float WalkExit(Walk in_walk)
 // so the normal comes out of the step for free
 void Advance(inout Walk io_walk)
 {
+	++traversalSteps;
+
 	if (io_walk.tMax.x < io_walk.tMax.y && io_walk.tMax.x < io_walk.tMax.z)
 	{
 		io_walk.t = io_walk.tMax.x;
@@ -1123,6 +1133,30 @@ float3 ShadeVoxel(SceneHit in_hit, float3 in_worldPoint)
 	return lit * lerp(1.0f, AxisTint(geometricNormal), shadingA.z);
 }
 
+// Dark blue through green and yellow to red as the count rises to the scale, white past it
+float3 HeatColour(float in_count, float in_scale)
+{
+	const float x = in_count / in_scale;
+
+	if (x > 1.0f)
+	{
+		return float3(1.0f, 1.0f, 1.0f);
+	}
+
+	const float3 stops[5] = {
+		float3(0.0f, 0.0f, 0.15f),
+		float3(0.0f, 0.25f, 1.0f),
+		float3(0.0f, 0.8f, 0.15f),
+		float3(1.0f, 0.8f, 0.0f),
+		float3(1.0f, 0.0f, 0.0f),
+	};
+
+	const float position = x * 4.0f;
+	const int stop = min((int)position, 3);
+
+	return lerp(stops[stop], stops[stop + 1], position - (float)stop);
+}
+
 float4 main(PSInput in_input) : SV_Target
 {
 	float2 ndc;
@@ -1163,6 +1197,14 @@ float4 main(PSInput in_input) : SV_Target
 	if (distance > 0.0f)
 	{
 		colour = ApplyFog(colour, distance, direction);
+	}
+
+	// Drawn after the shading has run, so the counts include everything this pixel paid for
+	if (shadingC.x > 0.5f)
+	{
+		const float count = shadingC.x < 1.5f ? (float)traversalSteps : (float)voxelReads;
+
+		return float4(HeatColour(count, shadingC.y), 1.0f);
 	}
 
 	// Linear and unclamped. The present pass exposes, tonemaps and encodes it

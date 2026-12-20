@@ -9,6 +9,7 @@ else()
 endif()
 
 target_sources(solar_engine PRIVATE
+	"source/Benchmark.cpp"
 	"source/DebugClient.cpp"
 	"source/Engine.cpp"
 	"source/platform/Window.cpp"

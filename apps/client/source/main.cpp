@@ -4,9 +4,11 @@
 	#include "solar/devtools/DevTools.hpp"
 #endif
 
-int main()
+int main(int argc, char* argv[])
 {
 	solar::EngineConfig config;
+	config.argumentCount = argc;
+	config.arguments = argv;
 	config.windowTitle = "Diorama";
 	config.windowWidth = 1280;
 	config.windowHeight = 720;

@@ -1,6 +1,6 @@
 cbuffer PresentData : register(b0, space3)
 {
-	float4 sceneSize; // xy scene texture size in texels, z exposure
+	float4 sceneSize; // xy scene texture size in texels, z exposure, w 1 when the scene is a debug view to show as it is
 };
 
 Texture2D sceneTexture : register(t0, space2);
@@ -77,8 +77,9 @@ float4 main(PSInput in_input) : SV_Target
 	// the fetch above is a nearest texel - every pixel of an upscaled block holds the same value,
 	// so a per-pixel curve gives the same answer either side of the scale.
 	// That stops being true the moment anything filters between texels here
-	const float3 exposed = scene * sceneSize.z;
+	// A debug view such as the heatmap is already a colour scale, which exposure and the curve would bend
+	const float3 mapped = sceneSize.w > 0.5f ? saturate(scene) : TonemapAces(scene * sceneSize.z);
 
 	// Dithered last, once the value is in the encoding that actually gets rounded
-	return float4(DitherToEightBit(LinearToSrgb(TonemapAces(exposed)), texel), 1.0f);
+	return float4(DitherToEightBit(LinearToSrgb(mapped), texel), 1.0f);
 }
