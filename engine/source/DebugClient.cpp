@@ -52,7 +52,7 @@ namespace solar
 		constexpr float followHeightRate = 10.0f;
 
 		constexpr float figureVoxelSize = 1.0f / 40.0f;
-		constexpr const char* figurePath = "assets/models/test/figure_40.vox";
+		constexpr const char* figurePath = "assets/models/test/character_preview.vox";
 
 		// Debug blocks of a known size, kept in the scene because a shape that is corners and
 		// holes at several scales at once is where shading problems show up first.
