@@ -6,6 +6,7 @@
 #include "solar/render/AtmosphereSettings.hpp"
 #include "solar/render/LightSettings.hpp"
 #include "solar/render/ShadingSettings.hpp"
+#include "solar/render/TerrainRendering.hpp"
 #include "solar/render/VoxelModel.hpp"
 #include "solar/voxel/Palette.hpp"
 
@@ -51,6 +52,19 @@ namespace solar
 		// renderer never loads files, it just gets handed data that something else worked out
 		// how to fetch
 		[[nodiscard]] Error SetVoxelModels(const VoxelModel* in_models, int in_count);
+
+		// Uploads the patterns every block type is drawn with, replacing whatever was there. in_looks is
+		// indexed by block type, and each look names a run of in_patterns. Chunks are resolved to their
+		// patterns as they upload, so this forgets every chunk and they have to be sent again
+		[[nodiscard]] Error SetBlockPatterns(const BlockPattern* in_patterns, int in_patternCount, const BlockLook* in_looks, int in_lookCount);
+
+		// Which chunks the GPU holds: a box of them starting at in_minChunk. Moving it forgets every
+		// chunk uploaded so far, so they have to be sent again
+		void SetTerrainRegion(const IVec3& in_minChunk);
+
+		// Copies chunks of blocks in, replacing what their slots held. A chunk outside the region is
+		// skipped and reported
+		[[nodiscard]] Error SetTerrainChunks(const TerrainChunk* in_chunks, int in_count);
 
 	private:
 		// Private to the renderer so no SDL type reaches this header. Null until Initialize

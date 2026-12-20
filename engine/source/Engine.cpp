@@ -9,6 +9,7 @@
 #include "solar/platform/Window.hpp"
 #include "solar/render/Renderer.hpp"
 #include "world/EntityStore.hpp"
+#include "world/Terrain.hpp"
 
 #include <chrono>
 #include <thread>
@@ -87,8 +88,11 @@ namespace solar
 		}
 
 		// TODO: becomes a module the client registers once modules exist
+		// The world's blocks. Filled with test ground by the debug client until a generator module does it
+		world::Terrain terrain;
+
 		DebugClient debugClient;
-		if (debugClient.Initialize(renderer) != Error::NONE)
+		if (debugClient.Initialize(renderer, terrain) != Error::NONE)
 		{
 			SOLAR_LOG_FATAL(CORE, "Failed to initialize debug client");
 			return 1;

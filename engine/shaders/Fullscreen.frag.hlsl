@@ -41,14 +41,36 @@ Texture3D<uint> voxels : register(t0, space2);
 // cross empty space a cell at a time instead of a voxel at a time
 Texture3D<uint> coarseVoxels : register(t1, space2);
 
+// Every block type's 20 cubed voxels, tiled in 3D. A voxel's value is a material index into that
+// pattern's own run of blockColours
+Texture3D<uint> blockPatterns : register(t2, space2);
+
+// The resident terrain, one block entry per texel. A block lives at its world position wrapped to the
+// texture's size, so the area held can follow the camera by rewriting slots
+Texture3D<uint> terrainBlocks : register(t3, space2);
+
+// One texel per chunk slot, non-zero if that chunk holds any block, so a ray crosses an empty chunk in
+// a single step
+Texture3D<uint> terrainChunks : register(t4, space2);
+
 // SDL_GPU puts a fragment shader's storage buffers after its storage textures in the same set, so
-// these follow the two volumes. Sized by the renderer, so nothing here bounds how many there are
-StructuredBuffer<ModelData> modelData : register(t2, space2);
-StructuredBuffer<InstanceData> instanceData : register(t3, space2);
+// these follow the volumes. Sized by the renderer, so nothing here bounds how many there are
+StructuredBuffer<ModelData> modelData : register(t5, space2);
+StructuredBuffer<InstanceData> instanceData : register(t6, space2);
+StructuredBuffer<float4> blockColours : register(t7, space2);
 
 // Only has to be generous enough for the largest model. The fine bound, maxFineSteps, is per coarse
 // cell rather than per ray and lives with the cell size it depends on
 static const int maxCoarseSteps = 256;
+
+// The terrain walk's bounds, one per level. Each covers the diagonal of the level above it: the
+// resident chunks, the blocks in a chunk, the voxels in a block
+static const int maxChunkSteps = terrainSlotsX + terrainSlotsY + terrainSlotsZ + 4;
+static const int maxBlockSteps = 3 * chunkBlocks + 4;
+static const int maxBlockVoxelSteps = 3 * blockVoxels + 4;
+
+static const int3 terrainSlots = int3(terrainSlotsX, terrainSlotsY, terrainSlotsZ);
+static const float chunkMetres = (float)(chunkBlocks * blockVoxels) / voxelsPerMetre;
 
 struct PSInput
 {
@@ -96,6 +118,16 @@ float3 BoxEntryNormal(BoxHit in_box, float3 in_direction)
 	return -sign(in_direction) * step(in_box.tEnter.xxx, in_box.nearPlanes);
 }
 
+// Which pattern a block is drawn with and how it is turned. Worked out once per block, so stepping
+// through a block's voxels costs a texture read each and nothing more
+struct BlockPatternRef
+{
+	bool solid;
+	int3 corner; // where the pattern starts in the library
+	uint turns;
+	uint colourBase;
+};
+
 // Every model lives in one 3D texture at its own offset, so a lookup is a local voxel plus that
 // offset. The size is the model's own, which is what keeps one model from reading into the next
 struct Model
@@ -107,7 +139,22 @@ struct Model
 	int3 coarseOffset;
 	int3 coarseSize;
 	float coarseCell;
+
+	// Set for the terrain, which is read through the same functions as a model so ambient occlusion
+	// and the smooth normal work on it unchanged
+	bool terrain;
 };
+
+BlockPatternRef NoPattern()
+{
+	BlockPatternRef result;
+	result.solid = false;
+	result.corner = int3(0, 0, 0);
+	result.turns = 0;
+	result.colourBase = 0;
+
+	return result;
+}
 
 Model GetModel(int in_index)
 {
@@ -119,6 +166,7 @@ Model GetModel(int in_index)
 	model.voxelSize = data.offset.w;
 	model.coarseOffset = (int3)data.coarse.xyz;
 	model.coarseCell = data.coarse.w;
+	model.terrain = false;
 
 	// Derived rather than passed, so there is one less number to keep in step with the renderer
 	const int cell = (int)model.coarseCell;
@@ -170,10 +218,167 @@ float3 LocalToWorld(Instance in_instance, float3 in_direction)
 	);
 }
 
+// The terrain as a model: world sized voxels, no offset and no box, since it is read through the
+// resident blocks rather than the atlas
+Model TerrainModel()
+{
+	Model model;
+	model.offset = int3(0, 0, 0);
+	model.size = int3(0, 0, 0);
+	model.voxelSize = 1.0f / voxelsPerMetre;
+	model.coarseOffset = int3(0, 0, 0);
+	model.coarseSize = int3(0, 0, 0);
+	model.coarseCell = 1.0f;
+	model.terrain = true;
+
+	return model;
+}
+
+// The terrain sits in the world unturned and unscaled
+Instance TerrainInstance()
+{
+	Instance instance;
+	instance.position = float3(0.0f, 0.0f, 0.0f);
+	instance.sinYaw = 0.0f;
+	instance.cosYaw = 1.0f;
+	instance.scale = 1.0f;
+	instance.model = 0;
+
+	return instance;
+}
+
+// The block a voxel is in, rounding towards negative infinity so voxel -1 is in block -1. Done in
+// floats because integer division is slow on a GPU. Measuring from the voxel's centre keeps the result
+// at least a fortieth of a block from a whole number, far more than a float's error at these sizes
+int3 BlockOfVoxel(int3 in_voxel)
+{
+	return (int3)floor(((float3)in_voxel + 0.5f) * (1.0f / blockVoxels));
+}
+
+// The slot counts are powers of two, which the renderer checks, so wrapping is a mask. In two's
+// complement that wraps negative positions correctly too, where % would not
+int3 WrapSlot(int3 in_value, int3 in_count)
+{
+	return in_value & (in_count - 1);
+}
+
+// Terrain positions here are measured from the corner of the camera's chunk, which keeps them small.
+// Adding the chunk back gives the world position, as whole numbers so it is exact anywhere
+int3 ToWorldBlock(int3 in_block)
+{
+	return in_block + scene.originChunk.xyz * chunkBlocks;
+}
+
+// The lowest resident block, measured from the origin chunk
+int3 TerrainResidentMin()
+{
+	return (scene.terrainMin.xyz - scene.originChunk.xyz) * chunkBlocks;
+}
+
+bool IsTerrainChunkOccupied(int3 in_chunk)
+{
+	const int3 fromMin = in_chunk + scene.originChunk.xyz - scene.terrainMin.xyz;
+
+	if (any(fromMin < 0) || any(fromMin >= terrainSlots))
+	{
+		return false;
+	}
+
+	return terrainChunks.Load(int4(WrapSlot(in_chunk + scene.originChunk.xyz, terrainSlots), 0)) != 0;
+}
+
+// Air outside the resident area
+uint TerrainBlock(int3 in_block)
+{
+	const int3 fromMin = in_block - TerrainResidentMin();
+
+	if (any(fromMin < 0) || any(fromMin >= terrainSlots * chunkBlocks))
+	{
+		return 0;
+	}
+
+	return terrainBlocks.Load(int4(WrapSlot(ToWorldBlock(in_block), terrainSlots * chunkBlocks), 0));
+}
+
+// The renderer has already picked each block's variant and written the pattern it is drawn with into
+// the entry, so this is only unpacking
+BlockPatternRef GetBlockPattern(uint in_entry)
+{
+	BlockPatternRef result = NoPattern();
+
+	const uint patternPlusOne = in_entry & (uint)gpuBlockPatternMask;
+
+	if (patternPlusOne == 0)
+	{
+		return result;
+	}
+
+	const uint pattern = patternPlusOne - 1;
+
+	result.solid = true;
+	result.turns = (in_entry >> gpuBlockOrientationShift) & 3u;
+	result.colourBase = pattern * patternColours;
+	result.corner = int3(
+		pattern % patternTiles,
+		(pattern / patternTiles) % patternTiles,
+		pattern / (patternTiles * patternTiles)
+	) * blockVoxels;
+
+	return result;
+}
+
+// One voxel of a block, as an index into blockColours, or 0 for air. The block's quarter turn about
+// the vertical is undone here, so a pattern is stored once however its blocks are turned. Only those
+// four turns are drawn so far, though the entry has room for all 24
+uint PatternVoxel(BlockPatternRef in_pattern, int3 in_local)
+{
+	// Clamped because a walk nudged across a block's edge can start one voxel outside it, which would
+	// otherwise read the neighbouring pattern in the library
+	const int last = blockVoxels - 1;
+	const int3 local = clamp(in_local, 0, last);
+
+	int3 voxel = local;
+
+	if (in_pattern.turns == 1)
+	{
+		voxel = int3(local.z, local.y, last - local.x);
+	}
+	else if (in_pattern.turns == 2)
+	{
+		voxel = int3(last - local.x, local.y, last - local.z);
+	}
+	else if (in_pattern.turns == 3)
+	{
+		voxel = int3(last - local.z, local.y, local.x);
+	}
+
+	const uint material = blockPatterns.Load(int4(in_pattern.corner + voxel, 0));
+
+	return material == 0 ? 0 : in_pattern.colourBase + material;
+}
+
+uint SampleTerrainVoxel(int3 in_voxel)
+{
+	const int3 block = BlockOfVoxel(in_voxel);
+	const BlockPatternRef pattern = GetBlockPattern(TerrainBlock(block));
+
+	return pattern.solid ? PatternVoxel(pattern, in_voxel - block * blockVoxels) : 0;
+}
+
+float3 MaterialColour(Model in_model, uint in_material)
+{
+	return in_model.terrain ? blockColours[in_material].rgb : paletteColours[in_material].rgb;
+}
+
 // 0 is air, and also what out-of-bounds returns: Load outside the texture is
 // undefined rather than zero, so the bounds check stays
 uint SampleVoxel(Model in_model, int3 in_voxel)
 {
+	if (in_model.terrain)
+	{
+		return SampleTerrainVoxel(in_voxel);
+	}
+
 	if (any(in_voxel < 0) || any(in_voxel >= in_model.size))
 	{
 		return 0;
@@ -335,7 +540,7 @@ Occlusion VoxelAmbientOcclusion(Model in_model, float3 in_hitPoint, float3 in_no
 
 				occlusion += weight;
 
-				blocked += paletteColours[material].rgb * weight;
+				blocked += MaterialColour(in_model, material) * weight;
 				blockedWeight += weight;
 			}
 		}
@@ -504,6 +709,107 @@ TraceResult TraceGrid(Model in_model, float3 in_origin, float3 in_direction, flo
 
 	return result;
 }
+// Three levels: resident chunks, then the blocks in an occupied chunk, then the voxels of a block that
+// is not air. Every level is the same ray in voxel units divided through by its cell size, so t
+// carries between them untouched, as it does in TraceGrid.
+//
+// in_origin is in metres from the origin chunk's corner, so the voxel coordinates here stay small and
+// exact however far the camera is from the world's origin
+TraceResult TraceTerrain(float3 in_origin, float3 in_direction, float in_tEnd)
+{
+	TraceResult result;
+	result.material = 0;
+	result.normal = float3(0.0f, 1.0f, 0.0f);
+	result.t = in_tEnd;
+	result.voxel = int3(0, 0, 0);
+
+	// Voxel units, which leave t in metres because the direction is scaled by the same amount
+	const float3 origin = in_origin * voxelsPerMetre;
+	const float3 direction = in_direction * voxelsPerMetre;
+
+	const float3 boxMin = (float3)(TerrainResidentMin() * blockVoxels);
+	const float3 boxMax = boxMin + (float3)(terrainSlots * chunkBlocks * blockVoxels);
+
+	const BoxHit box = IntersectBox(origin, direction, boxMin, boxMax);
+
+	if (box.hit == false || box.tEnter >= in_tEnd)
+	{
+		return result;
+	}
+
+	const float tStart = max(box.tEnter, 0.0f);
+	const float tStop = min(box.tExit, in_tEnd);
+
+	const float chunkVoxels = (float)(chunkBlocks * blockVoxels);
+
+	const float3 voxelDelta = 1.0f / abs(direction);
+	const float3 blockDelta = voxelDelta * blockVoxels;
+	const float3 chunkDelta = voxelDelta * chunkVoxels;
+
+	Walk chunk = BeginWalk(origin / chunkVoxels, direction / chunkVoxels, chunkDelta, tStart, BoxEntryNormal(box, direction));
+
+	for (int chunkStep = 0; chunkStep < maxChunkSteps; ++chunkStep)
+	{
+		if (chunk.t > tStop)
+		{
+			break;
+		}
+
+		const float chunkExit = min(WalkExit(chunk), tStop);
+
+		if (IsTerrainChunkOccupied(chunk.cell))
+		{
+			Walk block = BeginWalk(origin / blockVoxels, direction / blockVoxels, blockDelta, max(chunk.t, tStart), chunk.normal);
+
+			for (int blockStep = 0; blockStep < maxBlockSteps; ++blockStep)
+			{
+				if (block.t > chunkExit)
+				{
+					break;
+				}
+
+				const BlockPatternRef pattern = GetBlockPattern(TerrainBlock(block.cell));
+
+				if (pattern.solid)
+				{
+					const float blockExit = min(WalkExit(block), chunkExit);
+					const int3 blockCorner = block.cell * blockVoxels;
+
+					Walk voxel = BeginWalk(origin, direction, voxelDelta, max(block.t, tStart), block.normal);
+
+					for (int voxelStep = 0; voxelStep < maxBlockVoxelSteps; ++voxelStep)
+					{
+						if (voxel.t > blockExit)
+						{
+							break;
+						}
+
+						const uint material = PatternVoxel(pattern, voxel.cell - blockCorner);
+
+						if (material != 0)
+						{
+							result.material = material;
+							result.t = voxel.t;
+							result.normal = voxel.normal;
+							result.voxel = voxel.cell;
+
+							return result;
+						}
+
+						Advance(voxel);
+					}
+				}
+
+				Advance(block);
+			}
+		}
+
+		Advance(chunk);
+	}
+
+	return result;
+}
+
 struct SceneHit
 {
 	bool hit;
@@ -513,6 +819,9 @@ struct SceneHit
 	float3 gridNormal;
 	int model;
 	int instance;
+
+	// The terrain rather than an instance, in which case model and instance mean nothing
+	bool terrain;
 };
 
 // A sphere around an instance's box, used to turn a ray away before it pays for the rotation
@@ -562,6 +871,29 @@ SceneHit TraceScene(float3 in_origin, float3 in_direction, float in_maxDistance,
 	result.gridNormal = float3(0.0f, 1.0f, 0.0f);
 	result.model = 0;
 	result.instance = 0;
+	result.terrain = false;
+
+	// First, because the ground covers most of the view, and whatever distance it is hit at turns
+	// away every instance behind it before any of them is traversed
+	if (scene.counts.y > 0.5f)
+	{
+		const TraceResult terrain = TraceTerrain(in_origin, in_direction, result.t);
+
+		if (terrain.material != 0)
+		{
+			result.hit = true;
+			result.t = terrain.t;
+			result.material = terrain.material;
+			result.gridPoint = (in_origin + in_direction * terrain.t) * voxelsPerMetre;
+			result.gridNormal = terrain.normal;
+			result.terrain = true;
+
+			if (in_anyHit)
+			{
+				return result;
+			}
+		}
+	}
 
 	const int instanceCount = (int)scene.counts.x;
 
@@ -618,6 +950,7 @@ SceneHit TraceScene(float3 in_origin, float3 in_direction, float in_maxDistance,
 			result.gridNormal = hit.normal;
 			result.model = instance.model;
 			result.instance = i;
+			result.terrain = false;
 
 			// Folded away at compile time, because HLSL inlines and both call sites pass a
 			// literal - so the camera ray keeps the full loop and the shadow ray keeps none of it
@@ -665,17 +998,18 @@ float3 SkyColour(float3 in_direction)
 	return lerp(skyHorizon.rgb, skyZenith.rgb, pow(saturate(in_direction.y), 0.45f));
 }
 
-// Negative when the ray never reaches the ground plane
+// Negative when the ray never reaches the ground plane. The plane is at a world height of zero, which
+// is below the origin chunk's corner by however many chunks up that corner is
 float GroundDistance(float3 in_origin, float3 in_direction)
 {
-	const float distance = -in_origin.y / in_direction.y;
+	const float distance = (-scene.originChunk.y * chunkMetres - in_origin.y) / in_direction.y;
 
 	return (groundLight.w > 0.5f && in_direction.y < 0.0f && distance > 0.0f) ? distance : -1.0f;
 }
 
 float3 ShadeGround(float3 in_point, float in_distance)
 {
-	const float2 tile = in_point.xz / skyZenith.w;
+	const float2 tile = (in_point.xz + (float2)scene.originChunk.xz * chunkMetres) / skyZenith.w;
 	const float checker = frac((floor(tile.x) + floor(tile.y)) * 0.5f) * 2.0f;
 
 	// At grazing angles a tile shrinks below a pixel and the pattern turns into noise, so it
@@ -709,8 +1043,15 @@ float3 ApplyFog(float3 in_colour, float in_distance, float3 in_direction)
 
 float3 ShadeVoxel(SceneHit in_hit, float3 in_worldPoint)
 {
-	const Model model = GetModel(in_hit.model);
-	const Instance instance = GetInstance(in_hit.instance);
+	// HLSL's conditional operator cannot choose between structs, hence the branch
+	Model model = GetModel(in_hit.model);
+	Instance instance = GetInstance(in_hit.instance);
+
+	if (in_hit.terrain)
+	{
+		model = TerrainModel();
+		instance = TerrainInstance();
+	}
 
 	// How much of a voxel one pixel covers here. Derived from the hit distance rather than from
 	// screen-space derivatives, which are meaningless across a silhouette where neighbouring
@@ -776,7 +1117,7 @@ float3 ShadeVoxel(SceneHit in_hit, float3 in_worldPoint)
 
 	const float3 key = keyColour.rgb * keyDirection.w * diffuse;
 
-	const float3 lit = paletteColours[in_hit.material].rgb * (key + ambient);
+	const float3 lit = MaterialColour(model, in_hit.material) * (key + ambient);
 
 	// Driven by the geometric normal so smoothing cannot remove it
 	return lit * lerp(1.0f, AxisTint(geometricNormal), shadingA.z);

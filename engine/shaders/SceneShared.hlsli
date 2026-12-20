@@ -10,6 +10,10 @@
 namespace solar::shader
 {
 	using float4 = Vec4;
+
+	// The one exception to every member being a float4, for whole numbers too large for a float to
+	// hold exactly. An int4 is laid out like a float4 on both sides
+	using int4 = glm::ivec4;
 #endif
 
 	// Voxels per side of a coarse cell. 16 is the measured optimum: 4, 8, 16 and 32 gave roughly
@@ -20,6 +24,31 @@ namespace solar::shader
 	// Steps the fine walk may take inside one coarse cell. It has to cover the cell's diagonal,
 	// which is three cells' worth of axis crossings, so it follows the cell size
 	static const int maxFineSteps = 4 * coarseCell;
+
+	// The terrain's units, which world/Block.hpp also defines. The renderer checks the two agree
+	static const int voxelsPerMetre = 40;
+	static const int blockVoxels = 20;
+	static const int chunkBlocks = 32;
+
+	// How many chunks the GPU holds along each axis. A chunk lives in the slot its coordinate wraps
+	// to, so the resident area can follow the camera by rewriting slots rather than moving them
+	static const int terrainSlotsX = 8;
+	static const int terrainSlotsY = 4;
+	static const int terrainSlotsZ = 8;
+
+	// Block patterns per row and per column of the pattern library, which stacks them in 3D rather
+	// than along one axis so it never runs into a texture's depth limit
+	static const int patternTiles = 16;
+
+	// Colours each pattern has to itself in the block colour buffer, so a pattern's own material
+	// index picks its colour directly
+	static const int patternColours = 256;
+
+	// A block as the GPU holds it, which is not the world's format: the renderer resolves each block's
+	// type and variant to the exact pattern it is drawn with when its chunk is uploaded, so the shader
+	// never has to. The low 16 bits are the pattern plus one, so 0 stays air, then the orientation
+	static const int gpuBlockPatternMask = 0xFFFF;
+	static const int gpuBlockOrientationShift = 16;
 
 	// One entry per uploaded model, in a storage buffer rebuilt alongside the atlas
 	struct ModelData
@@ -44,7 +73,14 @@ namespace solar::shader
 	// in use travels here. This is also the cheap place for any other per-frame scene value
 	struct SceneConstants
 	{
-		float4 counts; // x instance count
+		float4 counts; // x instance count, y terrain on
+
+		// Every position the shader sees is measured from the corner of the chunk the camera is in, so
+		// floats stay small however far out the camera goes. Adding this back gives exact world blocks
+		int4 originChunk; // xyz
+
+		// The lowest chunk of the resident area, in world chunks
+		int4 terrainMin; // xyz
 	};
 
 #ifdef __cplusplus

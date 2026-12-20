@@ -248,6 +248,9 @@ add_custom_target(game_assets ALL
     COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
             "${CMAKE_SOURCE_DIR}/assets"
             "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/assets"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
+            "${CMAKE_SOURCE_DIR}/game/base/blocks"
+            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game/base/blocks"
     COMMENT "Copying assets"
     VERBATIM
 )

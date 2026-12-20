@@ -14,6 +14,7 @@
 namespace solar::world
 {
 	class EntityStore;
+	class Terrain;
 }
 
 namespace solar
@@ -30,7 +31,7 @@ namespace solar
 	class DebugClient
 	{
 	public:
-		[[nodiscard]] Error Initialize(Renderer& inout_renderer);
+		[[nodiscard]] Error Initialize(Renderer& inout_renderer, world::Terrain& inout_terrain);
 
 		// Reads input, applies anything the debug panel changed last frame and builds this frame's
 		// instances from the scene and the entities. The alpha is how far between the last two ticks
@@ -53,6 +54,11 @@ namespace solar
 		// whenever the panel picks a different model or density
 		[[nodiscard]] Error LoadScene(Renderer& inout_renderer);
 
+		// Registers the block types, uploads their patterns, fills the terrain with test ground and
+		// hands every chunk to the renderer. A stand-in for a generator module and for packages
+		// registering their own blocks
+		[[nodiscard]] Error LoadTerrain(Renderer& inout_renderer, world::Terrain& inout_terrain);
+
 		Camera camera;
 		ShadingSettings shading;
 		LightSettings lights;
@@ -67,6 +73,10 @@ namespace solar
 
 		VoxelInstance sceneInstances[maxInstances];
 		int sceneInstanceCount = 0;
+
+		// The mock-up's ground tiles and patch, which the real terrain replaces. Still uploaded, so
+		// turning this back on is all it takes to compare the two
+		bool placeMockGround = false;
 
 		// The scene followed by every entity with a model, rebuilt each frame
 		std::vector<VoxelInstance> instances;

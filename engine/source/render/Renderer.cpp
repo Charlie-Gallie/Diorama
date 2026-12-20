@@ -8,7 +8,9 @@
 #include "solar/core/Log.hpp"
 #include "solar/platform/Window.hpp"
 #include "solar/core/Filesystem.hpp"
+#include "solar/voxel/Palette.hpp"
 #include "solar/voxel/VoxelGrid.hpp"
+#include "solar/world/Block.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -78,6 +80,46 @@ namespace solar
 			"Vec4 must be four packed floats, as float4 is in HLSL"
 		);
 
+		static_assert(
+			shader::voxelsPerMetre == world::voxelsPerMetre && shader::blockVoxels == world::blockVoxels && shader::chunkBlocks == world::chunkBlocks,
+			"SceneShared.hlsli and solar/world/Block.hpp disagree on the size of a block or a chunk"
+		);
+
+		static_assert(sizeof(shader::SceneConstants) == 48, "SceneConstants must be laid out in whole 16 byte rows, as in HLSL");
+
+		// A block's variant is picked from its world position, so a field of one type does not repeat
+		// and the same block is always drawn the same way
+		uint32_t HashBlock(int64_t in_x, int64_t in_y, int64_t in_z)
+		{
+			uint32_t hash = static_cast<uint32_t>(in_x) * 73856093u ^ static_cast<uint32_t>(in_y) * 19349663u ^ static_cast<uint32_t>(in_z) * 83492791u;
+			hash ^= hash >> 13;
+			hash *= 1274126177u;
+
+			return hash ^ (hash >> 16);
+		}
+
+		constexpr IVec3 terrainSlots = { shader::terrainSlotsX, shader::terrainSlotsY, shader::terrainSlotsZ };
+
+		constexpr bool IsPowerOfTwo(int in_value)
+		{
+			return in_value > 0 && (in_value & (in_value - 1)) == 0;
+		}
+
+		// The shader wraps a position to its slot with a mask rather than a modulo
+		static_assert(
+			IsPowerOfTwo(shader::terrainSlotsX) && IsPowerOfTwo(shader::terrainSlotsY) && IsPowerOfTwo(shader::terrainSlotsZ) && IsPowerOfTwo(shader::chunkBlocks),
+			"The terrain slot counts and the chunk size must be powers of two"
+		);
+
+		// Metres along one side of a chunk
+		constexpr float chunkMetres = static_cast<float>(world::chunkBlocks * world::blockVoxels) / world::voxelsPerMetre;
+
+		// Which slot a chunk lives in along one axis. Wraps both ways, so chunk -1 is in the last slot
+		int WrapSlot(int in_value, int in_count)
+		{
+			return ((in_value % in_count) + in_count) % in_count;
+		}
+
 		// Instances the buffer starts with, before any frame has asked for more
 		constexpr int initialInstanceCapacity = 64;
 
@@ -126,11 +168,15 @@ namespace solar
 			return presentMode;
 		}
 
-		SDL_GPUTexture* CreateVoxelTexture(SDL_GPUDevice* in_gpuDevice, const IVec3& in_size)
+		SDL_GPUTexture* CreateVoxelTexture(
+			SDL_GPUDevice* in_gpuDevice,
+			const IVec3& in_size,
+			SDL_GPUTextureFormat in_format = SDL_GPU_TEXTUREFORMAT_R8_UINT
+		)
 		{
 			SDL_GPUTextureCreateInfo info{};
 			info.type = SDL_GPU_TEXTURETYPE_3D;
-			info.format = SDL_GPU_TEXTUREFORMAT_R8_UINT;
+			info.format = in_format;
 			info.usage = SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ;
 			info.width = static_cast<Uint32>(in_size.x);
 			info.height = static_cast<Uint32>(in_size.y);
@@ -195,6 +241,42 @@ namespace solar
 			SDL_GPUTextureRegion destination{};
 			destination.texture = in_texture;
 			destination.z = static_cast<Uint32>(in_offsetZ);
+			destination.w = static_cast<Uint32>(in_size.x);
+			destination.h = static_cast<Uint32>(in_size.y);
+			destination.d = static_cast<Uint32>(in_size.z);
+
+			SDL_UploadToGPUTexture(in_copyPass, &source, &destination, false);
+
+			return transferBuffer;
+		}
+
+		// Copies one box of texels into a texture at in_offset. in_data holds exactly that box, X varying
+		// fastest
+		GpuHandle<SDL_GPUTransferBuffer> UploadRegion(
+			SDL_GPUDevice* in_gpuDevice,
+			SDL_GPUCopyPass* in_copyPass,
+			SDL_GPUTexture* in_texture,
+			const void* in_data,
+			size_t in_bytes,
+			const IVec3& in_offset,
+			const IVec3& in_size
+		)
+		{
+			GpuHandle<SDL_GPUTransferBuffer> transferBuffer = StageBytes(in_gpuDevice, in_data, in_bytes);
+
+			if (transferBuffer.Get() == nullptr)
+			{
+				return {};
+			}
+
+			SDL_GPUTextureTransferInfo source{};
+			source.transfer_buffer = transferBuffer.Get();
+
+			SDL_GPUTextureRegion destination{};
+			destination.texture = in_texture;
+			destination.x = static_cast<Uint32>(in_offset.x);
+			destination.y = static_cast<Uint32>(in_offset.y);
+			destination.z = static_cast<Uint32>(in_offset.z);
 			destination.w = static_cast<Uint32>(in_size.x);
 			destination.h = static_cast<Uint32>(in_size.y);
 			destination.d = static_cast<Uint32>(in_size.z);
@@ -280,7 +362,8 @@ namespace solar
 			GpuResources& inout_gpu,
 			const VoxelInstance* in_instances,
 			int in_instanceCount,
-			const Vec3& in_cameraPosition
+			const Vec3& in_cameraPosition,
+			const Vec3& in_origin
 		)
 		{
 			const std::vector<LoadedModel>& models = inout_gpu.loadedModels;
@@ -312,11 +395,14 @@ namespace solar
 				// rotation. Nor does the radius, which is half the box diagonal either way
 				const Vec3 extent = Vec3(models[model].size) * (models[model].voxelSize * scale);
 
-				const Vec3 sphereCentre = instance.position + Vec3(0.0f, extent.y * 0.5f, 0.0f);
+				// Measured from the same origin as everything else the shader sees
+				const Vec3 position = instance.position - in_origin;
+
+				const Vec3 sphereCentre = position + Vec3(0.0f, extent.y * 0.5f, 0.0f);
 				const float sphereRadius = 0.5f * glm::length(extent);
 
 				SortedInstance entry;
-				entry.data.transform = Vec4(instance.position, static_cast<float>(model));
+				entry.data.transform = Vec4(position, static_cast<float>(model));
 
 				// Taken once here rather than per pixel, which is the only reason the yaw is not
 				// simply handed over as an angle
@@ -426,6 +512,103 @@ namespace solar
 
 			return gpuShader;
 		}
+
+		// The terrain volumes are a fixed size, so they are made once and start as all air. A texture
+		// starts out holding whatever was in memory, and a slot no chunk has been sent to is still read
+		// by the ambient occlusion probes, so every texel is written. Block types start as one pattern's
+		// worth of placeholders, so the shader always has something to bind
+		[[nodiscard]] bool CreateTerrainVolumes(GpuResources& inout_gpu)
+		{
+			SDL_GPUDevice* const gpuDevice = inout_gpu.device.Get();
+
+			if (SDL_GPUTextureSupportsFormat(gpuDevice, SDL_GPU_TEXTUREFORMAT_R32_UINT, SDL_GPU_TEXTURETYPE_3D, SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ) == false)
+			{
+				SOLAR_LOG_ERR(RENDER, "The GPU cannot read a 3D R32_UINT texture from a shader, which the terrain needs");
+				return false;
+			}
+
+			const IVec3 blockSize = terrainSlots * world::chunkBlocks;
+
+			inout_gpu.terrainBlockTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, blockSize, SDL_GPU_TEXTUREFORMAT_R32_UINT));
+			inout_gpu.terrainChunkTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, terrainSlots));
+			inout_gpu.patternTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, IVec3(world::blockVoxels)));
+			inout_gpu.blockColourBuffer = CreateStorageBuffer(gpuDevice, sizeof(Vec4) * shader::patternColours);
+
+			if (inout_gpu.terrainBlockTexture.Get() == nullptr || inout_gpu.terrainChunkTexture.Get() == nullptr ||
+				inout_gpu.patternTexture.Get() == nullptr || inout_gpu.blockColourBuffer.Get() == nullptr)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to create the terrain volumes: {}", SDL_GetError());
+				return false;
+			}
+
+			inout_gpu.chunkOccupancy.assign(static_cast<size_t>(terrainSlots.x) * terrainSlots.y * terrainSlots.z, 0);
+			inout_gpu.patternCount = 0;
+
+			SDL_GPUCommandBuffer* commandBuffer = SDL_AcquireGPUCommandBuffer(gpuDevice);
+
+			if (commandBuffer == nullptr)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to acquire a command buffer to clear the terrain: {}", SDL_GetError());
+				return false;
+			}
+
+			// One chunk of air, copied into every slot
+			const std::vector<world::BlockEntry> air(world::chunkBlockCount, 0);
+			const std::vector<uint8_t> emptyPattern(static_cast<size_t>(world::blockVoxels) * world::blockVoxels * world::blockVoxels, 0);
+			const std::array<Vec4, shader::patternColours> noColours{};
+
+			GpuHandle<SDL_GPUTransferBuffer> airTransfer = StageBytes(gpuDevice, air.data(), air.size() * sizeof(world::BlockEntry));
+			std::vector<GpuHandle<SDL_GPUTransferBuffer>> transfers;
+
+			SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(commandBuffer);
+
+			bool succeeded = airTransfer.Get() != nullptr;
+
+			for (int z = 0; z < terrainSlots.z && succeeded; ++z)
+			{
+				for (int y = 0; y < terrainSlots.y; ++y)
+				{
+					for (int x = 0; x < terrainSlots.x; ++x)
+					{
+						SDL_GPUTextureTransferInfo source{};
+						source.transfer_buffer = airTransfer.Get();
+
+						SDL_GPUTextureRegion destination{};
+						destination.texture = inout_gpu.terrainBlockTexture.Get();
+						destination.x = static_cast<Uint32>(x * world::chunkBlocks);
+						destination.y = static_cast<Uint32>(y * world::chunkBlocks);
+						destination.z = static_cast<Uint32>(z * world::chunkBlocks);
+						destination.w = world::chunkBlocks;
+						destination.h = world::chunkBlocks;
+						destination.d = world::chunkBlocks;
+
+						SDL_UploadToGPUTexture(copyPass, &source, &destination, false);
+					}
+				}
+			}
+
+			if (succeeded)
+			{
+				transfers.push_back(UploadRegion(gpuDevice, copyPass, inout_gpu.terrainChunkTexture.Get(), inout_gpu.chunkOccupancy.data(), inout_gpu.chunkOccupancy.size(), IVec3(0), terrainSlots));
+				transfers.push_back(UploadRegion(gpuDevice, copyPass, inout_gpu.patternTexture.Get(), emptyPattern.data(), emptyPattern.size(), IVec3(0), IVec3(world::blockVoxels)));
+				transfers.push_back(UploadBuffer(gpuDevice, copyPass, inout_gpu.blockColourBuffer.Get(), noColours.data(), sizeof(noColours)));
+
+				for (const GpuHandle<SDL_GPUTransferBuffer>& transfer : transfers)
+				{
+					succeeded = succeeded && transfer.Get() != nullptr;
+				}
+			}
+
+			SDL_EndGPUCopyPass(copyPass);
+			SDL_SubmitGPUCommandBuffer(commandBuffer);
+
+			if (succeeded == false)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to clear the terrain volumes");
+			}
+
+			return succeeded;
+		}
 	}
 
 	// Defined here rather than in the header, where GpuResources is incomplete
@@ -524,16 +707,17 @@ namespace solar
 
 		// Four uniform buffers: camera, palette, environment, scene. This has to match the number
 		// of cbuffers the shader declares or the bindings silently slide along by one, and four
-		// is also as many as SDL_GPU allows per stage. Two storage textures for the atlas and two
-		// storage buffers for the models and instances
+		// is also as many as SDL_GPU allows per stage. Five storage textures: the model atlas and its
+		// skip volume, then the block patterns, the terrain's blocks and its chunk occupancy. Three
+		// storage buffers: models, instances and block colours
 		const GpuHandle<SDL_GPUShader> fragShader = LoadShader(
 			gpuDevice,
 			"shaders/Fullscreen.frag.spv",
 			SDL_GPU_SHADERSTAGE_FRAGMENT,
 			4,
-			2,
+			5,
 			0,
-			2
+			3
 		);
 
 		if (fragShader.Get() == nullptr)
@@ -630,6 +814,11 @@ namespace solar
 
 		// Made now rather than on the first frame, so the scene pass always has a buffer to bind
 		if (EnsureInstanceCapacity(*gpu, initialInstanceCapacity) == false)
+		{
+			return Error::RENDERER_FAILURE;
+		}
+
+		if (CreateTerrainVolumes(*gpu) == false)
 		{
 			return Error::RENDERER_FAILURE;
 		}
@@ -868,6 +1057,264 @@ namespace solar
 		return Error::NONE;
 	}
 
+	Error Renderer::SetBlockPatterns(const BlockPattern* in_patterns, int in_patternCount, const BlockLook* in_looks, int in_lookCount)
+	{
+		SOLAR_ASSERT(gpu != nullptr, "SetBlockPatterns called before Initialize");
+
+		SDL_GPUDevice* const gpuDevice = gpu->device.Get();
+
+		if (in_patterns == nullptr || in_looks == nullptr || in_patternCount <= 0 || in_lookCount <= 0)
+		{
+			SOLAR_LOG_ERR(RENDER, "Block patterns need at least one pattern and one look");
+			return Error::INVALID_DATA;
+		}
+
+		const IVec3 patternSize(world::blockVoxels);
+
+		for (int index = 0; index < in_patternCount; ++index)
+		{
+			const BlockPattern& pattern = in_patterns[index];
+
+			if (pattern.grid == nullptr || pattern.palette == nullptr || pattern.grid->size != patternSize)
+			{
+				SOLAR_LOG_ERR(RENDER, "Block pattern {} is missing, or is not {} voxels along each side", index, world::blockVoxels);
+				return Error::INVALID_DATA;
+			}
+		}
+
+		// The GPU entry holds the pattern plus one in 16 bits
+		if (in_patternCount > shader::gpuBlockPatternMask)
+		{
+			SOLAR_LOG_ERR(RENDER, "{} block patterns is more than the {} a block entry can name", in_patternCount, shader::gpuBlockPatternMask);
+			return Error::INVALID_DATA;
+		}
+
+		for (int type = 0; type < in_lookCount; ++type)
+		{
+			const BlockLook& look = in_looks[type];
+
+			if (look.firstPattern < 0 || look.variantCount < 0 || look.firstPattern + look.variantCount > in_patternCount)
+			{
+				SOLAR_LOG_ERR(RENDER, "Block type {} names patterns that do not exist", type);
+				return Error::INVALID_DATA;
+			}
+		}
+
+		// Tiled across X first, then Y, then Z, so a handful of patterns makes a small texture and
+		// thousands still stay well inside every axis limit
+		const int tilesX = SDL_min(in_patternCount, shader::patternTiles);
+		const int tilesY = SDL_min((in_patternCount + shader::patternTiles - 1) / shader::patternTiles, shader::patternTiles);
+		const int tilesZ = (in_patternCount + shader::patternTiles * shader::patternTiles - 1) / (shader::patternTiles * shader::patternTiles);
+
+		const IVec3 librarySize = IVec3(tilesX, tilesY, tilesZ) * world::blockVoxels;
+
+		std::vector<Vec4> colours(static_cast<size_t>(in_patternCount) * shader::patternColours);
+
+		for (int index = 0; index < in_patternCount; ++index)
+		{
+			for (int entry = 0; entry < shader::patternColours; ++entry)
+			{
+				colours[static_cast<size_t>(index) * shader::patternColours + entry] = in_patterns[index].palette->colours[entry];
+			}
+		}
+
+		// Built beside the old ones and swapped in only once the upload is under way, as models are
+		GpuHandle<SDL_GPUTexture> newPatternTexture(gpuDevice, CreateVoxelTexture(gpuDevice, librarySize));
+		GpuHandle<SDL_GPUBuffer> newColourBuffer = CreateStorageBuffer(gpuDevice, colours.size() * sizeof(Vec4));
+
+		if (newPatternTexture.Get() == nullptr || newColourBuffer.Get() == nullptr)
+		{
+			SOLAR_LOG_ERR(RENDER, "Failed to create the block pattern library: {}", SDL_GetError());
+			return Error::RENDERER_FAILURE;
+		}
+
+		SDL_GPUCommandBuffer* commandBuffer = SDL_AcquireGPUCommandBuffer(gpuDevice);
+
+		if (commandBuffer == nullptr)
+		{
+			SOLAR_LOG_ERR(RENDER, "Failed to acquire a command buffer for the block patterns: {}", SDL_GetError());
+			return Error::RENDERER_FAILURE;
+		}
+
+		std::vector<GpuHandle<SDL_GPUTransferBuffer>> transfers;
+		SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(commandBuffer);
+
+		for (int index = 0; index < in_patternCount; ++index)
+		{
+			const IVec3 tile(
+				index % shader::patternTiles,
+				(index / shader::patternTiles) % shader::patternTiles,
+				index / (shader::patternTiles * shader::patternTiles)
+			);
+
+			const std::vector<uint8_t>& materials = in_patterns[index].grid->materials;
+
+			transfers.push_back(UploadRegion(
+				gpuDevice, copyPass, newPatternTexture.Get(), materials.data(), materials.size(), tile * world::blockVoxels, patternSize
+			));
+		}
+
+		transfers.push_back(UploadBuffer(gpuDevice, copyPass, newColourBuffer.Get(), colours.data(), colours.size() * sizeof(Vec4)));
+
+		SDL_EndGPUCopyPass(copyPass);
+		SDL_SubmitGPUCommandBuffer(commandBuffer);
+
+		for (const GpuHandle<SDL_GPUTransferBuffer>& transfer : transfers)
+		{
+			if (transfer.Get() == nullptr)
+			{
+				return Error::RENDERER_FAILURE;
+			}
+		}
+
+		gpu->patternTexture = std::move(newPatternTexture);
+		gpu->blockColourBuffer = std::move(newColourBuffer);
+		gpu->blockLooks.assign(in_looks, in_looks + in_lookCount);
+		gpu->patternCount = in_patternCount;
+
+		// The resident chunks were resolved against the old patterns, so they are forgotten and have
+		// to be sent again
+		std::fill(gpu->chunkOccupancy.begin(), gpu->chunkOccupancy.end(), uint8_t{ 0 });
+		(void)SetTerrainChunks(nullptr, 0);
+
+		SOLAR_LOG_INFO(
+			RENDER,
+			"Uploaded {} block patterns for {} block types into a {}x{}x{} library",
+			in_patternCount, in_lookCount - 1, librarySize.x, librarySize.y, librarySize.z
+		);
+
+		return Error::NONE;
+	}
+
+	void Renderer::SetTerrainRegion(const IVec3& in_minChunk)
+	{
+		SOLAR_ASSERT(gpu != nullptr, "SetTerrainRegion called before Initialize");
+
+		if (in_minChunk == gpu->terrainMin)
+		{
+			return;
+		}
+
+		gpu->terrainMin = in_minChunk;
+
+		// The slots still hold the old chunks' blocks, which is harmless once nothing marks them as
+		// occupied. The block volume is only read inside an occupied chunk or by the probes around a
+		// surface, which find air or stale blocks until the new chunks arrive
+		std::fill(gpu->chunkOccupancy.begin(), gpu->chunkOccupancy.end(), uint8_t{ 0 });
+
+		(void)SetTerrainChunks(nullptr, 0);
+	}
+
+	Error Renderer::SetTerrainChunks(const TerrainChunk* in_chunks, int in_count)
+	{
+		SOLAR_ASSERT(gpu != nullptr, "SetTerrainChunks called before Initialize");
+
+		SDL_GPUDevice* const gpuDevice = gpu->device.Get();
+
+		SDL_GPUCommandBuffer* commandBuffer = SDL_AcquireGPUCommandBuffer(gpuDevice);
+
+		if (commandBuffer == nullptr)
+		{
+			SOLAR_LOG_ERR(RENDER, "Failed to acquire a command buffer for terrain: {}", SDL_GetError());
+			return Error::RENDERER_FAILURE;
+		}
+
+		std::vector<GpuHandle<SDL_GPUTransferBuffer>> transfers;
+		SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(commandBuffer);
+
+		int skipped = 0;
+
+		const std::vector<BlockLook>& looks = gpu->blockLooks;
+		std::vector<uint32_t> resolved(world::chunkBlockCount);
+
+		for (int index = 0; index < in_count; ++index)
+		{
+			const TerrainChunk& chunk = in_chunks[index];
+			const IVec3 fromMin = chunk.coord - gpu->terrainMin;
+
+			if (chunk.blocks == nullptr || glm::any(glm::lessThan(fromMin, IVec3(0))) || glm::any(glm::greaterThanEqual(fromMin, terrainSlots)))
+			{
+				++skipped;
+				continue;
+			}
+
+			const IVec3 slot(
+				WrapSlot(chunk.coord.x, terrainSlots.x),
+				WrapSlot(chunk.coord.y, terrainSlots.y),
+				WrapSlot(chunk.coord.z, terrainSlots.z)
+			);
+
+			// Each block resolved to the exact pattern it is drawn with, so the shader reads it straight
+			// out. A type with no look, or one registered after the patterns were sent, is drawn as air
+			bool occupied = false;
+
+			const int64_t cornerX = static_cast<int64_t>(chunk.coord.x) * world::chunkBlocks;
+			const int64_t cornerY = static_cast<int64_t>(chunk.coord.y) * world::chunkBlocks;
+			const int64_t cornerZ = static_cast<int64_t>(chunk.coord.z) * world::chunkBlocks;
+
+			for (int z = 0; z < world::chunkBlocks; ++z)
+			{
+				for (int y = 0; y < world::chunkBlocks; ++y)
+				{
+					for (int x = 0; x < world::chunkBlocks; ++x)
+					{
+						const int blockIndex = world::ChunkBlockIndex(x, y, z);
+						const world::BlockEntry entry = chunk.blocks[blockIndex];
+						const world::BlockType type = world::BlockTypeOf(entry);
+
+						resolved[blockIndex] = 0;
+
+						if (type == world::airBlock || type >= looks.size() || looks[type].variantCount <= 0)
+						{
+							continue;
+						}
+
+						const BlockLook& look = looks[type];
+						const uint32_t variant = HashBlock(cornerX + x, cornerY + y, cornerZ + z) % static_cast<uint32_t>(look.variantCount);
+						const uint32_t pattern = static_cast<uint32_t>(look.firstPattern) + variant;
+
+						resolved[blockIndex] = (pattern + 1) | (world::BlockOrientationOf(entry) << shader::gpuBlockOrientationShift);
+						occupied = true;
+					}
+				}
+			}
+
+			gpu->chunkOccupancy[static_cast<size_t>((slot.z * terrainSlots.y + slot.y) * terrainSlots.x + slot.x)] = occupied ? 1 : 0;
+
+			transfers.push_back(UploadRegion(
+				gpuDevice,
+				copyPass,
+				gpu->terrainBlockTexture.Get(),
+				resolved.data(),
+				sizeof(uint32_t) * world::chunkBlockCount,
+				slot * world::chunkBlocks,
+				IVec3(world::chunkBlocks)
+			));
+		}
+
+		transfers.push_back(UploadRegion(
+			gpuDevice, copyPass, gpu->terrainChunkTexture.Get(), gpu->chunkOccupancy.data(), gpu->chunkOccupancy.size(), IVec3(0), terrainSlots
+		));
+
+		SDL_EndGPUCopyPass(copyPass);
+		SDL_SubmitGPUCommandBuffer(commandBuffer);
+
+		if (skipped > 0)
+		{
+			SOLAR_LOG_WARN(RENDER, "Skipped {} terrain chunks that were outside the resident area or had no blocks", skipped);
+		}
+
+		for (const GpuHandle<SDL_GPUTransferBuffer>& transfer : transfers)
+		{
+			if (transfer.Get() == nullptr)
+			{
+				return Error::RENDERER_FAILURE;
+			}
+		}
+
+		return Error::NONE;
+	}
+
 	bool Renderer::EnsureSceneTexture(int in_width, int in_height)
 	{
 		if (gpu->sceneTexture.Get() != nullptr && sceneWidth == in_width && sceneHeight == in_height)
@@ -989,7 +1436,16 @@ namespace solar
 
 		// Also a copy pass, for the same reason. A failed upload draws an empty scene rather than
 		// whatever the buffer held last
-		int instanceCount = BuildInstances(*gpu, in_instances, in_instanceCount, in_camera.position);
+		// Everything the shader sees is measured from the corner of the camera's chunk, so its floats
+		// stay small wherever the camera is. A whole chunk rather than the camera itself, so block
+		// boundaries stay on whole numbers and the shader can add the chunk back to get exact blocks
+		const IVec3 originChunk = IVec3(glm::floor(in_camera.position / chunkMetres));
+		const Vec3 origin = Vec3(originChunk) * chunkMetres;
+
+		Camera relativeCamera = in_camera;
+		relativeCamera.position -= origin;
+
+		int instanceCount = BuildInstances(*gpu, in_instances, in_instanceCount, relativeCamera.position, origin);
 
 		if (UploadInstances(*gpu, commandBuffer, instanceCount) == false)
 		{
@@ -1024,12 +1480,16 @@ namespace solar
 			// pixels means they differ slightly, and the rays must match what is
 			// actually being rendered into.
 			const float sceneAspect = static_cast<float>(sceneWidth) / static_cast<float>(sceneHeight);
-			const CameraData cameraData = MakeCameraData(in_camera, sceneAspect, sceneHeight, shading);
+			const CameraData cameraData = MakeCameraData(relativeCamera, sceneAspect, sceneHeight, shading);
 
 			const EnvironmentData environmentData = MakeEnvironmentData(lights, atmosphere);
 
 			shader::SceneConstants sceneData;
-			sceneData.counts = Vec4(static_cast<float>(instanceCount), 0.0f, 0.0f, 0.0f);
+			const bool hasTerrain = std::find(gpu->chunkOccupancy.begin(), gpu->chunkOccupancy.end(), uint8_t{ 1 }) != gpu->chunkOccupancy.end();
+
+			sceneData.counts = Vec4(static_cast<float>(instanceCount), hasTerrain ? 1.0f : 0.0f, 0.0f, 0.0f);
+			sceneData.originChunk = shader::int4(originChunk, 0);
+			sceneData.terrainMin = shader::int4(gpu->terrainMin, 0);
 
 			SDL_PushGPUFragmentUniformData(commandBuffer, 0, &cameraData, sizeof(cameraData));
 			SDL_PushGPUFragmentUniformData(
@@ -1042,12 +1502,23 @@ namespace solar
 			if (hasScene)
 			{
 				SDL_BindGPUGraphicsPipeline(scenePass, gpu->graphicsPipeline.Get());
-				SDL_GPUTexture* const volumes[] = { gpu->voxelTexture.Get(), gpu->coarseTexture.Get() };
+				SDL_GPUTexture* const volumes[] = {
+					gpu->voxelTexture.Get(),
+					gpu->coarseTexture.Get(),
+					gpu->patternTexture.Get(),
+					gpu->terrainBlockTexture.Get(),
+					gpu->terrainChunkTexture.Get(),
+				};
 
-				SDL_BindGPUFragmentStorageTextures(scenePass, 0, volumes, 2);
+				SDL_BindGPUFragmentStorageTextures(scenePass, 0, volumes, 5);
 
-				SDL_GPUBuffer* const buffers[] = { gpu->modelBuffer.Get(), gpu->instanceBuffer.Get() };
-				SDL_BindGPUFragmentStorageBuffers(scenePass, 0, buffers, 2);
+				SDL_GPUBuffer* const buffers[] = {
+					gpu->modelBuffer.Get(),
+					gpu->instanceBuffer.Get(),
+					gpu->blockColourBuffer.Get(),
+				};
+
+				SDL_BindGPUFragmentStorageBuffers(scenePass, 0, buffers, 3);
 				SDL_DrawGPUPrimitives(scenePass, 3, 1, 0, 0);
 			}
 

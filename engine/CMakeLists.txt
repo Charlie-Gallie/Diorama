@@ -26,6 +26,7 @@ target_sources(solar_engine PRIVATE
 	"source/modules/ModuleApi.cpp"
 	"source/world/EntityStore.cpp"
 	"source/world/World.cpp"
+	"source/world/Terrain.cpp"
 )
 
 # Native modules are loaded as libraries, with none of the WebAssembly runtime's sandboxing or reloading

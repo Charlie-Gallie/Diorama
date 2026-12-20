@@ -7,9 +7,12 @@
 #include "solar/render/Renderer.hpp"
 #include "solar/voxel/VoxImport.hpp"
 #include "world/EntityStore.hpp"
+#include "world/Terrain.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
+#include <string>
 #include <string_view>
 
 namespace solar
@@ -67,11 +70,161 @@ namespace solar
 		constexpr float tileSize = 6.0f;
 		constexpr float tileBase = -0.5f;
 		constexpr int tileReach = 2;
+		constexpr int tileCount = (2 * tileReach + 1) * (2 * tileReach + 1);
+
+		// The outline of one 16 m terrain chunk, to judge its size by eye. Built at 10 voxels per
+		// metre because a .vox axis cannot hold 640
+		constexpr const char* chunkPath = "assets/models/test/chunk_16m.vox";
+		constexpr float chunkVoxelSize = 1.0f / 10.0f;
+
+		// The block types the test ground uses, each drawn from the four variants generate_worldpatch.py
+		// writes into game/base/blocks. A stand-in for the base package registering its own blocks
+		constexpr const char* testBlockNames[] = { "grass", "dirt", "stone", "path", "wood", "leaf", "rock" };
+		constexpr int testBlockVariants = 4;
+
+		// Which chunks the renderer holds, as the lowest corner of a box of 8 by 4 by 8. Centred on the
+		// origin, so the test ground runs 64 m out each way and from 32 m below to 32 m above
+		constexpr IVec3 terrainRegionMin = { -4, -2, -4 };
+
+		// A cheap integer hash, so the test ground is the same every run
+		uint32_t HashBlock(int64_t in_x, int64_t in_y, int64_t in_z)
+		{
+			uint32_t hash = static_cast<uint32_t>(in_x) * 73856093u ^ static_cast<uint32_t>(in_y) * 19349663u ^ static_cast<uint32_t>(in_z) * 83492791u;
+			hash ^= hash >> 13;
+			hash *= 1274126177u;
+
+			return hash ^ (hash >> 16);
+		}
+
+		struct TestBlockTypes
+		{
+			world::BlockType grass = 0;
+			world::BlockType dirt = 0;
+			world::BlockType stone = 0;
+			world::BlockType path = 0;
+			world::BlockType wood = 0;
+			world::BlockType leaf = 0;
+			world::BlockType rock = 0;
+		};
+
+		// The top block layer of the test ground. Flat around the origin where the props stand, then
+		// rolling, with one large hill
+		int64_t TestSurface(int64_t in_x, int64_t in_z)
+		{
+			const double x = static_cast<double>(in_x);
+			const double z = static_cast<double>(in_z);
+
+			const double distance = std::sqrt(x * x + z * z);
+			const double t = std::clamp((distance - 16.0) / 16.0, 0.0, 1.0);
+			const double flatness = t * t * (3.0 - 2.0 * t);
+
+			const double rolling = 3.0 * std::sin(x * 0.07) * std::cos(z * 0.05) + 2.0 * std::sin((x + z) * 0.031);
+			const double hill = 22.0 * std::exp(-((x - 60.0) * (x - 60.0) + (z + 40.0) * (z + 40.0)) / 700.0);
+
+			return -1 + static_cast<int64_t>(std::lround(flatness * (rolling + hill)));
+		}
+
+		// Natural blocks take a quarter turn from their position, as the mock-up did, so a field of one
+		// type does not line up
+		world::BlockEntry Turned(world::BlockType in_type, int64_t in_x, int64_t in_y, int64_t in_z)
+		{
+			return world::MakeBlock(in_type, (HashBlock(in_x, in_y, in_z) >> 5) & 3u);
+		}
+
+		void PlaceTestTree(world::Terrain& inout_terrain, const TestBlockTypes& in_types, int64_t in_x, int64_t in_z)
+		{
+			const int64_t ground = TestSurface(in_x, in_z);
+			constexpr int64_t trunkHeight = 6;
+
+			for (int64_t y = 1; y <= trunkHeight; ++y)
+			{
+				inout_terrain.SetBlock(in_x, ground + y, in_z, Turned(in_types.wood, in_x, ground + y, in_z));
+			}
+
+			for (int64_t y = trunkHeight - 1; y <= trunkHeight + 2; ++y)
+			{
+				const int64_t spread = y <= trunkHeight ? 2 : 1;
+
+				for (int64_t dx = -spread; dx <= spread; ++dx)
+				{
+					for (int64_t dz = -spread; dz <= spread; ++dz)
+					{
+						if ((std::abs(dx) == spread && std::abs(dz) == spread) || (dx == 0 && dz == 0 && y <= trunkHeight))
+						{
+							continue;
+						}
+
+						const int64_t x = in_x + dx;
+						const int64_t z = in_z + dz;
+
+						inout_terrain.SetBlock(x, ground + y, z, Turned(in_types.leaf, x, ground + y, z));
+					}
+				}
+			}
+		}
+
+		// Test ground in place of a generator: grass over three blocks of earth over rock, a path
+		// through the middle, a ruined wall, a few trees and bare rock on the hilltop
+		void FillTestTerrain(world::Terrain& inout_terrain, const TestBlockTypes& in_types)
+		{
+			const int64_t minX = static_cast<int64_t>(terrainRegionMin.x) * world::chunkBlocks;
+			const int64_t minY = static_cast<int64_t>(terrainRegionMin.y) * world::chunkBlocks;
+			const int64_t minZ = static_cast<int64_t>(terrainRegionMin.z) * world::chunkBlocks;
+			const int64_t span = 8 * world::chunkBlocks;
+
+			for (int64_t z = minZ; z < minZ + span; ++z)
+			{
+				for (int64_t x = minX; x < minX + span; ++x)
+				{
+					const int64_t surface = TestSurface(x, z);
+					const bool onPath = z == -1 || z == 0;
+
+					world::BlockType top = onPath ? in_types.path : in_types.grass;
+
+					if (surface >= 10)
+					{
+						top = in_types.rock;
+					}
+
+					for (int64_t y = minY; y <= surface; ++y)
+					{
+						world::BlockType type = in_types.rock;
+
+						if (y == surface)
+						{
+							type = top;
+						}
+						else if (y >= surface - 3)
+						{
+							type = in_types.dirt;
+						}
+
+						inout_terrain.SetBlock(x, y, z, Turned(type, x, y, z));
+					}
+				}
+			}
+
+			// A ruined wall off to one side of the props, stepping down at one end
+			for (int64_t x = -16; x <= -6; ++x)
+			{
+				const int64_t height = x < -12 ? 2 : 4;
+
+				for (int64_t y = 0; y < height; ++y)
+				{
+					inout_terrain.SetBlock(x, y, 8, Turned(in_types.stone, x, y, 8));
+				}
+			}
+
+			PlaceTestTree(inout_terrain, in_types, 14, -12);
+			PlaceTestTree(inout_terrain, in_types, -22, -18);
+			PlaceTestTree(inout_terrain, in_types, 30, 24);
+			PlaceTestTree(inout_terrain, in_types, -40, 36);
+		}
 
 		// Everything here is hard coded because there is no scene description yet, which is the
 		// point at which these stop being lists. There are fewer models than instances because
 		// the two sponges share one
-		constexpr int sceneModelCount = 7;
+		constexpr int sceneModelCount = 8;
 
 		// What an entity's model name means here, as an index into the models LoadScene uploads. A
 		// stand-in for a model registry, which arrives once packages carry their own assets
@@ -89,7 +242,7 @@ namespace solar
 		// A 5 by 5 of ground with the detailed patch taking the middle, then the three props.
 		// What the scene asks for, not what it gets - the placement is bounded by
 		// maxInstances and reports if it had to drop any
-		constexpr int sceneInstancesWanted = 28;
+		constexpr int sceneInstancesWanted = 29;
 
 		constexpr int cameraPresetCount = 6;
 		constexpr int modelCount = 2;
@@ -176,7 +329,7 @@ namespace solar
 		}
 	}
 
-	Error DebugClient::Initialize(Renderer& inout_renderer)
+	Error DebugClient::Initialize(Renderer& inout_renderer, world::Terrain& inout_terrain)
 	{
 		camera = CameraPresets()[0].camera;
 
@@ -203,7 +356,73 @@ namespace solar
 		appliedModelIndex = modelIndex;
 		appliedDensityIndex = densityIndex;
 
-		return Error::NONE;
+		return LoadTerrain(inout_renderer, inout_terrain);
+	}
+
+	Error DebugClient::LoadTerrain(Renderer& inout_renderer, world::Terrain& inout_terrain)
+	{
+		constexpr int typeCount = static_cast<int>(std::size(testBlockNames));
+		constexpr int patternCount = typeCount * testBlockVariants;
+
+		std::vector<voxel::VoxelGrid> grids(patternCount);
+		std::vector<voxel::Palette> palettes(patternCount);
+		std::vector<BlockPattern> patterns(patternCount);
+		std::vector<world::BlockType> types(typeCount);
+
+		for (int type = 0; type < typeCount; ++type)
+		{
+			types[type] = inout_terrain.RegisterBlockType(std::string("base:") + testBlockNames[type]);
+
+			for (int variant = 0; variant < testBlockVariants; ++variant)
+			{
+				const int index = type * testBlockVariants + variant;
+				const std::string path = std::string("game/base/blocks/") + testBlockNames[type] + "_" + std::to_string(variant) + ".vox";
+
+				if (voxel::ImportVoxFile(path.c_str(), grids[index], palettes[index]) != Error::NONE)
+				{
+					SOLAR_LOG_ERR(CORE, "Failed to load block pattern {}", path);
+					return Error::INVALID_DATA;
+				}
+
+				patterns[index].grid = &grids[index];
+				patterns[index].palette = &palettes[index];
+			}
+		}
+
+		// Indexed by block type, so air takes the first entry and draws nothing
+		std::vector<BlockLook> looks(inout_terrain.GetBlockTypeCount());
+
+		for (int type = 0; type < typeCount; ++type)
+		{
+			looks[types[type]] = { type * testBlockVariants, testBlockVariants };
+		}
+
+		const Error patternError = inout_renderer.SetBlockPatterns(patterns.data(), patternCount, looks.data(), static_cast<int>(looks.size()));
+
+		if (patternError != Error::NONE)
+		{
+			return patternError;
+		}
+
+		const TestBlockTypes testTypes = { types[0], types[1], types[2], types[3], types[4], types[5], types[6] };
+
+		FillTestTerrain(inout_terrain, testTypes);
+
+		inout_renderer.SetTerrainRegion(terrainRegionMin);
+
+		std::vector<TerrainChunk> chunks;
+
+		inout_terrain.ForEachChunk([&chunks](const world::ChunkCoord& in_coord, const world::Chunk& in_chunk)
+		{
+			chunks.push_back({
+				.coord = IVec3(static_cast<int>(in_coord.x), static_cast<int>(in_coord.y), static_cast<int>(in_coord.z)),
+				.blocks = in_chunk.blocks.data(),
+			});
+		});
+
+		SOLAR_LOG_INFO(WORLD, "Test terrain is {} chunks of {} block types", chunks.size(), typeCount);
+
+		return inout_renderer.SetTerrainChunks(chunks.data(), static_cast<int>(chunks.size()));
 	}
 
 	Error DebugClient::LoadScene(Renderer& inout_renderer)
@@ -221,7 +440,8 @@ namespace solar
 			{ patchPath, patchVoxelSize },
 			{ tilePaths[0], patchVoxelSize },
 			{ tilePaths[1], patchVoxelSize },
-			{ tilePaths[2], patchVoxelSize }
+			{ tilePaths[2], patchVoxelSize },
+			{ chunkPath, chunkVoxelSize }
 		};
 
 		// Recorded before anything is read rather than after, so a file that fails to parse is not
@@ -283,6 +503,11 @@ namespace solar
 		{
 			for (int gx = -tileReach; gx <= tileReach; ++gx)
 			{
+				if (placeMockGround == false)
+				{
+					continue;
+				}
+
 				if (gx == 0 && gz == 0)
 				{
 					place({ .position = { 0.0f, patchBase, 0.0f }, .model = 3 });
@@ -313,14 +538,20 @@ namespace solar
 
 		place({ .position = { 2.2f, 0.0f, -1.0f }, .model = 2 });
 
+		// Around chunk (0, 0, 0), which runs from the origin to 16 m on each axis
+		place({ .position = { 8.0f, 0.0f, 8.0f }, .model = 7 });
+
 		sceneInstanceCount = next;
 
-		if (next < sceneInstancesWanted)
+		// Without the mock ground the scene wants fewer than it says, so only counts with it
+		const int wanted = placeMockGround ? sceneInstancesWanted : sceneInstancesWanted - tileCount;
+
+		if (next < wanted)
 		{
 			SOLAR_LOG_WARN(
 				RENDER,
 				"The scene wanted {} instances but only {} fit, so some of it is missing",
-				sceneInstancesWanted, next
+				wanted, next
 			);
 		}
 

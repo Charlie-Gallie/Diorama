@@ -1,4 +1,5 @@
-"""Generates assets/models/test/worldpatch.vox and ground_0/1/2.vox.
+"""Generates assets/models/test/worldpatch.vox and ground_0/1/2.vox, and the block patterns in
+game/base/blocks.
 
 A mock-up of the agreed world design, before any of it is built for real: a 6 x 6 m patch of
 terrain laid out as 0.5 m blocks, each filled with voxel content at the world density of 40
@@ -456,6 +457,33 @@ def tile_layout(kind):
     return blocks
 
 
+# The file name each block type's patterns are written under, one file per variant
+BLOCK_NAMES = {
+    B_GRASS: "grass",
+    B_DIRT: "dirt",
+    B_STONE: "stone",
+    B_PATH: "path",
+    B_WOOD: "wood",
+    B_LEAF: "leaf",
+    B_ROCK: "rock",
+}
+
+
+def write_block_patterns(library):
+    """Every pattern as a .vox of its own, which is how the real terrain gets its block content.
+
+    The engine picks a variant per block from a hash of its position and turns it a quarter at a
+    time, the same as build() does here, so the files hold each variant once and unturned
+    """
+    folder = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "game", "base", "blocks"))
+
+    for (blockType, variant), filled in sorted(library.items()):
+        # A .vox file is Z up, so the block's height goes third
+        voxels = [(x, z, y, m) for x, y, z, m in filled]
+
+        write_vox(os.path.join(folder, "%s_%d.vox" % (BLOCK_NAMES[blockType], variant)), (BLOCK, BLOCK, BLOCK), voxels, PALETTE)
+
+
 def write(name, blocks, library):
     size, voxels = build(blocks, library)
     path = os.path.join(OUT, name + ".vox")
@@ -470,6 +498,7 @@ def main():
     library = patterns()
 
     write("worldpatch", layout(), library)
+    write_block_patterns(library)
 
     for kind in range(3):
         write("ground_%d" % kind, tile_layout(kind), library)

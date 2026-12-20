@@ -3,6 +3,7 @@
 #include "ImGuiLayer.hpp"
 #include "SceneShared.hlsli"
 #include "solar/core/Math.hpp"
+#include "solar/render/TerrainRendering.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -215,6 +216,21 @@ namespace solar
 		// Describes the atlas, so it is rebuilt with it and a reload swaps both together
 		GpuHandle<SDL_GPUBuffer> modelBuffer;
 		std::vector<LoadedModel> loadedModels;
+
+		// Every block type's voxels, tiled in 3D, with each pattern's colours beside them. Replaced
+		// whole when the block types change. Which patterns each type uses stays on this side, because
+		// a chunk's blocks are resolved to their patterns as they upload
+		GpuHandle<SDL_GPUTexture> patternTexture;
+		GpuHandle<SDL_GPUBuffer> blockColourBuffer;
+		std::vector<BlockLook> blockLooks;
+		int patternCount = 0;
+
+		// The resident terrain: one block entry per texel, in slots of a chunk each, plus one texel per
+		// slot saying whether that chunk holds anything, so a ray can cross an empty one in a step
+		GpuHandle<SDL_GPUTexture> terrainBlockTexture;
+		GpuHandle<SDL_GPUTexture> terrainChunkTexture;
+		std::vector<uint8_t> chunkOccupancy;
+		IVec3 terrainMin = { 0, 0, 0 };
 
 		// Refilled every frame. Grown when a frame has more instances than fit and never shrunk.
 		// The transfer buffer is cycled as it is mapped, so a frame still in flight keeps the copy
