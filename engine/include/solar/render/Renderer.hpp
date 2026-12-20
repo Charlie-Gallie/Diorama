@@ -67,6 +67,10 @@ namespace solar
 		[[nodiscard]] Error SetTerrainChunks(const TerrainChunk* in_chunks, int in_count);
 
 	private:
+		// Redoes the distance field around a box of changed blocks, in blocks from the resident corner,
+		// and sends every chunk that box reaches
+		[[nodiscard]] Error UploadTerrain(const IVec3& in_changedMin, const IVec3& in_changedMax);
+
 		// Private to the renderer so no SDL type reaches this header. Null until Initialize
 		std::unique_ptr<GpuResources> gpu;
 

@@ -225,10 +225,14 @@ namespace solar
 		std::vector<BlockLook> blockLooks;
 		int patternCount = 0;
 
-		// The resident terrain: one block entry per texel, in slots of a chunk each, plus one texel per
-		// slot saying whether that chunk holds anything, so a ray can cross an empty one in a step
+		// The resident terrain: one block entry per texel, in slots of a chunk each
 		GpuHandle<SDL_GPUTexture> terrainBlockTexture;
-		GpuHandle<SDL_GPUTexture> terrainChunkTexture;
+
+		// Everything in the block texture, laid out the same way. Kept because an air block's distance
+		// to the nearest solid one depends on its neighbours, which may be in chunks sent earlier
+		std::vector<uint32_t> terrainEntries;
+
+		// Whether each slot holds any solid block, so the scene knows if there is terrain to draw at all
 		std::vector<uint8_t> chunkOccupancy;
 		IVec3 terrainMin = { 0, 0, 0 };
 

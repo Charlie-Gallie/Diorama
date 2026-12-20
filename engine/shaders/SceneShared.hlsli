@@ -46,9 +46,12 @@ namespace solar::shader
 
 	// A block as the GPU holds it, which is not the world's format: the renderer resolves each block's
 	// type and variant to the exact pattern it is drawn with when its chunk is uploaded, so the shader
-	// never has to. The low 16 bits are the pattern plus one, so 0 stays air, then the orientation
+	// never has to. The low 16 bits are the pattern plus one, so 0 stays air, then the orientation.
+	// An air block's top 8 bits hold its distance to the nearest solid block instead, counted in
+	// blocks along whichever axis is furthest (so 1 means a solid block touches it, even at a corner)
 	static const int gpuBlockPatternMask = 0xFFFF;
 	static const int gpuBlockOrientationShift = 16;
+	static const int gpuBlockDistanceShift = 24;
 
 	// One entry per uploaded model, in a storage buffer rebuilt alongside the atlas
 	struct ModelData

@@ -50,15 +50,11 @@ Texture3D<uint> blockPatterns : register(t2, space2);
 // texture's size, so the area held can follow the camera by rewriting slots
 Texture3D<uint> terrainBlocks : register(t3, space2);
 
-// One texel per chunk slot, non-zero if that chunk holds any block, so a ray crosses an empty chunk in
-// a single step
-Texture3D<uint> terrainChunks : register(t4, space2);
-
 // SDL_GPU puts a fragment shader's storage buffers after its storage textures in the same set, so
 // these follow the volumes. Sized by the renderer, so nothing here bounds how many there are
-StructuredBuffer<ModelData> modelData : register(t5, space2);
-StructuredBuffer<InstanceData> instanceData : register(t6, space2);
-StructuredBuffer<float4> blockColours : register(t7, space2);
+StructuredBuffer<ModelData> modelData : register(t4, space2);
+StructuredBuffer<InstanceData> instanceData : register(t5, space2);
+StructuredBuffer<float4> blockColours : register(t6, space2);
 
 // What this pixel has cost so far, for the heatmap view. A static global is private to each
 // pixel, so counting needs no atomics, and it costs an add where it is bumped
@@ -69,10 +65,9 @@ static uint voxelReads = 0;
 // cell rather than per ray and lives with the cell size it depends on
 static const int maxCoarseSteps = 256;
 
-// The terrain walk's bounds, one per level. Each covers the diagonal of the level above it: the
-// resident chunks, the blocks in a chunk, the voxels in a block
-static const int maxChunkSteps = terrainSlotsX + terrainSlotsY + terrainSlotsZ + 4;
-static const int maxBlockSteps = 3 * chunkBlocks + 4;
+// The terrain walk's bounds. Blocks covers the resident terrain's diagonal, which a ray with no air to
+// jump across could need, and voxels covers one block's
+static const int maxBlockSteps = (terrainSlotsX + terrainSlotsY + terrainSlotsZ) * chunkBlocks + 4;
 static const int maxBlockVoxelSteps = 3 * blockVoxels + 4;
 
 static const int3 terrainSlots = int3(terrainSlotsX, terrainSlotsY, terrainSlotsZ);
@@ -279,18 +274,6 @@ int3 ToWorldBlock(int3 in_block)
 int3 TerrainResidentMin()
 {
 	return (scene.terrainMin.xyz - scene.originChunk.xyz) * chunkBlocks;
-}
-
-bool IsTerrainChunkOccupied(int3 in_chunk)
-{
-	const int3 fromMin = in_chunk + scene.originChunk.xyz - scene.terrainMin.xyz;
-
-	if (any(fromMin < 0) || any(fromMin >= terrainSlots))
-	{
-		return false;
-	}
-
-	return terrainChunks.Load(int4(WrapSlot(in_chunk + scene.originChunk.xyz, terrainSlots), 0)) != 0;
 }
 
 // Air outside the resident area
@@ -614,6 +597,22 @@ Walk BeginWalk(float3 in_origin, float3 in_direction, float3 in_tDelta, float in
 	return walk;
 }
 
+// A walk standing in a cell already known, rather than one found from a point on the ray. Nothing is
+// floored, so stepping out of it with Advance always reaches the next cell, even for a ray that
+// barely moves along the axis it leaves by
+Walk WalkInCell(float3 in_origin, float3 in_direction, float3 in_tDelta, int3 in_cell, float in_t, float3 in_normal)
+{
+	Walk walk;
+	walk.cell = in_cell;
+	walk.step = (int3)sign(in_direction);
+	walk.tDelta = in_tDelta;
+	walk.t = in_t;
+	walk.normal = in_normal;
+	walk.tMax = select(in_direction >= 0.0f, (float3)(in_cell + 1) - in_origin, in_origin - (float3)in_cell) * in_tDelta;
+
+	return walk;
+}
+
 // Distance at which the ray leaves the cell it is currently in
 float WalkExit(Walk in_walk)
 {
@@ -719,9 +718,14 @@ TraceResult TraceGrid(Model in_model, float3 in_origin, float3 in_direction, flo
 
 	return result;
 }
-// Three levels: resident chunks, then the blocks in an occupied chunk, then the voxels of a block that
-// is not air. Every level is the same ray in voxel units divided through by its cell size, so t
-// carries between them untouched, as it does in TraceGrid.
+// Two levels: the resident blocks, then the voxels of a block that is not air. Both are the same ray
+// in voxel units divided through by the cell size, so t carries between them untouched, as it does in
+// TraceGrid.
+//
+// An air block knows how far it is from the nearest solid one, so rather than cross the empty cube
+// around it a block at a time the ray jumps to where it leaves that cube. High above the ground the
+// cube is large and shrinks as the ray nears a surface, so a ray reaches the ground in a few jumps.
+// That is also what crosses an empty chunk, which needs no level of its own.
 //
 // in_origin is in metres from the origin chunk's corner, so the voxel coordinates here stay small and
 // exact however far the camera is from the world's origin
@@ -750,71 +754,88 @@ TraceResult TraceTerrain(float3 in_origin, float3 in_direction, float in_tEnd)
 	const float tStart = max(box.tEnter, 0.0f);
 	const float tStop = min(box.tExit, in_tEnd);
 
-	const float chunkVoxels = (float)(chunkBlocks * blockVoxels);
-
 	const float3 voxelDelta = 1.0f / abs(direction);
 	const float3 blockDelta = voxelDelta * blockVoxels;
-	const float3 chunkDelta = voxelDelta * chunkVoxels;
 
-	Walk chunk = BeginWalk(origin / chunkVoxels, direction / chunkVoxels, chunkDelta, tStart, BoxEntryNormal(box, direction));
+	const float3 blockOrigin = origin / blockVoxels;
+	const float3 blockDirection = direction / blockVoxels;
 
-	for (int chunkStep = 0; chunkStep < maxChunkSteps; ++chunkStep)
+	Walk block = BeginWalk(blockOrigin, blockDirection, blockDelta, tStart, BoxEntryNormal(box, direction));
+
+	for (int blockStep = 0; blockStep < maxBlockSteps; ++blockStep)
 	{
-		if (chunk.t > tStop)
+		if (block.t > tStop)
 		{
 			break;
 		}
 
-		const float chunkExit = min(WalkExit(chunk), tStop);
+		const uint entry = TerrainBlock(block.cell);
+		const BlockPatternRef pattern = GetBlockPattern(entry);
 
-		if (IsTerrainChunkOccupied(chunk.cell))
+		if (pattern.solid)
 		{
-			Walk block = BeginWalk(origin / blockVoxels, direction / blockVoxels, blockDelta, max(chunk.t, tStart), chunk.normal);
+			const float blockExit = min(WalkExit(block), tStop);
+			const int3 blockCorner = block.cell * blockVoxels;
 
-			for (int blockStep = 0; blockStep < maxBlockSteps; ++blockStep)
+			Walk voxel = BeginWalk(origin, direction, voxelDelta, block.t, block.normal);
+
+			for (int voxelStep = 0; voxelStep < maxBlockVoxelSteps; ++voxelStep)
 			{
-				if (block.t > chunkExit)
+				if (voxel.t > blockExit)
 				{
 					break;
 				}
 
-				const BlockPatternRef pattern = GetBlockPattern(TerrainBlock(block.cell));
+				const uint material = PatternVoxel(pattern, voxel.cell - blockCorner);
 
-				if (pattern.solid)
+				if (material != 0)
 				{
-					const float blockExit = min(WalkExit(block), chunkExit);
-					const int3 blockCorner = block.cell * blockVoxels;
+					result.material = material;
+					result.t = voxel.t;
+					result.normal = voxel.normal;
+					result.voxel = voxel.cell;
 
-					Walk voxel = BeginWalk(origin, direction, voxelDelta, max(block.t, tStart), block.normal);
-
-					for (int voxelStep = 0; voxelStep < maxBlockVoxelSteps; ++voxelStep)
-					{
-						if (voxel.t > blockExit)
-						{
-							break;
-						}
-
-						const uint material = PatternVoxel(pattern, voxel.cell - blockCorner);
-
-						if (material != 0)
-						{
-							result.material = material;
-							result.t = voxel.t;
-							result.normal = voxel.normal;
-							result.voxel = voxel.cell;
-
-							return result;
-						}
-
-						Advance(voxel);
-					}
+					return result;
 				}
 
-				Advance(block);
+				Advance(voxel);
 			}
+
+			// Rebuilt from the block's cell rather than kept alongside the voxels, so only one walk is
+			// alive at a time. That is fewer registers, which on a GPU is more pixels in flight. Advance
+			// sets the distance and the normal, so neither has to be carried through
+			block = WalkInCell(blockOrigin, blockDirection, blockDelta, blockCorner / blockVoxels, 0.0f, float3(0.0f, 0.0f, 0.0f));
+			Advance(block);
+			continue;
 		}
 
-		Advance(chunk);
+		// Every block within clear of this one is air
+		const int clear = (int)(entry >> gpuBlockDistanceShift) - 1;
+
+		if (clear <= 0)
+		{
+			Advance(block);
+			continue;
+		}
+
+		const float3 lower = (float3)(block.cell - clear);
+		const float3 upper = (float3)(block.cell + clear + 1);
+		const float3 faces = select(blockDirection >= 0.0f, upper - blockOrigin, blockOrigin - lower) * blockDelta;
+		const float leave = min(min(faces.x, faces.y), faces.z);
+
+		float3 leaveNormal = float3(0.0f, 0.0f, -block.step.z);
+
+		if (leave == faces.x)
+		{
+			leaveNormal = float3(-block.step.x, 0.0f, 0.0f);
+		}
+		else if (leave == faces.y)
+		{
+			leaveNormal = float3(0.0f, -block.step.y, 0.0f);
+		}
+
+		++traversalSteps;
+		block = BeginWalk(blockOrigin, blockDirection, blockDelta, leave, leaveNormal);
 	}
 
 	return result;
