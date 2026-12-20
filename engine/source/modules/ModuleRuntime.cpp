@@ -4,14 +4,19 @@
 #include "solar/core/Assert.hpp"
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
+#include "solar/text/Format.hpp"
 #include "world/EntityStore.hpp"
 
+#include <SDL3/SDL_stdinc.h>
 #include <wasmtime.hh>
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -26,6 +31,48 @@ namespace solar
 
 		// What the engine calls in a module, which takes nothing and returns nothing
 		using LifecycleFunc = wasmtime::TypedFunc<std::tuple<>, std::monostate>;
+
+		// How often a background thread moves Wasmtime's clock on, and how many of those steps one call
+		// into a module may take. A module stuck in a loop is stopped after about a second instead of
+		// hanging the game. Wasmtime checks the clock at function entries and loop ends, which costs a
+		// few percent of a module's speed
+		constexpr std::chrono::milliseconds epochInterval{ 10 };
+		constexpr uint64_t epochsPerCall = 100;
+
+		wasmtime::Config MakeConfig()
+		{
+			// Wasmtime only reports a stopped module's file and line when this is set, and its C API has no
+			// other switch for it. Read once as the config is made, which is why it is set here. One the
+			// user set already is left alone
+			SDL_setenv_unsafe("WASMTIME_BACKTRACE_DETAILS", "1", 0);
+
+			wasmtime::Config config;
+			config.epoch_interruption(true);
+			return config;
+		}
+
+		// Gives the next call into a module its time limit, counted from now
+		void StartCallTimer(wasmtime::Store::Context in_context)
+		{
+			wasmtime_context_set_epoch_deadline(in_context.capi(), epochsPerCall);
+		}
+
+		// Running out of time is reported in words, since Wasmtime only calls it an interrupt
+		std::string DescribeFailure(const wasmtime::TrapError& in_error)
+		{
+			const wasmtime::Trap* trap = std::get_if<wasmtime::Trap>(&in_error.data);
+
+			if (trap != nullptr && trap->code() == WASMTIME_TRAP_CODE_INTERRUPT)
+			{
+				return text::Format(
+					"it ran for more than {} ms without returning. {}",
+					static_cast<uint64_t>(epochInterval.count()) * epochsPerCall,
+					in_error.message()
+				);
+			}
+
+			return in_error.message();
+		}
 
 		// Whatever a module does while this exists is done as in_owner, so the entities it spawns are
 		// known to be its own
@@ -49,7 +96,7 @@ namespace solar
 	struct ModuleRuntime::WasmtimeState
 	{
 		// Compiles modules to native code. Declared first so it is destroyed last
-		wasmtime::Engine engine;
+		wasmtime::Engine engine{ MakeConfig() };
 
 		// The engine functions a module may import, shared by every module and every reload
 		wasmtime::Linker linker{ engine };
@@ -79,6 +126,10 @@ namespace solar
 		int64_t loadedTime = 0;
 		int64_t lastSeenTime = 0;
 		int ticksSincePoll = 0;
+
+		// Moves Wasmtime's clock on, which is what a call's time limit is counted in. Declared after the
+		// engine, so it has stopped before the engine goes
+		std::jthread epochClock;
 
 		// Looks up a function the module may or may not define. Leaving one out is fine, but one
 		// defined with the wrong signature is an error, since calling it would be meaningless
@@ -158,11 +209,13 @@ namespace solar
 				return Error::MODULE_FAILURE;
 			}
 
+			// Instantiating can run module code too, and a new store's limit starts already used up
+			StartCallTimer(store.context());
 			auto instantiated = linker.instantiate(store.context(), compiled.ok());
 
 			if (!instantiated)
 			{
-				SOLAR_LOG_ERR(MODULES, "{} failed to start: {}", fileName, instantiated.err().message());
+				SOLAR_LOG_ERR(MODULES, "{} failed to start: {}", fileName, DescribeFailure(instantiated.err()));
 				return Error::INVALID_DATA;
 			}
 
@@ -193,11 +246,12 @@ namespace solar
 						continue;
 					}
 
+					StartCallTimer(store.context());
 					auto called = func->call(store.context(), {});
 
 					if (!called)
 					{
-						SOLAR_LOG_ERR(MODULES, "{} stopped while starting: {}", fileName, called.err().message());
+						SOLAR_LOG_ERR(MODULES, "{} stopped while starting: {}", fileName, DescribeFailure(called.err()));
 
 						// Whatever it spawned before stopping goes, and the build still running keeps its own
 						entities->DestroyOwnedBy(owner);
@@ -265,6 +319,15 @@ namespace solar
 		state = std::make_unique<WasmtimeState>();
 		state->entities = &inout_entities;
 
+		state->epochClock = std::jthread([&engine = state->engine](std::stop_token in_stop)
+		{
+			while (!in_stop.stop_requested())
+			{
+				std::this_thread::sleep_for(epochInterval);
+				engine.increment_epoch();
+			}
+		});
+
 		auto defined = state->linker.define_wasi();
 
 		if (!defined)
@@ -314,13 +377,14 @@ namespace solar
 		{
 			OwnerScope scope(state->running->owner);
 
+			StartCallTimer(state->running->store.context());
 			auto called = state->running->onTick->call(state->running->store.context(), {});
 
 			// A trap is a bug in the module, such as reading outside its memory. It is stopped rather
 			// than called again every tick, and the next build that starts replaces it
 			if (!called)
 			{
-				SOLAR_LOG_ERR(MODULES, "{} stopped: {}", state->fileName, called.err().message());
+				SOLAR_LOG_ERR(MODULES, "{} stopped: {}", state->fileName, DescribeFailure(called.err()));
 				state->isStopped = true;
 			}
 		}

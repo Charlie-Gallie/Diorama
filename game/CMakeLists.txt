@@ -15,8 +15,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXECUTABLE_SUFFIX ".wasm")
 
 # What every module links. No exceptions, as in the engine. A reactor is a library the engine calls
-# into, rather than a program whose main runs once and exits. Debug info is stripped, which is most of
-# a module's size, but function names are kept so a crash still says which function it happened in
+# into, rather than a program whose main runs once and exits. Line tables are kept, so a module that
+# stops is reported with the file and line it stopped at. Full debug info, for stepping through a
+# module, would be several times the size and is what the native debug build is for
 add_library(solar_module INTERFACE)
 # Modules are built against the engine's own headers, so anything they share exists once, in the engine.
 # glm is header-only, so its headers are all a module needs of it, and they are SYSTEM so its warnings stay its own
@@ -25,26 +26,29 @@ target_include_directories(solar_module INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/include"
 )
 target_include_directories(solar_module SYSTEM INTERFACE "${SOLAR_GLM_INCLUDE_DIR}")
-target_compile_options(solar_module INTERFACE -fno-exceptions -Wall -Wextra -Wpedantic -Wundef)
+target_compile_options(solar_module INTERFACE -fno-exceptions -gline-tables-only -Wall -Wextra -Wpedantic -Wundef)
+
+# What a failed assert does inside a module, compiled into each one
+target_sources(solar_module INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/source/Assert.cpp")
 
 # The engine's flags, which its headers read. A module is built once for every configuration, so they
-# are fixed here rather than following the engine's. Asserts are off because failing one would need
-# the engine's assertion handler, which modules cannot call yet
+# are fixed here rather than following the engine's. A failed assert stops only the module, through
+# the SDK's own handler
 target_compile_definitions(solar_module INTERFACE
     SOLAR_LOG_LOCATION_ENABLED=1
     SOLAR_LOG_TRACE_ENABLED=1
-    SOLAR_ASSERTS_ENABLED=0
+    SOLAR_ASSERTS_ENABLED=1
 )
 
-# File names in a module's log lines are written from the repository root, as game/base/sponge/Sponge.cpp,
-# rather than as a path on the machine that built it
+# File names in a module's log lines and backtraces are written from the repository root, as
+# game/base/sponge/Sponge.cpp, rather than as a path on the machine that built it
 cmake_path(GET CMAKE_CURRENT_SOURCE_DIR PARENT_PATH solar_repository_dir)
-target_compile_options(solar_module INTERFACE "-ffile-prefix-map=${solar_repository_dir}/=")
+target_compile_options(solar_module INTERFACE "-ffile-prefix-map=${solar_repository_dir}/=" "-fdebug-compilation-dir=.")
 
 # A module calls engine functions through the engine's own declarations, with no definition anywhere
 # in the module. allow-undefined turns each of those into an import, which the engine checks against
 # its list of what modules may call when the module loads
-target_link_options(solar_module INTERFACE -mexec-model=reactor -Wl,--strip-debug -Wl,--allow-undefined)
+target_link_options(solar_module INTERFACE -mexec-model=reactor -Wl,--allow-undefined)
 
 # Each folder is one package of modules. base is the game itself
 add_subdirectory(base)
