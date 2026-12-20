@@ -83,5 +83,5 @@ def write_vox(path, size, voxels, palette):
 
 
 def output_directory():
-    """assets/models/test, resolved from this file rather than the working directory"""
-    return os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "models", "test"))
+    """game/base/assets/entities, resolved from this file rather than the working directory"""
+    return os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "game", "base", "assets", "entities"))

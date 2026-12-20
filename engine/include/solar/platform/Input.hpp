@@ -13,9 +13,17 @@ namespace solar::input
 		Q,
 		E,
 		F,
+		Z,
+		X,
+		F1,
 		SPACE,
 		LEFT_SHIFT,
 		LEFT_CTRL,
+		LEFT_ALT,
+		LEFT,
+		RIGHT,
+		UP,
+		DOWN,
 		NUM_1,
 		NUM_2,
 		NUM_3,
@@ -53,6 +61,19 @@ namespace solar::input
 
 	// Motion accumulated since the previous call (in pixels) so exactly one caller per frame.
 	Vec2 ConsumeMouseDelta();
+
+	// Scrolling since the previous call, positive up and to the right whichever way the system is set
+	// to scroll. A wheel moves in whole notches, a trackpad in small fractions, so callers treat it as
+	// continuous. One caller per frame
+	Vec2 ConsumeScroll();
+
+	// How much a trackpad pinch has scaled since the previous call, 1 for none, above 1 spreading the
+	// fingers apart. One caller per frame
+	float ConsumePinch();
+
+	// Where the cursor is, in window coordinates from the top left. These are the units SDL measures the
+	// window in, which are not always pixels
+	Vec2 GetCursorPosition();
 
 	// Whether a UI is currently taking input, so typing into a debug field does not also drive
 	// the game. Recorded here rather than queried from the UI directly, because input is a

@@ -50,6 +50,18 @@ namespace solar
 		// until one has
 		uint64_t GetBuildCount(std::string_view in_module) const;
 
+		struct ModuleStatus
+		{
+			std::string_view name;
+			bool isRunning = false;
+			uint64_t buildCount = 0;
+		};
+
+		// Every module asked for, in load order, for showing what is running. The name lives as long as
+		// the runtime does
+		int GetModuleCount() const;
+		ModuleStatus GetModuleStatus(int in_index) const;
+
 	private:
 		struct State;
 		std::unique_ptr<State> state;

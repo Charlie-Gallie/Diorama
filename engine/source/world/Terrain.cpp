@@ -40,12 +40,12 @@ namespace solar::world
 		}
 
 		Terrain* currentTerrain = nullptr;
+	}
 
-		Terrain& CurrentTerrain()
-		{
-			SOLAR_ASSERT(currentTerrain != nullptr, "A terrain function was called with no terrain set");
-			return *currentTerrain;
-		}
+	Terrain& CurrentTerrain()
+	{
+		SOLAR_ASSERT(currentTerrain != nullptr, "A terrain function was called with no terrain set");
+		return *currentTerrain;
 	}
 
 	Terrain::Terrain()

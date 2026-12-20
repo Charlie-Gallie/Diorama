@@ -27,14 +27,14 @@ namespace solar::shader
 
 	// The terrain's units, which world/Block.hpp also defines. The renderer checks the two agree
 	static const int voxelsPerMetre = 40;
-	static const int blockVoxels = 20;
+	static const int blockVoxels = 10;
 	static const int chunkBlocks = 32;
 
 	// How many chunks the GPU holds along each axis. A chunk lives in the slot its coordinate wraps
 	// to, so the resident area can follow the camera by rewriting slots rather than moving them
-	static const int terrainSlotsX = 8;
+	static const int terrainSlotsX = 16;
 	static const int terrainSlotsY = 4;
-	static const int terrainSlotsZ = 8;
+	static const int terrainSlotsZ = 16;
 
 	// Block patterns per row and per column of the pattern library, which stacks them in 3D rather
 	// than along one axis so it never runs into a texture's depth limit

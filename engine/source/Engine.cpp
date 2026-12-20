@@ -1,9 +1,9 @@
 #include "solar/Engine.hpp"
 
 #include "DebugClient.hpp"
-#include "Player.hpp"
 #include "modules/ModuleRuntime.hpp"
 #include "platform/Platform.hpp"
+#include "player/LocalPlayer.hpp"
 #include "solar/core/DebugUiHook.hpp"
 #include "solar/core/Log.hpp"
 #include "solar/platform/Events.hpp"
@@ -24,7 +24,7 @@ namespace solar
 	{
 		// The simulation always advances in whole steps of this size, so physics and
 		// (later) network prediction stay deterministic regardless of frame rate.
-		constexpr double fixedDeltaTime = 1.0 / 60.0;
+		constexpr double fixedDeltaTime = world::tickSeconds;
 
 		// One long stall must not queue up hundreds of catch-up steps, which would
 		// take even longer to run - the "spiral of death". Dropping simulation time
@@ -36,6 +36,7 @@ namespace solar
 		constexpr const char* gameModules[] = {
 			"base/sponge",
 			"base/worldgen",
+			"base/player",
 		};
 
 		// The module that decides what the terrain is, by answering OnGenerateChunk
@@ -181,7 +182,7 @@ namespace solar
 
 			if (argument == "--benchmark")
 			{
-				debugClient.StartBenchmark();
+				debugClient.StartBenchmark(true);
 			}
 			else
 			{
@@ -206,8 +207,6 @@ namespace solar
 		{
 			(void)modules.Load(module);
 		}
-
-		Player player;
 
 		// The generator build the terrain was last made by. A new one regenerates it, so saving the
 		// generator changes the world on screen
@@ -236,13 +235,15 @@ namespace solar
 			while (accumulator >= fixedDeltaTime)
 			{
 				entities.BeginTick();
-				player.Tick(entities, terrain, debugClient.SamplePlayerCommand(), fixedDeltaTime);
+				player::SetInput(debugClient.SamplePlayerInput());
 				modules.Tick();
 				entities.EndTick();
 				accumulator -= fixedDeltaTime;
 			}
 
-			if (const uint64_t build = modules.GetBuildCount(worldGenerator); build != generatedBuild)
+			const uint64_t build = modules.GetBuildCount(worldGenerator);
+
+			if (debugClient.ConsumeRegenerateRequest() || build != generatedBuild)
 			{
 				generatedBuild = build;
 				GenerateTerrain(modules, terrain, debugClient, renderer);
@@ -262,7 +263,7 @@ namespace solar
 			// at any frame rate. The cost is that what is drawn is always up to one tick behind
 			const float alpha = static_cast<float>(accumulator / fixedDeltaTime);
 
-			debugClient.Update(window, renderer, entities, player, static_cast<float>(frameTime), alpha);
+			debugClient.Update(window, renderer, entities, terrain, modules, static_cast<float>(frameTime), alpha);
 
 			renderer.Render(
 				debugClient.GetCamera(),

@@ -169,4 +169,25 @@ namespace solar
 
 		return module != nullptr && module->library != nullptr ? 1 : 0;
 	}
+
+	int ModuleRuntime::GetModuleCount() const
+	{
+		return state != nullptr ? static_cast<int>(state->modules.size()) : 0;
+	}
+
+	ModuleRuntime::ModuleStatus ModuleRuntime::GetModuleStatus(int in_index) const
+	{
+		if (in_index < 0 || in_index >= GetModuleCount())
+		{
+			return {};
+		}
+
+		const State::Module& module = *state->modules[static_cast<size_t>(in_index)];
+
+		return {
+			.name = module.name,
+			.isRunning = module.library != nullptr,
+			.buildCount = module.library != nullptr ? 1u : 0u,
+		};
+	}
 }

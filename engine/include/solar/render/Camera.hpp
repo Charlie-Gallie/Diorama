@@ -75,6 +75,27 @@ namespace solar
 		return camera;
 	}
 
+	// The camera that follows the player, an orbit around them. It turns in fixed steps, easing from one
+	// to the next, because a few fixed angles keep pixel art steadier than any angle at all
+	struct FollowCameraSettings
+	{
+		// Where it is turning to. The view eases there rather than snapping
+		float yawDegrees = 45.0f;
+		float pitchDegrees = -30.0f;
+
+		// Metres of height in view
+		float extent = 16.0f;
+		float fovYDegrees = 30.0f;
+
+		// How far Q, E and a sideways swipe turn
+		float turnStepDegrees = 45.0f;
+
+		// Looking exactly along the grid lines every block edge and shadow lines up with the pixels,
+		// which reads as unnatural, so those steps sit this far off them. Diagonals stay exact
+		float turnOffsetDegrees = 3.0f;
+
+	};
+
 	struct CameraPreset
 	{
 		const char* name = nullptr;

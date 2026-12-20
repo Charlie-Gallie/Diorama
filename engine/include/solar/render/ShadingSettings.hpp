@@ -8,8 +8,9 @@ namespace solar
 	struct ShadingSettings
 	{
 		// A shading normal taken from the surrounding voxels rather than the face
-		// the ray entered. Off is flat per-face shading.
-		bool smoothNormals = true;
+		// the ray entered. Off is flat per-face shading. Off by default because at gameplay framing
+		// it costs about a third of the frame and barely shows
+		bool smoothNormals = false;
 
 		// The radius the smooth shading normal is measured over, in voxels. Too
 		// small and it picks up the voxel staircase as speckle; too large and
@@ -25,7 +26,7 @@ namespace solar
 		// each off against the frame time is the only profiling available while SDL_GPU has no
 		// timestamp queries
 		bool shadows = true;
-		bool ambientOcclusion = true;
+		bool ambientOcclusion = false;
 
 		// Strength of the per-axis tint taken from the geometric normal, 0 to 1.
 		// Three distinct values for the three axis directions is the cue that reads

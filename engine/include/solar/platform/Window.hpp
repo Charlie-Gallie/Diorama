@@ -31,6 +31,9 @@ namespace solar
 
 		bool IsMinimised() const;
 
+		// The window's size in the units the cursor position is reported in, which are not always pixels
+		void GetSize(int& out_width, int& out_height) const;
+
 		// Blocks while the window is minimised. Returns false if a quit arrived while waiting,
 		// which is left queued for the event loop to see as well
 		[[nodiscard]] bool WaitUntilRestored();

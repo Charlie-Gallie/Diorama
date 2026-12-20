@@ -1,9 +1,7 @@
-"""Generates assets/models/test/density_*.vox.
+"""Generates game/base/assets/entities/shapes.vox.
 
-One scene of curved, colourful shapes resampled at several voxel densities. Every shape is
-rasterised analytically at each density rather than upscaled, so the files only differ in
-resolution and the grid proportions match exactly. That's what makes switching between them
-a fair test of density on its own.
+One scene of curved, colourful shapes at the world density of 40 voxels per metre, each rasterised
+analytically, for judging how curves, thin features and colour ramps read.
 """
 
 import math
@@ -206,6 +204,5 @@ def build(vpm):
     voxels = [(x, y, z, c) for (x, y, z), c in grid.items()]
     return (sx, sy, sz), voxels
 
-for vpm in (40, 30, 20, 10):
-    size, voxels = build(vpm)
-    write_vox(f"{OUT}/density_{vpm}.vox", size, voxels, PALETTE)
+size, voxels = build(40)
+write_vox(f"{OUT}/shapes.vox", size, voxels, PALETTE)

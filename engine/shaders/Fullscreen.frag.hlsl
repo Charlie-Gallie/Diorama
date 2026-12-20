@@ -42,7 +42,7 @@ Texture3D<uint> voxels : register(t0, space2);
 // cross empty space a cell at a time instead of a voxel at a time
 Texture3D<uint> coarseVoxels : register(t1, space2);
 
-// Every block type's 20 cubed voxels, tiled in 3D. A voxel's value is a material index into that
+// Every block type's 10 cubed voxels, tiled in 3D. A voxel's value is a material index into that
 // pattern's own run of blockColours
 Texture3D<uint> blockPatterns : register(t2, space2);
 

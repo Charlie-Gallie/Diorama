@@ -17,6 +17,9 @@ namespace solar::input
 
 		std::array<int, static_cast<size_t>(Key::COUNT_)> presses{};
 
+		Vec2 scroll = { 0.0f, 0.0f };
+		float pinch = 1.0f;
+
 		SDL_Scancode ToScancode(Key in_key)
 		{
 			switch (in_key)
@@ -28,9 +31,17 @@ namespace solar::input
 			case Key::Q:          return SDL_SCANCODE_Q;
 			case Key::E:          return SDL_SCANCODE_E;
 			case Key::F:          return SDL_SCANCODE_F;
+			case Key::Z:          return SDL_SCANCODE_Z;
+			case Key::X:          return SDL_SCANCODE_X;
+			case Key::F1:         return SDL_SCANCODE_F1;
 			case Key::SPACE:      return SDL_SCANCODE_SPACE;
 			case Key::LEFT_SHIFT: return SDL_SCANCODE_LSHIFT;
 			case Key::LEFT_CTRL:  return SDL_SCANCODE_LCTRL;
+			case Key::LEFT_ALT:   return SDL_SCANCODE_LALT;
+			case Key::LEFT:       return SDL_SCANCODE_LEFT;
+			case Key::RIGHT:      return SDL_SCANCODE_RIGHT;
+			case Key::UP:         return SDL_SCANCODE_UP;
+			case Key::DOWN:       return SDL_SCANCODE_DOWN;
 			case Key::NUM_1:      return SDL_SCANCODE_1;
 			case Key::NUM_2:      return SDL_SCANCODE_2;
 			case Key::NUM_3:      return SDL_SCANCODE_3;
@@ -47,8 +58,25 @@ namespace solar::input
 			return SDL_SCANCODE_UNKNOWN;
 		}
 
-		void CountPress(const SDL_Event& in_event)
+		void ObserveEvent(const SDL_Event& in_event)
 		{
+			if (in_event.type == SDL_EVENT_MOUSE_WHEEL)
+			{
+				// Natural scrolling reverses what the device reports, so undo it and every caller sees
+				// the same direction for the same gesture
+				const float direction = in_event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
+
+				scroll.x += in_event.wheel.x * direction;
+				scroll.y += in_event.wheel.y * direction;
+				return;
+			}
+
+			if (in_event.type == SDL_EVENT_PINCH_UPDATE)
+			{
+				pinch *= in_event.pinch.scale;
+				return;
+			}
+
 			if (in_event.type != SDL_EVENT_KEY_DOWN || in_event.key.repeat)
 			{
 				return;
@@ -79,12 +107,12 @@ namespace solar::input
 
 	void Initialize()
 	{
-		AddEventObserver(CountPress);
+		AddEventObserver(ObserveEvent);
 	}
 
 	void Shutdown()
 	{
-		RemoveEventObserver(CountPress);
+		RemoveEventObserver(ObserveEvent);
 	}
 
 	int ConsumePresses(Key in_key)
@@ -138,5 +166,31 @@ namespace solar::input
 		SDL_GetRelativeMouseState(&deltaX, &deltaY);
 
 		return { deltaX, deltaY };
+	}
+
+	Vec2 ConsumeScroll()
+	{
+		const Vec2 result = scroll;
+		scroll = { 0.0f, 0.0f };
+
+		return result;
+	}
+
+	float ConsumePinch()
+	{
+		const float result = pinch;
+		pinch = 1.0f;
+
+		return result;
+	}
+
+	Vec2 GetCursorPosition()
+	{
+		float x = 0.0f;
+		float y = 0.0f;
+
+		SDL_GetMouseState(&x, &y);
+
+		return { x, y };
 	}
 }

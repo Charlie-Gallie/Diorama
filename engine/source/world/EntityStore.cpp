@@ -2,6 +2,7 @@
 
 #include "solar/core/Log.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -94,6 +95,7 @@ namespace solar::world
 		slot.model = noModel;
 		slot.current = {};
 		slot.previous = {};
+		slot.character = {};
 
 		pendingSpawns.push_back(index);
 
@@ -162,7 +164,45 @@ namespace solar::world
 		{
 			slot->current = in_transform;
 			slot->previous = in_transform;
+			slot->character = {};
 		}
+	}
+
+	CharacterState EntityStore::GetCharacterState(Entity in_entity) const
+	{
+		const Slot* slot = Find(in_entity);
+
+		return slot != nullptr ? slot->character : CharacterState{};
+	}
+
+	void EntityStore::SetCharacterState(Entity in_entity, const CharacterState& in_state)
+	{
+		if (Slot* slot = Find(in_entity))
+		{
+			slot->character = in_state;
+		}
+	}
+
+	bool EntityStore::GetDrawnTransform(Entity in_entity, float in_alpha, Transform& out_transform) const
+	{
+		const Slot* slot = Find(in_entity);
+
+		if (slot == nullptr)
+		{
+			return false;
+		}
+
+		out_transform = Interpolate(slot->previous, slot->current, in_alpha);
+
+		return true;
+	}
+
+	int EntityStore::GetAliveCount() const
+	{
+		return static_cast<int>(std::count_if(slots.begin(), slots.end(), [](const Slot& in_slot)
+		{
+			return in_slot.state != SlotState::FREE;
+		}));
 	}
 
 	void EntityStore::SetModel(Entity in_entity, ModelId in_model)

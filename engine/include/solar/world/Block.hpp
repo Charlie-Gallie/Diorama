@@ -9,10 +9,10 @@ namespace solar::world
 {
 	inline constexpr int voxelsPerMetre = 40;
 
-	// A block is half a metre, so 20 voxels along each side at the world density
-	inline constexpr int blockVoxels = 20;
+	// A block is a quarter of a metre, so 10 voxels along each side at the world density
+	inline constexpr int blockVoxels = 10;
 
-	// A chunk is 16 m, so 32 blocks along each side
+	// A chunk is 8 m, so 32 blocks along each side
 	inline constexpr int chunkBlocks = 32;
 	inline constexpr int chunkBlockCount = chunkBlocks * chunkBlocks * chunkBlocks;
 

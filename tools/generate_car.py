@@ -1,9 +1,7 @@
-"""Generates assets/models/test/car_*.vox.
+"""Generates game/base/assets/entities/car.vox.
 
-A to-scale hatchback built from signed-distance primitives and sampled analytically at each
-density, so the wheels are real circles at every resolution rather than one circle scaled
-down. It's here to judge how much voxel density a curved, panelled object we see all the
-time actually needs.
+A to-scale hatchback built from signed-distance primitives and sampled analytically at the world
+density of 40 voxels per metre, so the wheels are real circles rather than stepped approximations.
 """
 
 import math
@@ -274,6 +272,5 @@ def body_colour(x, y, dy, z, ix, iy, iz, vpm):
 
     return PAINT
 
-for vpm in (50, 40, 30, 20, 10):
-    size, voxels = build(vpm)
-    write_vox(f"{OUT}/car_{vpm}.vox", size, voxels, PALETTE)
+size, voxels = build(40)
+write_vox(f"{OUT}/car.vox", size, voxels, PALETTE)

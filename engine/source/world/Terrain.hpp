@@ -92,4 +92,7 @@ namespace solar::world
 	// Makes the terrain the one the terrain functions in solar/world/World.hpp act on, as
 	// SetCurrentStore does for entities
 	void SetCurrentTerrain(Terrain* in_terrain);
+
+	// The terrain those functions act on. Asserts that there is one
+	Terrain& CurrentTerrain();
 }

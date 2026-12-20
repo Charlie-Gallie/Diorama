@@ -46,6 +46,15 @@ namespace solar::world
 		[[nodiscard]] ModelId FindOrAddModel(std::string_view in_name);
 		std::string_view GetModelName(ModelId in_model) const;
 
+		// What the engine keeps between ticks for an entity moved as a character. Defaults for one that is not
+		CharacterState GetCharacterState(Entity in_entity) const;
+		void SetCharacterState(Entity in_entity, const CharacterState& in_state);
+
+		// The transform an entity is drawn with, blended between its last two ticks. False if it is not alive
+		bool GetDrawnTransform(Entity in_entity, float in_alpha, Transform& out_transform) const;
+
+		int GetAliveCount() const;
+
 		// Before anything runs in a tick, so what each entity was at the end of the last one is kept
 		// to draw from
 		void BeginTick();
@@ -89,6 +98,7 @@ namespace solar::world
 			ModelId model = noModel;
 			Transform current;
 			Transform previous;
+			CharacterState character;
 		};
 
 		struct Owner

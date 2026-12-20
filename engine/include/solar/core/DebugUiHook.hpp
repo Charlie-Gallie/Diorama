@@ -1,45 +1,95 @@
 #pragma once
 
+#include "solar/core/DVec3.hpp"
+
+#include <cstdint>
+
 namespace solar
 {
 	struct AtmosphereSettings;
 	struct Camera;
 	struct CameraPreset;
+	struct FollowCameraSettings;
 	struct LightSettings;
 	struct ShadingSettings;
 
 	// What the debug UI is allowed to see and change.
 	// The convention is that pointers are writable - devtools writes through them and the engine reads the
 	// result on the next frame - and values are read-only readouts filled in by whoever knows them.
+	// Requests are writable flags the engine clears once it has acted on them.
 	// Forward declarations only, so this header stays free of any subsystem it describes.
 	struct DebugUiContext
 	{
+		// F1 hides the panel and leaves the frame time overlay
+		bool* isPanelVisible = nullptr;
+
+		// --- Camera ---
+
 		Camera* camera = nullptr;
 
-		ShadingSettings* shading = nullptr;
-
-		LightSettings* lights = nullptr;
-
-		AtmosphereSettings* atmosphere = nullptr;
-
-		// Indices into modelNames and densityNames, applied by the engine on change
-		int* modelIndex = nullptr;
-		int* densityIndex = nullptr;
+		// Following the player, or the free fly camera. Choosing a preset switches to flying
+		bool* followPlayer = nullptr;
+		FollowCameraSettings* follow = nullptr;
 
 		const CameraPreset* cameraPresets = nullptr;
 		int cameraPresetCount = 0;
 
-		const char* const* modelNames = nullptr;
-		int modelCount = 0;
+		// --- Rendering ---
 
-		const char* const* densityNames = nullptr;
-		int densityCount = 0;
+		ShadingSettings* shading = nullptr;
+		LightSettings* lights = nullptr;
+		AtmosphereSettings* atmosphere = nullptr;
+
+		// Times a fixed list of shading setups from the first preset and logs the results
+		bool* startBenchmark = nullptr;
+		bool isBenchmarking = false;
 
 		int sceneWidth = 0;
 		int sceneHeight = 0;
+		int instanceCount = 0;
 
-		// Voxels per metre of whatever the panel has selected, for the framing readout
-		float density = 0.0f;
+		// --- Test props ---
+
+		// The test model with the character and a Menger sponge beside it, for judging the look
+		bool* showTestProps = nullptr;
+
+		// An index into modelNames, applied by the engine on change
+		int* modelIndex = nullptr;
+
+		const char* const* modelNames = nullptr;
+		int modelCount = 0;
+
+		// --- Player ---
+
+		bool hasPlayer = false;
+		DVec3 playerPosition;
+		DVec3 playerVelocity;
+		bool playerOnGround = false;
+
+		// The block under the cursor, in whole blocks, and its type
+		bool cursorOnBlock = false;
+		int64_t cursorBlock[3] = { 0, 0, 0 };
+		const char* cursorBlockName = "";
+		double cursorDistance = 0.0;
+
+		// --- World ---
+
+		uint64_t seed = 0;
+		int chunkCount = 0;
+		int entityCount = 0;
+
+		// Regenerates every chunk in view from the generator
+		bool* regenerateTerrain = nullptr;
+
+		struct Module
+		{
+			const char* name = "";
+			bool isRunning = false;
+			uint64_t buildCount = 0;
+		};
+
+		const Module* modules = nullptr;
+		int moduleCount = 0;
 	};
 
 	using DebugUiCallback = void (*)(DebugUiContext& inout_context);

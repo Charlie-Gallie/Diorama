@@ -1,4 +1,4 @@
-"""Generates assets/models/test/menger_3.vox.
+"""Generates game/base/assets/entities/menger.vox.
 
 A debug block in the spirit of a command block: obviously synthetic, easy to pick out of a
 scene, and a known size so anything near it can be judged against it. A Menger sponge is a
@@ -104,7 +104,7 @@ def build(iterations):
 
 
 size, voxels = build(ITERATIONS)
-path = os.path.join(OUT, "menger_%d.vox" % ITERATIONS)
+path = os.path.join(OUT, "menger.vox")
 
 write_vox(path, (size, size, size), voxels, PALETTE)
 

@@ -1,44 +1,70 @@
 #include "solar/Module.hpp"
-#include "solar/core/Log.hpp"
+#include "solar/player/Player.hpp"
 #include "solar/world/World.hpp"
 
+#include <cmath>
 #include <numbers>
 
 using namespace solar;
 
 namespace
 {
-	constexpr float degrees = std::numbers::pi_v<float> / 180.0f;
+	// Radians per tick, so about 90 degrees a second at 60 ticks
+	constexpr float spinPerTick = std::numbers::pi_v<float> / 2.0f / 60.0f;
+	float spin = 0.0f;
 
-	// Slow enough that a stepped turn would be easy to tell from a smooth one, which is what this is here
-	// to show. The engine draws between ticks, so it turns smoothly at any frame rate
-	constexpr float turnPerTick = 500.0f * degrees / 60.0f;
-
-	// Lives in the module's memory, so it is lost on reload. That is fine here, because a reload destroys
-	// the old build's sponge and OnInit spawns a new one
-	world::Entity sponge;
+	world::Entity halo;
 }
 
 void OnInit()
 {
-	sponge = world::Spawn();
-
-	// Beside the full-size sponge, turned and halved, because a cube is the one shape where both are
-	// obvious at a glance
-	world::SetTransform(sponge, {
-		.position = { -2, 2.0, 6.0 },
-		.rotation = Quat::FromYaw(25.0f * degrees),
-		.scale = 0.5f,
-	});
-
-	world::SetModel(sponge, "base:menger");
-
-	SOLAR_LOG_INFO(MODULES, "Spawned the sponge");
+	halo = world::Spawn();
+	world::SetModel(halo, "base:menger");
 }
 
 void OnTick()
 {
-	world::Transform transform = world::GetTransform(sponge);
-	transform.rotation = Quat::FromYaw(turnPerTick) * transform.rotation;
-	world::SetTransform(sponge, transform);
+	// Changes when the player respawns or base/player is rebuilt, so ask again every tick
+	const world::Entity player = player::GetControlled();
+
+	if (world::IsAlive(player) == false)
+	{
+		world::SetModel(halo, "");
+		return;
+	}
+
+	static bool isAttached = false;
+
+	world::Transform transform;
+
+	spin = std::fmod(spin + spinPerTick, 2.0f * std::numbers::pi_v<float>);
+
+	if (isAttached)
+	{
+		transform.position = world::GetTransform(player).position;
+		transform.position.y += 2.2;
+		transform.scale = 0.3f;
+	}
+	else
+	{
+		transform.position = { 1, 0.5, 5 };
+	}
+
+	transform.rotation = Quat::FromYaw(spin);
+
+	DVec3 playerPosition = world::GetTransform(player).position;
+
+	double distanceToPlayer = sqrt(
+		((playerPosition.x - transform.position.x) * (playerPosition.x - transform.position.x)) +
+		((playerPosition.y - transform.position.y) * (playerPosition.y - transform.position.y)) +
+		((playerPosition.z - transform.position.z) * (playerPosition.z - transform.position.z))
+	);
+
+	if (distanceToPlayer < 0.8f)
+	{
+		isAttached = true;
+	}
+
+	world::SetModel(halo, "base:menger");
+	world::SetTransform(halo, transform);
 }

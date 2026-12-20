@@ -246,11 +246,8 @@ target_compile_options(solar_warnings INTERFACE
 # copy_directory_if_different runs every build but only touches files that actually changed.
 add_custom_target(game_assets ALL
     COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
-            "${CMAKE_SOURCE_DIR}/assets"
-            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/assets"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
-            "${CMAKE_SOURCE_DIR}/game/base/blocks"
-            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game/base/blocks"
+            "${CMAKE_SOURCE_DIR}/game/base/assets"
+            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game/base/assets"
     COMMENT "Copying assets"
     VERBATIM
 )

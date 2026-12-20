@@ -59,10 +59,66 @@ namespace solar::world
 	// Moves an entity without drawing the journey, for anything that should jump rather than slide
 	void Teleport(Entity in_entity, const Transform& in_transform);
 
-	// Models are found by name, such as "base:menger". A name nothing has loaded draws nothing
+	// Models are found by name, such as "base:menger". A name nothing has loaded draws nothing, and an
+	// empty name takes the model away
 	void SetModel(Entity in_entity, std::string_view in_name);
 
+	// --- Characters ---
+
+	// How long one tick is. Everything that moves per tick moves by this much time
+	inline constexpr double tickSeconds = 1.0 / 60.0;
+
+	// The box a character collides as and how it moves. The box is narrower than a block by default, so
+	// a one block gap can be walked through. Values outside what makes sense are clamped
+	struct CharacterSettings
+	{
+		float halfWidth = 0.225f;
+		float height = 1.8f;
+
+		// Metres per second
+		float walkSpeed = 4.5f;
+		float sprintSpeed = 7.5f;
+
+		// High enough to clear two blocks, since one is climbed by stepping
+		float jumpHeight = 1.15f;
+	};
+
+	// What a character is asked to do for one tick. The direction is horizontal in the world, and one
+	// longer than one is shortened to one, so whoever builds it decides what "forward" means
+	struct CharacterMove
+	{
+		float x = 0.0f;
+		float z = 0.0f;
+		bool jump = false;
+		bool sprint = false;
+	};
+
+	struct CharacterState
+	{
+		DVec3 velocity;
+		bool onGround = false;
+	};
+
+	// Moves an entity as a character for one tick: walking, gravity, jumping, and stepping up onto a
+	// ledge one block high without jumping. It collides with whole blocks rather than voxels, so the
+	// relief inside a block never catches a foot, and with nothing else yet.
+	//
+	// Kinematic rather than simulated, so it goes exactly where the move and the blocks let it. The
+	// engine keeps its velocity between ticks, so a module reloading does not stop it mid jump, and a
+	// Teleport stops it. Sets the entity's position and leaves its rotation alone
+	CharacterState MoveCharacter(Entity in_entity, const CharacterMove& in_move, const CharacterSettings& in_settings);
+
 	// --- Terrain ---
+
+	struct GroundHit
+	{
+		double height = 0.0;
+		bool found = false;
+	};
+
+	// The top of whatever block is solid under a point, searching down from
+	// in_fromY to in_toY
+	GroundHit FindGround(double in_x, double in_z, double in_fromY, double in_toY);
 
 	// The number a block type has for this session, such as "base:stone". Numbers are handed out at
 	// runtime, so look one up once rather than keeping it anywhere that outlives the session. A name

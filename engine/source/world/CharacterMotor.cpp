@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace solar::world
 {
@@ -13,9 +14,7 @@ namespace solar::world
 	{
 		constexpr double blockMetres = static_cast<double>(blockVoxels) / voxelsPerMetre;
 
-		// Metres per second, and metres per second gained or lost each second
-		constexpr double walkSpeed = 4.5;
-		constexpr double sprintSpeed = 7.5;
+		// Metres per second gained or lost each second
 		constexpr double groundAcceleration = 50.0;
 		constexpr double airAcceleration = 12.0;
 
@@ -23,9 +22,6 @@ namespace solar::world
 		// longer than feels responsive
 		constexpr double gravity = 28.0;
 		constexpr double terminalSpeed = 50.0;
-
-		// High enough to clear two blocks, since one is climbed by stepping
-		constexpr double jumpHeight = 1.15;
 
 		constexpr double stepHeight = blockMetres;
 
@@ -47,14 +43,30 @@ namespace solar::world
 		}
 
 		// The box's extent along each axis, measured from its position
-		void BoxExtent(const CharacterShape& in_shape, int in_axis, double& out_below, double& out_above)
+		struct Shape
+		{
+			double halfWidth = 0.0;
+			double height = 0.0;
+		};
+
+		// Kept to sizes the motor can handle. A box wider than a block still works, it just checks more
+		// blocks, but one with no size would fall through the floor
+		Shape ShapeOf(const CharacterSettings& in_settings)
+		{
+			return {
+				.halfWidth = std::clamp(static_cast<double>(in_settings.halfWidth), 0.05, 4.0),
+				.height = std::clamp(static_cast<double>(in_settings.height), 0.1, 16.0),
+			};
+		}
+
+		void BoxExtent(const Shape& in_shape, int in_axis, double& out_below, double& out_above)
 		{
 			out_below = in_axis == 1 ? 0.0 : -in_shape.halfWidth;
 			out_above = in_axis == 1 ? in_shape.height : in_shape.halfWidth;
 		}
 
 		// The blocks the box touches, as an inclusive range per axis
-		void BlockRanges(const CharacterShape& in_shape, const double (&in_position)[3], int64_t (&out_low)[3], int64_t (&out_high)[3])
+		void BlockRanges(const Shape& in_shape, const double (&in_position)[3], int64_t (&out_low)[3], int64_t (&out_high)[3])
 		{
 			for (int axis = 0; axis < 3; ++axis)
 			{
@@ -87,7 +99,7 @@ namespace solar::world
 		}
 
 		// Moves along one axis, stopping against the first solid block. True if something was in the way
-		bool MoveAxis(const Terrain& in_terrain, const CharacterShape& in_shape, int in_axis, double in_distance, DVec3& inout_position)
+		bool MoveAxis(const Terrain& in_terrain, const Shape& in_shape, int in_axis, double in_distance, DVec3& inout_position)
 		{
 			double position[3] = { inout_position.x, inout_position.y, inout_position.z };
 			position[in_axis] += in_distance;
@@ -123,12 +135,23 @@ namespace solar::world
 
 		// Climbs a ledge one block high by trying the same move a block higher. Only a step if the
 		// space above it is clear and the move then goes through, otherwise it is a wall
-		bool TryStep(const Terrain& in_terrain, const CharacterShape& in_shape, int in_axis, double in_distance, DVec3& inout_position)
+		bool Overlaps(const Terrain& in_terrain, const Shape& in_shape, const DVec3& in_position)
+		{
+			const double position[3] = { in_position.x, in_position.y, in_position.z };
+
+			int64_t low[3];
+			int64_t high[3];
+			BlockRanges(in_shape, position, low, high);
+
+			return AnySolid(in_terrain, low, high);
+		}
+
+		bool TryStep(const Terrain& in_terrain, const Shape& in_shape, int in_axis, double in_distance, DVec3& inout_position)
 		{
 			DVec3 raised = inout_position;
 			raised.y += stepHeight;
 
-			if (CharacterOverlaps(in_terrain, in_shape, raised) || MoveAxis(in_terrain, in_shape, in_axis, in_distance, raised))
+			if (Overlaps(in_terrain, in_shape, raised) || MoveAxis(in_terrain, in_shape, in_axis, in_distance, raised))
 			{
 				return false;
 			}
@@ -159,19 +182,16 @@ namespace solar::world
 		}
 	}
 
-	bool CharacterOverlaps(const Terrain& in_terrain, const CharacterShape& in_shape, const DVec3& in_position)
+	bool CharacterOverlaps(const Terrain& in_terrain, const CharacterSettings& in_settings, const DVec3& in_position)
 	{
-		const double position[3] = { in_position.x, in_position.y, in_position.z };
-
-		int64_t low[3];
-		int64_t high[3];
-		BlockRanges(in_shape, position, low, high);
-
-		return AnySolid(in_terrain, low, high);
+		return Overlaps(in_terrain, ShapeOf(in_settings), in_position);
 	}
 
 	bool FindGround(const Terrain& in_terrain, double in_x, double in_z, double in_fromY, double in_toY, double& out_height)
 	{
+		bool found = false;
+		double highest = -std::numeric_limits<double>::infinity();
+
 		const int64_t x = BlockIndex(in_x);
 		const int64_t z = BlockIndex(in_z);
 
@@ -179,30 +199,42 @@ namespace solar::world
 		{
 			if (IsSolid(in_terrain, x, y, z))
 			{
-				out_height = static_cast<double>(y + 1) * blockMetres;
-				return true;
+				highest = static_cast<double>(y + 1) * blockMetres;
+				found = true;
+				break;
 			}
 		}
 
-		return false;
+		out_height = highest;
+
+		return found;
 	}
 
-	void StepCharacter(const Terrain& in_terrain, const CharacterShape& in_shape, const CharacterCommand& in_command, double in_deltaTime, CharacterState& inout_state)
+	void StepCharacter(const Terrain& in_terrain, const CharacterSettings& in_settings, const CharacterMove& in_move, double in_deltaTime, DVec3& inout_position, CharacterState& inout_state)
 	{
 		CharacterState& state = inout_state;
+		DVec3& position = inout_position;
+		const Shape shape = ShapeOf(in_settings);
 
 		// Something solid appeared around it, most likely the terrain being regenerated, so it climbs
 		// out rather than being stuck inside
-		for (int attempt = 0; attempt < 64 && CharacterOverlaps(in_terrain, in_shape, state.position); ++attempt)
+		for (int attempt = 0; attempt < 64; ++attempt)
 		{
-			state.position.y = static_cast<double>(BlockIndex(state.position.y) + 1) * blockMetres;
-			state.velocity = {};
+			if (Overlaps(in_terrain, shape, position))
+			{
+				position.y = static_cast<double>(BlockIndex(position.y) + 1) * blockMetres;
+				state.velocity = {};
+			}
+			else
+			{
+				break;
+			}
 		}
 
 		// Horizontal speed eases towards what was asked for, quickly on the ground and slowly in the
 		// air, so a jump keeps most of the speed it started with
-		double moveX = in_command.moveX;
-		double moveZ = in_command.moveZ;
+		double moveX = in_move.x;
+		double moveZ = in_move.z;
 
 		if (const double length = std::hypot(moveX, moveZ); length > 1.0)
 		{
@@ -210,7 +242,10 @@ namespace solar::world
 			moveZ /= length;
 		}
 
-		const double speed = in_command.sprint ? sprintSpeed : walkSpeed;
+		const double walkSpeed = std::clamp(static_cast<double>(in_settings.walkSpeed), 0.0, 100.0);
+		const double sprintSpeed = std::clamp(static_cast<double>(in_settings.sprintSpeed), 0.0, 100.0);
+		const double jumpHeight = std::clamp(static_cast<double>(in_settings.jumpHeight), 0.0, 100.0);
+		const double speed = in_move.sprint ? sprintSpeed : walkSpeed;
 		const double maxChange = (state.onGround ? groundAcceleration : airAcceleration) * in_deltaTime;
 
 		double changeX = moveX * speed - state.velocity.x;
@@ -225,7 +260,7 @@ namespace solar::world
 		state.velocity.x += changeX;
 		state.velocity.z += changeZ;
 
-		if (in_command.jump && state.onGround)
+		if (in_move.jump && state.onGround)
 		{
 			state.velocity.y = std::sqrt(2.0 * gravity * jumpHeight);
 		}
@@ -242,7 +277,7 @@ namespace solar::world
 
 		for (int index = 0; index < pieces; ++index)
 		{
-			if (MoveAxis(in_terrain, in_shape, 1, piece.y, state.position))
+			if (MoveAxis(in_terrain, shape, 1, piece.y, position))
 			{
 				state.onGround = state.onGround || piece.y < 0.0;
 				state.velocity.y = 0.0;
@@ -257,15 +292,15 @@ namespace solar::world
 					continue;
 				}
 
-				const DVec3 before = state.position;
+				const DVec3 before = position;
 
-				if (MoveAxis(in_terrain, in_shape, axis, distance, state.position))
+				if (MoveAxis(in_terrain, shape, axis, distance, position))
 				{
 					DVec3 stepped = before;
 
-					if (state.onGround && TryStep(in_terrain, in_shape, axis, distance, stepped))
+					if (state.onGround && TryStep(in_terrain, shape, axis, distance, stepped))
 					{
-						state.position = stepped;
+						position = stepped;
 					}
 					else
 					{
@@ -274,5 +309,90 @@ namespace solar::world
 				}
 			}
 		}
+	}
+
+	bool RaycastBlocks(const Terrain& in_terrain, const DVec3& in_origin, const DVec3& in_direction, double in_maxDistance, BlockHit& out_hit)
+	{
+		const double length = std::sqrt(in_direction.x * in_direction.x + in_direction.y * in_direction.y + in_direction.z * in_direction.z);
+
+		if (length == 0.0 || std::isfinite(length) == false)
+		{
+			return false;
+		}
+
+		// Amanatides and Woo, as the renderer walks blocks: step into whichever neighbouring block the
+		// ray reaches first, measured in metres along the ray
+		const double origin[3] = { in_origin.x, in_origin.y, in_origin.z };
+		const double direction[3] = { in_direction.x / length, in_direction.y / length, in_direction.z / length };
+
+		int64_t block[3];
+		int step[3];
+		double next[3];
+		double delta[3];
+
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			block[axis] = BlockIndex(origin[axis]);
+			step[axis] = direction[axis] > 0.0 ? 1 : (direction[axis] < 0.0 ? -1 : 0);
+
+			if (step[axis] == 0)
+			{
+				next[axis] = std::numeric_limits<double>::infinity();
+				delta[axis] = std::numeric_limits<double>::infinity();
+				continue;
+			}
+
+			const double boundary = static_cast<double>(block[axis] + (step[axis] > 0 ? 1 : 0)) * blockMetres;
+			next[axis] = (boundary - origin[axis]) / direction[axis];
+			delta[axis] = blockMetres / std::abs(direction[axis]);
+		}
+
+		double distance = 0.0;
+		int enteredAxis = -1;
+
+		while (distance <= in_maxDistance)
+		{
+			if (IsSolid(in_terrain, block[0], block[1], block[2]))
+			{
+				out_hit = {};
+
+				for (int axis = 0; axis < 3; ++axis)
+				{
+					out_hit.block[axis] = block[axis];
+				}
+
+				if (enteredAxis >= 0)
+				{
+					out_hit.normal[enteredAxis] = -step[enteredAxis];
+				}
+
+				out_hit.distance = distance;
+				out_hit.point = {
+					origin[0] + direction[0] * distance,
+					origin[1] + direction[1] * distance,
+					origin[2] + direction[2] * distance,
+				};
+
+				return true;
+			}
+
+			enteredAxis = 0;
+
+			if (next[1] < next[enteredAxis])
+			{
+				enteredAxis = 1;
+			}
+
+			if (next[2] < next[enteredAxis])
+			{
+				enteredAxis = 2;
+			}
+
+			distance = next[enteredAxis];
+			next[enteredAxis] += delta[enteredAxis];
+			block[enteredAxis] += step[enteredAxis];
+		}
+
+		return false;
 	}
 }

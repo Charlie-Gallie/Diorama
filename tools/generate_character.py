@@ -385,7 +385,7 @@ def main():
     for name, voxels in parts.items():
         print(f"{name:>14}  {len(voxels):>6} voxels")
 
-    write_merged(os.path.join(OUT, "character_preview.vox"), merged(parts))
+    write_merged(os.path.join(OUT, "character.vox"), merged(parts))
 
     return parts
 

@@ -3,6 +3,7 @@
 #include "Benchmark.hpp"
 #include "solar/core/DebugUiHook.hpp"
 #include "solar/core/Error.hpp"
+#include "solar/player/Player.hpp"
 #include "solar/render/AtmosphereSettings.hpp"
 #include "solar/render/Camera.hpp"
 #include "solar/render/LightSettings.hpp"
@@ -12,6 +13,7 @@
 #include "world/CharacterMotor.hpp"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace solar::world
@@ -22,13 +24,13 @@ namespace solar::world
 
 namespace solar
 {
-	class Player;
+	class ModuleRuntime;
 	class Renderer;
 	class Window;
 
-	// A stand-in for the client, which doesn't exist yet. It owns the fly camera, the shading
-	// switches and the model browser we use to make look and density decisions, and fills in the
-	// DebugUiContext that the devtools panel draws.
+	// A stand-in for the client, which doesn't exist yet. It owns the camera, turns the keys and the
+	// cursor into the player's input, loads the test models and fills in the DebugUiContext the devtools
+	// panel draws.
 	//
 	// It only lives in the engine because nothing else can hold it yet. Keeping it in one place
 	// instead of scattered through Engine::Run means it can move to the client in one go.
@@ -37,14 +39,15 @@ namespace solar
 	public:
 		[[nodiscard]] Error Initialize(Renderer& inout_renderer, world::Terrain& inout_terrain);
 
-		// Reads input, applies anything the debug panel changed last frame and builds this frame's
-		// instances from the scene and the entities. The alpha is how far between the last two ticks
-		// this frame lands, for drawing what moves in ticks
-		void Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, const Player& in_player, float in_deltaTime, float in_alpha);
+		// Reads input, moves the camera, applies anything the debug panel changed last frame and builds
+		// this frame's instances from the scene and the entities. The alpha is how far between the last
+		// two ticks this frame lands, for drawing what moves in ticks
+		void Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, const world::Terrain& in_terrain, const ModuleRuntime& in_modules, float in_deltaTime, float in_alpha);
 
-		// What the player is asked to do this tick, from the keys as they are now and any presses
-		// since the last tick. Called once a tick, so a tap between two frames is not lost or doubled
-		world::CharacterCommand SamplePlayerCommand();
+		// What the player asks for this tick, from the keys as they are now, any presses since the last
+		// tick and the block under the cursor. Called once a tick, so a tap between two frames is not
+		// lost or doubled
+		player::Input SamplePlayerInput();
 
 		const Camera& GetCamera() const { return camera; }
 
@@ -52,12 +55,15 @@ namespace solar
 		int GetInstanceCount() const { return static_cast<int>(instances.size()); }
 		DebugUiContext& GetDebugUi() { return debugUi; }
 
-		// Moves to the first camera preset and times a fixed list of shading setups from it, with
-		// the fly camera and the debug keys ignored until it is done
-		void StartBenchmark();
+		// Moves to the first camera preset and times a fixed list of shading setups from it, with the
+		// camera and the debug keys ignored until it is done. in_quitAfter ends the run once it has
+		// logged its results, for --benchmark
+		void StartBenchmark(bool in_quitAfter);
 
-		// True once a benchmark has finished and logged its results
-		bool WantsToQuit() const { return benchmark.IsFinished(); }
+		bool WantsToQuit() const { return quitAfterBenchmark && benchmark.IsFinished(); }
+
+		// True once, after the panel asked for the terrain to be generated again
+		bool ConsumeRegenerateRequest();
 
 		// The chunks the renderer holds, as a box counted in whole chunks
 		struct TerrainRegion
@@ -72,18 +78,21 @@ namespace solar
 		[[nodiscard]] Error UploadTerrain(Renderer& inout_renderer, const world::Terrain& in_terrain);
 
 	private:
-		// Holding the right button turns the view. Returns the mouse motion while it does, and nothing
-		// otherwise
-		Vec2 UpdateLook(Window& inout_window);
+		void UpdateDebugKeys();
+
+		// Holding the right button turns the fly camera, hiding the cursor. True while it does
+		bool UpdateLook(Window& inout_window);
 
 		void UpdateFlyCamera(const Vec2& in_look, float in_deltaTime);
-		void UpdateFollowCamera(const Vec2& in_look, const Player& in_player, float in_deltaTime, float in_alpha);
+		void UpdateFollowCamera(const Vec2& in_mouseDelta, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha);
+		void UpdateCursor(Window& inout_window, const world::Terrain& in_terrain);
 		void UpdateSelection(Renderer& inout_renderer);
 		void UpdateHotReload(Renderer& inout_renderer, float in_deltaTime);
+		void UpdateReadouts(const world::EntityStore& in_entities, const world::Terrain& in_terrain, const ModuleRuntime& in_modules);
 		void BuildInstances(const world::EntityStore& in_entities, float in_alpha);
 
-		// Uploads the selected model and the reference figure, then places both. Called again
-		// whenever the panel picks a different model or density
+		// Uploads every model the scene and the entities use, then places the test props. Called again
+		// whenever the panel picks a different model, or what is shown changes
 		[[nodiscard]] Error LoadScene(Renderer& inout_renderer);
 
 		// Registers the block types, uploads their patterns and tells the renderer which chunks it holds.
@@ -96,9 +105,12 @@ namespace solar
 		AtmosphereSettings atmosphere;
 		DebugUiContext debugUi;
 		Benchmark benchmark;
+		bool quitAfterBenchmark = false;
 
-		// A field of ground tiles with the detailed patch in the middle, then whichever test model
-		// the panel has selected, a figure for human scale and a Menger sponge to shade against.
+		bool isPanelVisible = true;
+		bool startBenchmarkRequested = false;
+		bool regenerateRequested = false;
+
 		// The hard-coded scene's own limits. The renderer has none of its own
 		static constexpr int maxInstances = 32;
 		static constexpr int maxModels = 8;
@@ -106,9 +118,8 @@ namespace solar
 		VoxelInstance sceneInstances[maxInstances];
 		int sceneInstanceCount = 0;
 
-		// The mock-up's ground tiles and patch, which the real terrain replaces. Still uploaded, so
-		// turning this back on is all it takes to compare the two
-		bool placeMockGround = false;
+		bool showTestProps = true;
+		bool appliedShowTestProps = true;
 
 		// The scene followed by every entity with a model, rebuilt each frame
 		std::vector<VoxelInstance> instances;
@@ -129,30 +140,47 @@ namespace solar
 		float sinceLastPoll = 0.0f;
 
 		int modelIndex = 1;
-		int densityIndex = 0;
 
 		// Start unset so the first load always happens, instead of assuming the renderer was
 		// given a model behind our back
 		int appliedModelIndex = -1;
-		int appliedDensityIndex = -1;
 
+		// Looking with the cursor hidden: right-dragging the fly camera, or holding Alt while following
 		bool isLooking = false;
 
-		// Following the player, or flying freely. F switches, and so does choosing a camera preset
-		bool followPlayer = true;
+		// Turning the follow camera with the mouse, holding Alt or dragging with the middle button
+		bool isOrbiting = false;
 
-		// The follow camera's orbit around the player, in degrees, and how much height it frames in metres
-		float followYaw = 45.0f;
-		float followPitch = -35.0f;
-		float followExtent = 12.0f;
+		bool followPlayer = true;
+		FollowCameraSettings follow;
+
+		// The yaw the follow camera is showing, easing towards follow.yawDegrees
+		float shownYaw = 45.0f;
+
+		// The pitch it is showing, easing towards follow.pitchDegrees
+		float shownPitch = -30.0f;
+
+		// How fast the arrow keys are turning and tilting the camera, in degrees per second
+		float keyTurnRate = 0.0f;
+		float keyTiltRate = 0.0f;
+
+		// Sideways scrolling not yet enough for a turn, so a trackpad swipe turns once rather than
+		// creeping, and how long since any arrived, so a little left over does not count towards the next
+		float sidewaysScroll = 0.0f;
+		float sinceSidewaysScroll = 0.0f;
 
 		// The height the camera looks at, eased rather than snapped so stepping up a block does not jolt
 		// the whole view
 		double followHeight = 0.0;
 		bool hasFollowHeight = false;
 
-		// The camera as the follow camera last left it, so an edit from the panel can be noticed
-		Camera followedCamera;
+		// The block face under the cursor this frame, handed to the player each tick
+		bool cursorOnBlock = false;
+		world::BlockHit cursorHit;
+		std::string cursorBlockName;
+
+		std::vector<DebugUiContext::Module> moduleReadouts;
+
 		bool smoothNormalsKeyWasDown = false;
 		bool shadowsKeyWasDown = false;
 		bool occlusionKeyWasDown = false;

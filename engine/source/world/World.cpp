@@ -1,7 +1,9 @@
 #include "solar/world/World.hpp"
 
 #include "solar/core/Assert.hpp"
+#include "world/CharacterMotor.hpp"
 #include "world/EntityStore.hpp"
+#include "world/Terrain.hpp"
 
 namespace solar::world
 {
@@ -71,7 +73,35 @@ namespace solar::world
 		// Checked first, so a stale handle does not add a name to the table
 		if (store.IsAlive(in_entity))
 		{
-			store.SetModel(in_entity, store.FindOrAddModel(in_name));
+			store.SetModel(in_entity, in_name.empty() ? noModel : store.FindOrAddModel(in_name));
 		}
+	}
+
+	CharacterState MoveCharacter(Entity in_entity, const CharacterMove& in_move, const CharacterSettings& in_settings)
+	{
+		EntityStore& store = Store();
+
+		if (store.IsAlive(in_entity) == false)
+		{
+			return {};
+		}
+
+		Transform transform = store.GetTransform(in_entity);
+		CharacterState state = store.GetCharacterState(in_entity);
+
+		StepCharacter(CurrentTerrain(), in_settings, in_move, tickSeconds, transform.position, state);
+
+		store.SetTransform(in_entity, transform);
+		store.SetCharacterState(in_entity, state);
+
+		return state;
+	}
+
+	GroundHit FindGround(double in_x, double in_z, double in_fromY, double in_toY)
+	{
+		GroundHit hit;
+		hit.found = FindGround(CurrentTerrain(), in_x, in_z, in_fromY, in_toY, hit.height);
+
+		return hit;
 	}
 }

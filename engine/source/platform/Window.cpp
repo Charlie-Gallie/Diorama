@@ -54,6 +54,14 @@ namespace solar
 		return (SDL_GetWindowFlags(handle) & SDL_WINDOW_MINIMIZED) != 0;
 	}
 
+	void Window::GetSize(int& out_width, int& out_height) const
+	{
+		out_width = 0;
+		out_height = 0;
+
+		SDL_GetWindowSize(handle, &out_width, &out_height);
+	}
+
 	bool Window::WaitUntilRestored()
 	{
 		SDL_PumpEvents();

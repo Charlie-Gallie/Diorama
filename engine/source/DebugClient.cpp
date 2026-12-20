@@ -1,6 +1,6 @@
 ﻿#include "DebugClient.hpp"
 
-#include "Player.hpp"
+#include "modules/ModuleRuntime.hpp"
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
 #include "solar/platform/Input.hpp"
@@ -16,6 +16,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace solar
 {
@@ -27,32 +28,50 @@ namespace solar
 		constexpr float minPitch = glm::radians(-89.9f);
 		constexpr float maxPitch = glm::radians(89.9f);
 
-		// Metres per second. World units are metres now, so these need no conversion
-		constexpr float walkSpeed = 4.0f;
-		constexpr float fastSpeed = 16.0f;
+		// The fly camera's speeds in metres per second
+		constexpr float flySpeed = 4.0f;
+		constexpr float fastFlySpeed = 16.0f;
 
-		// Roughly chest height on the subject, which is what the presets look at
+		// Roughly chest height on a person, which is what the presets and the follow camera look at
 		constexpr Vec3 sceneTarget = { 0.0f, 0.9f, 0.0f };
-
-		// The follow camera looks at the player's chest too
 		constexpr float followTargetHeight = 0.9f;
 
-		// Q and E zoom the follow camera between these, in metres of height in view, at this rate
-		// per second as a fraction of the current extent
-		constexpr float minFollowExtent = 4.0f;
-		constexpr float maxFollowExtent = 40.0f;
-		constexpr float followZoomRate = 1.5f;
+		// The follow camera's limits: metres of height in view, and pitch, so it never lays the view flat or
+		// looks straight down
+		constexpr float minFollowExtent = 3.0f;
+		constexpr float maxFollowExtent = 48.0f;
+		constexpr float minFollowPitch = -75.0f;
+		constexpr float maxFollowPitch = -15.0f;
 
-		// Kept between looking nearly straight down and nearly level
-		constexpr float minFollowPitch = -85.0f;
-		constexpr float maxFollowPitch = -5.0f;
+		// How much one notch of a mouse wheel zooms, and Z and X per second. A trackpad sends fractions of
+		// a notch, so it zooms smoothly by the same rule
+		constexpr float zoomPerNotch = 0.12f;
+		constexpr float zoomPerSecond = 1.5f;
 
-		// How quickly the camera's height catches up with the player's, per second. Fast enough to keep
-		// up with a jump, slow enough to turn a step up into a short glide
+		// Sideways scrolling, from a trackpad swipe or a tilting wheel, that makes one turn, and how long
+		// it may pause before what is left over is forgotten
+		constexpr float scrollPerTurn = 2.5f;
+		constexpr float sidewaysScrollTimeout = 0.35f;
+
+		// How quickly the shown yaw catches up with the turn asked for, and the camera's height with the
+		// player's, per second. Fast enough to keep up with a jump, slow enough to turn a step into a glide
+		constexpr float turnRate = 14.0f;
 		constexpr float followHeightRate = 10.0f;
 
-		constexpr float figureVoxelSize = 1.0f / 40.0f;
-		constexpr const char* figurePath = "assets/models/test/character_preview.vox";
+		// The arrow keys turn and tilt the camera at these speeds in degrees per second while held, and it
+		// stays where they are let go. The speed reaches what the keys ask for at this rate per second, so a
+		// turn starts and stops in about a tenth of a second rather than with a jolt
+		constexpr float keyTurnSpeed = 120.0f;
+		constexpr float keyTiltSpeed = 45.0f;
+		constexpr float keyResponse = 20.0f;
+
+		// How far the cursor looks for a block
+		constexpr double cursorReach = 200.0;
+
+		// What the scene loads. A .vox file says nothing about how big a voxel is, so every size here
+		// comes from the code rather than from the data
+		constexpr const char* characterPath = "game/base/assets/entities/character.vox";
+		constexpr float characterVoxelSize = 1.0f / 40.0f;
 
 		// Debug blocks of a known size, kept in the scene because a shape that is corners and
 		// holes at several scales at once is where shading problems show up first.
@@ -60,59 +79,26 @@ namespace solar
 		// Uploaded once as a 1 m cube. One voxel per Menger cell means iteration 3 is 27 across
 		// whatever it fills, so it is 27 voxels per metre here and 54 for the half-size one the sponge
 		// module spawns
-		constexpr const char* mengerPath = "assets/models/test/menger_3.vox";
+		constexpr const char* mengerPath = "game/base/assets/entities/menger.vox";
 		constexpr float mengerVoxelSize = 1.0f / 27.0f;
 
-		// How often the model files are checked for having been written. Often enough to feel
-		// immediate, rarely enough that the cost of asking the OS never matters
-		constexpr float hotReloadInterval = 0.25f;
+		// The frame the player module puts round the block under the cursor
+		constexpr const char* blockOutlinePath = "game/base/assets/entities/block_outline.vox";
+		constexpr float blockOutlineVoxelSize = 1.0f / 40.0f;
 
-		// A mock-up of the block world design: a 6 m patch of 0.5 m terrain blocks whose voxel
-		// content is at the world density, with a hut, a tree, a path and a mound. Here to judge
-		// the design, not to stay
-		constexpr const char* patchPath = "assets/models/test/worldpatch.vox";
-		constexpr float patchVoxelSize = 1.0f / 40.0f;
+		// Indices into the models LoadScene uploads
+		enum SceneModel
+		{
+			TEST_MODEL,
+			CHARACTER,
+			MENGER,
+			BLOCK_OUTLINE,
 
-		// Its flat ground sits 1.5 m above the model's base, so this drops that onto y = 0
-		constexpr float patchBase = -1.5f;
-
-		// Plain ground either side of it. A .vox axis stops at 6.4 m, so filling a view means
-		// instancing, and three variants turned a quarter at a time is what stops the repeat being
-		// obvious - shared block content hashes on position inside its own model, so every copy of
-		// one tile is identical
-		constexpr const char* tilePaths[3] = {
-			"assets/models/test/ground_0.vox",
-			"assets/models/test/ground_1.vox",
-			"assets/models/test/ground_2.vox"
+			SCENE_MODEL_COUNT
 		};
 
-		constexpr float tileSize = 6.0f;
-		constexpr float tileBase = -0.5f;
-		constexpr int tileReach = 2;
-		constexpr int tileCount = (2 * tileReach + 1) * (2 * tileReach + 1);
-
-		// The outline of one 16 m terrain chunk, to judge its size by eye. Built at 10 voxels per
-		// metre because a .vox axis cannot hold 640
-		constexpr const char* chunkPath = "assets/models/test/chunk_16m.vox";
-		constexpr float chunkVoxelSize = 1.0f / 10.0f;
-
-		// The block types the test ground uses, each drawn from the four variants generate_worldpatch.py
-		// writes into game/base/blocks. A stand-in for the base package registering its own blocks
-		constexpr const char* testBlockNames[] = { "grass", "dirt", "stone", "path", "wood", "leaf", "rock" };
-		constexpr int testBlockVariants = 4;
-
-		// Which chunks the renderer holds, as the lowest corner of a box of 8 by 4 by 8. Centred on the
-		// origin, so the ground runs 64 m out each way and from 32 m below to 32 m above
-		constexpr IVec3 terrainRegionMin = { -4, -2, -4 };
-		constexpr IVec3 terrainRegionSize = { 8, 4, 8 };
-
-		// Everything here is hard coded because there is no scene description yet, which is the
-		// point at which these stop being lists. There are fewer models than instances because
-		// the two sponges share one
-		constexpr int sceneModelCount = 8;
-
-		// What an entity's model name means here, as an index into the models LoadScene uploads. A
-		// stand-in for a model registry, which arrives once packages carry their own assets
+		// What an entity's model name means here. A stand-in for a model registry, which arrives once
+		// packages carry their own assets
 		struct NamedModel
 		{
 			std::string_view name;
@@ -120,52 +106,36 @@ namespace solar
 		};
 
 		constexpr NamedModel namedModels[] = {
-			{ "base:figure", 1 },
-			{ "base:menger", 2 },
+			{ "base:character", CHARACTER },
+			{ "base:menger", MENGER },
+			{ "base:block_outline", BLOCK_OUTLINE },
 		};
 
-		// A 5 by 5 of ground with the detailed patch taking the middle, then the three props.
-		// What the scene asks for, not what it gets - the placement is bounded by
-		// maxInstances and reports if it had to drop any
-		constexpr int sceneInstancesWanted = 29;
+		// How often the model files are checked for having been written. Often enough to feel
+		// immediate, rarely enough that the cost of asking the OS never matters
+		constexpr float hotReloadInterval = 0.25f;
+
+		// The block types the ground uses, each drawn from the four variants generate_blocks.py
+		// writes into game/base/assets/blocks. A stand-in for the base package registering its own blocks
+		constexpr const char* testBlockNames[] = { "grass", "dirt", "stone", "path", "wood", "leaf", "rock" };
+		constexpr int testBlockVariants = 4;
+
+		// Which chunks the renderer holds, as the lowest corner of a box of 16 by 4 by 16. Centred on the
+		// origin, so the ground runs 64 m out each way and from 16 m below to 16 m above
+		constexpr IVec3 terrainRegionMin = { -8, -2, -8 };
+		constexpr IVec3 terrainRegionSize = { 16, 4, 16 };
 
 		constexpr int cameraPresetCount = 6;
 		constexpr int modelCount = 2;
 
-		// Both models offer the same four now. The car also had a 50 voxel version, built so the
-		// step past 40 could be judged rather than argued about - that question is settled and it
-		// is no longer loaded. The file is still in assets if it is ever wanted again
-		constexpr int maxDensityCount = 4;
-
 		constexpr const char* modelNames[modelCount] = { "Shapes", "Car" };
-		constexpr int densityCounts[modelCount] = { 4, 4 };
 
-		constexpr const char* densityNames[modelCount][maxDensityCount] = {
-			{ "40", "30", "20", "10" },
-			{ "40", "30", "20", "10" }
+		// The test props, both at the world density
+		constexpr const char* modelPaths[modelCount] = {
+			"game/base/assets/entities/shapes.vox",
+			"game/base/assets/entities/car.vox",
 		};
-
-		// The same numbers again as values, because voxel size is what the renderer needs and a
-		// label is what the panel needs
-		constexpr int densityValues[modelCount][maxDensityCount] = {
-			{ 40, 30, 20, 10 },
-			{ 40, 30, 20, 10 }
-		};
-
-		constexpr const char* modelPaths[modelCount][maxDensityCount] = {
-			{
-				"assets/models/test/density_40.vox",
-				"assets/models/test/density_30.vox",
-				"assets/models/test/density_20.vox",
-				"assets/models/test/density_10.vox",
-			},
-			{
-				"assets/models/test/car_40.vox",
-				"assets/models/test/car_30.vox",
-				"assets/models/test/car_20.vox",
-				"assets/models/test/car_10.vox",
-			},
-		};
+		constexpr float testModelVoxelSize = 1.0f / 40.0f;
 
 		// Presets are described by the vertical extent they frame, because that is what is actually
 		// being chosen. The distance then falls out of it and the field of view. A narrow field of
@@ -184,11 +154,6 @@ namespace solar
 			return MakeOrbitCamera(in_target, in_yawDegrees, in_pitchDegrees, distance, in_fovYDegrees);
 		}
 
-		bool SameCamera(const Camera& in_a, const Camera& in_b)
-		{
-			return in_a.position == in_b.position && in_a.yaw == in_b.yaw && in_a.pitch == in_b.pitch && in_a.fovY == in_b.fovY;
-		}
-
 		// Latched, so holding a key toggles once rather than once a frame
 		bool Pressed(input::Key in_key, bool& inout_wasDown)
 		{
@@ -198,6 +163,22 @@ namespace solar
 			inout_wasDown = down;
 
 			return pressed;
+		}
+
+		// The nearest multiple of in_step, or the angle itself when turning is free
+		// The nearest step, nudged by the offset when that step looks straight along the grid. Diagonals
+		// are left exact because they already cut across it
+		float SnapAngle(float in_degrees, float in_step, float in_offset)
+		{
+			if (in_step <= 0.0f)
+			{
+				return in_degrees;
+			}
+
+			const float snapped = std::round(in_degrees / in_step) * in_step;
+			const bool alongGrid = std::fabs(std::remainder(snapped, 90.0f)) < 0.01f;
+
+			return alongGrid ? snapped + in_offset : snapped;
 		}
 
 		// Built on first use rather than at namespace scope, because the angles go through sin and
@@ -222,17 +203,24 @@ namespace solar
 	Error DebugClient::Initialize(Renderer& inout_renderer, world::Terrain& inout_terrain)
 	{
 		camera = CameraPresets()[0].camera;
+		shownYaw = follow.yawDegrees;
+		shownPitch = follow.pitchDegrees;
 
+		debugUi.isPanelVisible = &isPanelVisible;
 		debugUi.camera = &camera;
+		debugUi.followPlayer = &followPlayer;
+		debugUi.follow = &follow;
+		debugUi.cameraPresets = CameraPresets();
+		debugUi.cameraPresetCount = cameraPresetCount;
 		debugUi.shading = &shading;
 		debugUi.lights = &lights;
 		debugUi.atmosphere = &atmosphere;
+		debugUi.startBenchmark = &startBenchmarkRequested;
+		debugUi.showTestProps = &showTestProps;
 		debugUi.modelIndex = &modelIndex;
-		debugUi.densityIndex = &densityIndex;
-		debugUi.cameraPresets = CameraPresets();
-		debugUi.cameraPresetCount = cameraPresetCount;
 		debugUi.modelNames = modelNames;
 		debugUi.modelCount = modelCount;
+		debugUi.regenerateTerrain = &regenerateRequested;
 
 		// Loaded here rather than on the first Update, so a missing asset fails at startup with a
 		// clear message instead of giving us a black first frame
@@ -244,7 +232,6 @@ namespace solar
 		}
 
 		appliedModelIndex = modelIndex;
-		appliedDensityIndex = densityIndex;
 
 		return LoadTerrain(inout_renderer, inout_terrain);
 	}
@@ -266,7 +253,7 @@ namespace solar
 			for (int variant = 0; variant < testBlockVariants; ++variant)
 			{
 				const int index = type * testBlockVariants + variant;
-				const std::string path = std::string("game/base/blocks/") + testBlockNames[type] + "_" + std::to_string(variant) + ".vox";
+				const std::string path = std::string("game/base/assets/blocks/") + testBlockNames[type] + "_" + std::to_string(variant) + ".vox";
 
 				if (voxel::ImportVoxFile(path.c_str(), grids[index], palettes[index]) != Error::NONE)
 				{
@@ -338,26 +325,20 @@ namespace solar
 
 	Error DebugClient::LoadScene(Renderer& inout_renderer)
 	{
-		// A .vox file says nothing about how big a voxel is, so every density here comes from the
-		// code rather than from the data
 		const struct
 		{
 			const char* path;
 			float voxelSize;
-		} sources[sceneModelCount] = {
-			{ modelPaths[modelIndex][densityIndex], 1.0f / densityValues[modelIndex][densityIndex] },
-			{ figurePath, figureVoxelSize },
+		} sources[SCENE_MODEL_COUNT] = {
+			{ modelPaths[modelIndex], testModelVoxelSize },
+			{ characterPath, characterVoxelSize },
 			{ mengerPath, mengerVoxelSize },
-			{ patchPath, patchVoxelSize },
-			{ tilePaths[0], patchVoxelSize },
-			{ tilePaths[1], patchVoxelSize },
-			{ tilePaths[2], patchVoxelSize },
-			{ chunkPath, chunkVoxelSize }
+			{ blockOutlinePath, blockOutlineVoxelSize },
 		};
 
 		// Recorded before anything is read rather than after, so a file that fails to parse is not
 		// retried on every poll until it changes again
-		for (int index = 0; index < sceneModelCount; ++index)
+		for (int index = 0; index < SCENE_MODEL_COUNT; ++index)
 		{
 			watched[index].path = sources[index].path;
 			watched[index].loadedTime = 0;
@@ -368,14 +349,14 @@ namespace solar
 			watched[index].lastSeenTime = watched[index].loadedTime;
 		}
 
-		watchedCount = sceneModelCount;
+		watchedCount = SCENE_MODEL_COUNT;
 
 		// The grids have to outlive the upload, so they stay in scope until it has happened
-		voxel::VoxelGrid grids[sceneModelCount];
-		voxel::Palette palettes[sceneModelCount];
-		VoxelModel models[sceneModelCount];
+		voxel::VoxelGrid grids[SCENE_MODEL_COUNT];
+		voxel::Palette palettes[SCENE_MODEL_COUNT];
+		VoxelModel models[SCENE_MODEL_COUNT];
 
-		for (int index = 0; index < sceneModelCount; ++index)
+		for (int index = 0; index < SCENE_MODEL_COUNT; ++index)
 		{
 			if (voxel::ImportVoxFile(sources[index].path, grids[index], palettes[index]) != Error::NONE)
 			{
@@ -388,128 +369,76 @@ namespace solar
 			models[index].voxelSize = sources[index].voxelSize;
 		}
 
-		const Error uploadError = inout_renderer.SetVoxelModels(models, sceneModelCount);
+		const Error uploadError = inout_renderer.SetVoxelModels(models, SCENE_MODEL_COUNT);
 
 		if (uploadError != Error::NONE)
 		{
 			return uploadError;
 		}
 
-		// Ground first, then everything standing on it. Positions are hand placed against the
-		// patch rather than derived, because the patch is a fixed mock-up and not a real scene
-		int next = 0;
+		sceneInstanceCount = 0;
 
-		// Every placement goes through this, so changing tileReach can only drop instances rather
-		// than write past the array. The count then comes from what was actually placed instead of
-		// from a constant that has to be kept in step by hand
-		const auto place = [this, &next](const VoxelInstance& in_instance)
+		if (showTestProps)
 		{
-			if (next < maxInstances)
-			{
-				sceneInstances[next++] = in_instance;
-			}
-		};
-
-		for (int gz = -tileReach; gz <= tileReach; ++gz)
-		{
-			for (int gx = -tileReach; gx <= tileReach; ++gx)
-			{
-				if (placeMockGround == false)
-				{
-					continue;
-				}
-
-				if (gx == 0 && gz == 0)
-				{
-					place({ .position = { 0.0f, patchBase, 0.0f }, .model = 3 });
-					continue;
-				}
-
-				// Scattered rather than regular, so the trees and outcrops do not land on a grid
-				const int scatter = (gx * 7 + gz * 13 + 64) % 11;
-				const int tile = scatter < 2 ? 2 : (scatter < 5 ? 1 : 0);
-
-				place({
-					.position = { gx * tileSize, tileBase, gz * tileSize },
-					.yaw = glm::radians(90.0f * (scatter % 4)),
-					.model = 4 + tile,
-				});
-			}
+			// The car park's test model, and a figure stood off the end of it for scale
+			sceneInstances[sceneInstanceCount++] = { .position = { 0.0f, 0.0f, 0.0f }, .yaw = glm::radians(5.0f), .model = TEST_MODEL };
+			sceneInstances[sceneInstanceCount++] = { .position = { -2.2f, 0.0f, -0.9f }, .yaw = glm::radians(20.0f), .model = CHARACTER };
+			sceneInstances[sceneInstanceCount++] = { .position = { 2.2f, 0.0f, -1.0f }, .model = MENGER };
 		}
 
-		// On the path, which runs across the middle of the patch
-		place({ .position = { 0.0f, 0.0f, 0.0f }, .yaw = glm::radians(5.0f), .model = 0 });
-
-		// Stood off the end of the car, between it and the hut
-		place({
-			.position = { -2.2f, 0.0f, -0.9f },
-			.yaw = glm::radians(20.0f),
-			.model = 1,
-		});
-
-		place({ .position = { 2.2f, 0.0f, -1.0f }, .model = 2 });
-
-		// Around chunk (0, 0, 0), which runs from the origin to 16 m on each axis
-		place({ .position = { 8.0f, 0.0f, 8.0f }, .model = 7 });
-
-		sceneInstanceCount = next;
-
-		// Without the mock ground the scene wants fewer than it says, so only counts with it
-		const int wanted = placeMockGround ? sceneInstancesWanted : sceneInstancesWanted - tileCount;
-
-		if (next < wanted)
-		{
-			SOLAR_LOG_WARN(
-				RENDER,
-				"The scene wanted {} instances but only {} fit, so some of it is missing",
-				wanted, next
-			);
-		}
+		appliedShowTestProps = showTestProps;
 
 		return Error::NONE;
 	}
 
-	void DebugClient::StartBenchmark()
+	void DebugClient::StartBenchmark(bool in_quitAfter)
 	{
 		followPlayer = false;
+		quitAfterBenchmark = in_quitAfter;
 		camera = CameraPresets()[0].camera;
 		benchmark.Start();
 	}
 
-	world::CharacterCommand DebugClient::SamplePlayerCommand()
+	bool DebugClient::ConsumeRegenerateRequest()
+	{
+		const bool requested = regenerateRequested;
+		regenerateRequested = false;
+
+		return requested;
+	}
+
+	player::Input DebugClient::SamplePlayerInput()
 	{
 		// Counted whether or not it is used, so a press made while flying does not jump on return
 		const bool jumpPressed = input::ConsumePresses(input::Key::SPACE) > 0;
 
-		if (followPlayer == false || benchmark.IsRunning() || input::IsUiCapturingKeyboard())
+		player::Input sampled;
+		sampled.viewYaw = glm::radians(shownYaw);
+		sampled.cursorOnBlock = cursorOnBlock;
+
+		if (cursorOnBlock)
 		{
-			return {};
+			sampled.cursorPoint = cursorHit.point;
+			sampled.cursorNormal = { static_cast<double>(cursorHit.normal[0]), static_cast<double>(cursorHit.normal[1]), static_cast<double>(cursorHit.normal[2]) };
 		}
 
-		// Forward is wherever the camera faces, flattened onto the ground
-		const float yaw = glm::radians(followYaw);
-		const double forwardX = glm::sin(yaw);
-		const double forwardZ = -glm::cos(yaw);
+		if (followPlayer == false || benchmark.IsRunning() || input::IsUiCapturingKeyboard())
+		{
+			return sampled;
+		}
 
-		double ahead = 0.0;
-		double across = 0.0;
+		if (input::IsKeyDown(input::Key::W)) { sampled.forward += 1.0f; }
+		if (input::IsKeyDown(input::Key::S)) { sampled.forward -= 1.0f; }
+		if (input::IsKeyDown(input::Key::D)) { sampled.right += 1.0f; }
+		if (input::IsKeyDown(input::Key::A)) { sampled.right -= 1.0f; }
 
-		if (input::IsKeyDown(input::Key::W)) { ahead += 1.0; }
-		if (input::IsKeyDown(input::Key::S)) { ahead -= 1.0; }
-		if (input::IsKeyDown(input::Key::D)) { across += 1.0; }
-		if (input::IsKeyDown(input::Key::A)) { across -= 1.0; }
+		sampled.jump = jumpPressed || input::IsKeyDown(input::Key::SPACE);
+		sampled.sprint = input::IsKeyDown(input::Key::LEFT_SHIFT);
 
-		// Right is forward turned a quarter clockwise seen from above
-		world::CharacterCommand command;
-		command.moveX = forwardX * ahead - forwardZ * across;
-		command.moveZ = forwardZ * ahead + forwardX * across;
-		command.jump = jumpPressed || input::IsKeyDown(input::Key::SPACE);
-		command.sprint = input::IsKeyDown(input::Key::LEFT_SHIFT);
-
-		return command;
+		return sampled;
 	}
 
-	void DebugClient::Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, const Player& in_player, float in_deltaTime, float in_alpha)
+	void DebugClient::UpdateDebugKeys()
 	{
 		// Typing "1" into a panel field used to toggle smooth normals as well. The latches are
 		// still updated while a panel has the keyboard, so releasing a key over a text field does
@@ -550,19 +479,9 @@ namespace solar
 			// clang-format on
 		}
 
-		if (keyboardFree)
+		if (input::ConsumePresses(input::Key::F1) > 0 && keyboardFree)
 		{
-			// Presets do not need latching because holding the key just keeps reapplying the same
-			// camera. The rest are panel only
-			if (input::IsKeyDown(input::Key::NUM_5)) { camera = CameraPresets()[0].camera; }
-			if (input::IsKeyDown(input::Key::NUM_6)) { camera = CameraPresets()[1].camera; }
-
-			// The same model resampled at several densities, so switching between them changes
-			// voxels per metre and nothing else
-			if (input::IsKeyDown(input::Key::NUM_7)) { densityIndex = 0; }
-			if (input::IsKeyDown(input::Key::NUM_8)) { densityIndex = 1; }
-			if (input::IsKeyDown(input::Key::NUM_9)) { densityIndex = 2; }
-			if (input::IsKeyDown(input::Key::NUM_0)) { densityIndex = 3; }
+			isPanelVisible = !isPanelVisible;
 		}
 
 		if (input::ConsumePresses(input::Key::F) > 0 && keyboardFree)
@@ -570,32 +489,41 @@ namespace solar
 			followPlayer = !followPlayer;
 			SOLAR_LOG_INFO(CORE, "{}", followPlayer ? "Following the player" : "Flying freely");
 		}
+	}
 
-		// A preset or an edit from the panel changed the camera since the follow camera set it, which
-		// can only mean someone wants to look from there
-		if (followPlayer && hasFollowHeight && SameCamera(camera, followedCamera) == false)
+	void DebugClient::Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, const world::Terrain& in_terrain, const ModuleRuntime& in_modules, float in_deltaTime, float in_alpha)
+	{
+		if (startBenchmarkRequested)
 		{
-			followPlayer = false;
+			startBenchmarkRequested = false;
+			StartBenchmark(false);
 		}
 
-		const Vec2 look = UpdateLook(inout_window);
+		UpdateDebugKeys();
+
+		// Consumed every frame whoever uses it, so motion from before a drag or a look does not arrive as
+		// a jump when one starts. It is reported with the cursor visible as well
+		const Vec2 mouseDelta = input::ConsumeMouseDelta();
+		const bool isLookingNow = UpdateLook(inout_window);
 
 		if (benchmark.IsRunning())
 		{
 			benchmark.Update(in_deltaTime, shading);
 		}
-		else if (followPlayer && in_player.IsSpawned())
+		else if (followPlayer && player::GetControlled().IsValid())
 		{
-			UpdateFollowCamera(look, in_player, in_deltaTime, in_alpha);
+			UpdateFollowCamera(mouseDelta, in_entities, in_deltaTime, in_alpha);
 		}
 		else
 		{
-			UpdateFlyCamera(look, in_deltaTime);
+			UpdateFlyCamera(isLookingNow ? mouseDelta : Vec2(0.0f), in_deltaTime);
 		}
 
+		UpdateCursor(inout_window, in_terrain);
 		UpdateSelection(inout_renderer);
 		UpdateHotReload(inout_renderer, in_deltaTime);
 		BuildInstances(in_entities, in_alpha);
+		UpdateReadouts(in_entities, in_terrain, in_modules);
 
 		inout_renderer.SetShadingSettings(shading);
 		inout_renderer.SetLightSettings(lights);
@@ -639,12 +567,18 @@ namespace solar
 			});
 		});
 	}
-	Vec2 DebugClient::UpdateLook(Window& inout_window)
+
+	bool DebugClient::UpdateLook(Window& inout_window)
 	{
-		// A look already underway continues regardless of what the UI thinks, because relative
-		// mouse mode hides the cursor and ImGui's idea of where it is stops being meaningful.
-		// Only starting one yields, which is what stops a right-drag on a panel grabbing the view
-		const bool wantsLook = input::IsMouseButtonDown(input::MouseButton::RIGHT) && (isLooking || input::IsUiCapturingMouse() == false);
+		// The fly camera looks while the right button is held, the follow camera while Alt is, with no
+		// button needed. A look already underway continues regardless of what the UI thinks, because
+		// relative mouse mode hides the cursor and ImGui's idea of where it is stops being meaningful. Only
+		// starting one yields, which is what stops a right-drag on a panel or Alt typed into a field
+		// grabbing the view
+		const bool following = followPlayer && player::GetControlled().IsValid();
+		const bool flyLook = following == false && input::IsMouseButtonDown(input::MouseButton::RIGHT) && (isLooking || input::IsUiCapturingMouse() == false);
+		const bool followLook = following && input::IsKeyDown(input::Key::LEFT_ALT) && (isLooking || input::IsUiCapturingKeyboard() == false);
+		const bool wantsLook = flyLook || followLook;
 
 		if (wantsLook != isLooking)
 		{
@@ -652,31 +586,126 @@ namespace solar
 			inout_window.SetRelativeMouseMode(isLooking);
 		}
 
-		// Consumed every frame whether we're looking or not, so motion from while the button was
-		// up doesn't arrive as a jump when it goes down
-		const Vec2 mouseDelta = input::ConsumeMouseDelta();
-
-		return isLooking ? mouseDelta : Vec2(0.0f);
+		return isLooking;
 	}
 
-	void DebugClient::UpdateFollowCamera(const Vec2& in_look, const Player& in_player, float in_deltaTime, float in_alpha)
+	void DebugClient::UpdateFollowCamera(const Vec2& in_mouseDelta, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha)
 	{
-		followYaw += glm::degrees(in_look.x * lookSensitivity);
-		followPitch = glm::clamp(followPitch - glm::degrees(in_look.y * lookSensitivity), minFollowPitch, maxFollowPitch);
+		const bool mouseFree = input::IsUiCapturingMouse() == false;
+		const bool keyboardFree = input::IsUiCapturingKeyboard() == false;
 
-		if (input::IsUiCapturingKeyboard() == false)
+		// Holding Alt turns the camera by moving the mouse or a finger on a trackpad, with the cursor hidden
+		// (see UpdateLook). A middle drag does the same with the cursor showing
+		const bool middleDrag = input::IsMouseButtonDown(input::MouseButton::MIDDLE) && (isOrbiting || mouseFree);
+		const bool wantsOrbit = isLooking || middleDrag;
+
+		if (wantsOrbit)
 		{
-			const float zoom = std::exp(followZoomRate * in_deltaTime);
+			follow.yawDegrees += glm::degrees(in_mouseDelta.x * lookSensitivity);
+			follow.pitchDegrees -= glm::degrees(in_mouseDelta.y * lookSensitivity);
 
-			if (input::IsKeyDown(input::Key::Q)) { followExtent *= zoom; }
-			if (input::IsKeyDown(input::Key::E)) { followExtent /= zoom; }
-
-			followExtent = glm::clamp(followExtent, minFollowExtent, maxFollowExtent);
+			// Followed exactly while dragging, so the view stays under the hand
+			shownYaw = follow.yawDegrees;
+			shownPitch = follow.pitchDegrees;
 		}
 
-		const DVec3 position = in_player.GetDrawnPosition(in_alpha);
+		isOrbiting = wantsOrbit;
 
-		// Eased by the same fraction per second at any frame rate
+		const float step = follow.turnStepDegrees > 0.0f ? follow.turnStepDegrees : 45.0f;
+
+		// Counted whether or not the keyboard is free, so a press typed into a panel is not saved up. The
+		// arrows are only ever looked at while held
+		const int turnsRight = input::ConsumePresses(input::Key::E);
+		const int turnsLeft = input::ConsumePresses(input::Key::Q);
+		(void)input::ConsumePresses(input::Key::LEFT);
+		(void)input::ConsumePresses(input::Key::RIGHT);
+		(void)input::ConsumePresses(input::Key::UP);
+		(void)input::ConsumePresses(input::Key::DOWN);
+
+		float turn = 0.0f;
+		float tilt = 0.0f;
+
+		if (keyboardFree)
+		{
+			// Q and E jump a whole step, gliding there. Like the arrows, E swings the camera round to the
+			// right of the player, which is a smaller yaw
+			if (turnsRight != turnsLeft)
+			{
+				follow.yawDegrees = SnapAngle(follow.yawDegrees + step * static_cast<float>(turnsLeft - turnsRight), step, follow.turnOffsetDegrees);
+			}
+
+			// Right swings the camera round to the right of the player, which turns the view left, and up
+			// lifts the camera higher, so it looks down more steeply
+			turn = (input::IsKeyDown(input::Key::LEFT) ? 1.0f : 0.0f) - (input::IsKeyDown(input::Key::RIGHT) ? 1.0f : 0.0f);
+			tilt = (input::IsKeyDown(input::Key::DOWN) ? 1.0f : 0.0f) - (input::IsKeyDown(input::Key::UP) ? 1.0f : 0.0f);
+
+			const float zoom = std::exp(zoomPerSecond * in_deltaTime);
+
+			if (input::IsKeyDown(input::Key::Z)) { follow.extent /= zoom; }
+			if (input::IsKeyDown(input::Key::X)) { follow.extent *= zoom; }
+		}
+
+		// The arrows move the view directly, both the angle asked for and the one shown, so there is no
+		// easing to wait for and it stops exactly where they are let go
+		const float response = 1.0f - std::exp(-keyResponse * in_deltaTime);
+		keyTurnRate += (turn * keyTurnSpeed - keyTurnRate) * response;
+		keyTiltRate += (tilt * keyTiltSpeed - keyTiltRate) * response;
+
+		follow.yawDegrees += keyTurnRate * in_deltaTime;
+		shownYaw += keyTurnRate * in_deltaTime;
+		follow.pitchDegrees += keyTiltRate * in_deltaTime;
+		shownPitch += keyTiltRate * in_deltaTime;
+
+		// Read every frame so scrolling over a panel is not saved up for when the cursor leaves it
+		const Vec2 scroll = input::ConsumeScroll();
+		const float pinch = input::ConsumePinch();
+
+		if (mouseFree)
+		{
+			follow.extent *= std::exp(-scroll.y * zoomPerNotch);
+
+			if (pinch > 0.0f)
+			{
+				follow.extent /= pinch;
+			}
+
+			// A trackpad swipe sideways builds up until it is enough for one turn, so a little drift in a
+			// vertical scroll never turns the camera
+			sinceSidewaysScroll = scroll.x != 0.0f ? 0.0f : sinceSidewaysScroll + in_deltaTime;
+			sidewaysScroll = sinceSidewaysScroll > sidewaysScrollTimeout ? 0.0f : sidewaysScroll + scroll.x;
+
+			if (std::fabs(sidewaysScroll) >= scrollPerTurn)
+			{
+				follow.yawDegrees = SnapAngle(follow.yawDegrees + std::copysign(step, sidewaysScroll), step, follow.turnOffsetDegrees);
+				sidewaysScroll = 0.0f;
+			}
+		}
+
+		follow.extent = glm::clamp(follow.extent, minFollowExtent, maxFollowExtent);
+		follow.pitchDegrees = glm::clamp(follow.pitchDegrees, minFollowPitch, maxFollowPitch);
+		shownPitch = glm::clamp(shownPitch, minFollowPitch, maxFollowPitch);
+		follow.fovYDegrees = glm::clamp(follow.fovYDegrees, 1.0f, 90.0f);
+
+		// Kept within a turn of zero, moving the shown yaw with it so nothing visibly jumps
+		const float wrapped = std::remainder(follow.yawDegrees, 360.0f);
+		shownYaw += wrapped - follow.yawDegrees;
+		follow.yawDegrees = wrapped;
+
+		// A step from Q, E or a swipe glides there, by the same fraction per second at any frame rate, the
+		// short way round
+		const float easing = 1.0f - std::exp(-turnRate * in_deltaTime);
+		shownYaw += std::remainder(follow.yawDegrees - shownYaw, 360.0f) * easing;
+		shownPitch += (follow.pitchDegrees - shownPitch) * easing;
+
+		world::Transform followed;
+
+		if (in_entities.GetDrawnTransform(player::GetControlled(), in_alpha, followed) == false)
+		{
+			return;
+		}
+
+		const DVec3& position = followed.position;
+
 		if (hasFollowHeight == false)
 		{
 			followHeight = position.y;
@@ -691,14 +720,23 @@ namespace solar
 			static_cast<float>(position.z),
 		};
 
-		const float distance = OrbitDistanceForExtent(followExtent, camera.fovY);
+		const float distance = OrbitDistanceForExtent(follow.extent, glm::radians(follow.fovYDegrees));
 
-		camera = MakeOrbitCamera(target, followYaw, followPitch, distance, glm::degrees(camera.fovY));
-		followedCamera = camera;
+		camera = MakeOrbitCamera(target, shownYaw, shownPitch, distance, follow.fovYDegrees);
 	}
 
 	void DebugClient::UpdateFlyCamera(const Vec2& in_look, float in_deltaTime)
 	{
+		// Read so nothing builds up while flying to arrive when following again
+		(void)input::ConsumeScroll();
+		(void)input::ConsumePinch();
+		(void)input::ConsumePresses(input::Key::Q);
+		(void)input::ConsumePresses(input::Key::E);
+		(void)input::ConsumePresses(input::Key::LEFT);
+		(void)input::ConsumePresses(input::Key::RIGHT);
+		(void)input::ConsumePresses(input::Key::UP);
+		(void)input::ConsumePresses(input::Key::DOWN);
+
 		camera.yaw += in_look.x * lookSensitivity;
 		camera.pitch -= in_look.y * lookSensitivity;
 
@@ -708,9 +746,7 @@ namespace solar
 
 		const CameraBasis basis = GetCameraBasis(camera);
 
-		const float speed = input::IsKeyDown(input::Key::LEFT_SHIFT)
-			? fastSpeed
-			: walkSpeed;
+		const float speed = input::IsKeyDown(input::Key::LEFT_SHIFT) ? fastFlySpeed : flySpeed;
 
 		Vec3 move = { 0.0f, 0.0f, 0.0f };
 
@@ -730,6 +766,88 @@ namespace solar
 		{
 			camera.position += normalize(move) * speed * in_deltaTime;
 		}
+	}
+
+	void DebugClient::UpdateCursor(Window& inout_window, const world::Terrain& in_terrain)
+	{
+		cursorOnBlock = false;
+
+		int width = 0;
+		int height = 0;
+		inout_window.GetSize(width, height);
+
+		// Nothing under a panel, or under a cursor that is hidden for looking
+		if (width <= 0 || height <= 0 || isLooking || input::IsUiCapturingMouse())
+		{
+			return;
+		}
+
+		// The ray through the cursor, built as the renderer builds a pixel's: across the view by the
+		// field of view, scaled by the window's shape. The scene fills the whole window, so the window's
+		// own size is the right one to measure the cursor against
+		const Vec2 cursor = input::GetCursorPosition();
+		const float aspect = static_cast<float>(width) / static_cast<float>(height);
+		const float tanHalf = glm::tan(camera.fovY * 0.5f);
+		const float ndcX = 2.0f * cursor.x / static_cast<float>(width) - 1.0f;
+		const float ndcY = 1.0f - 2.0f * cursor.y / static_cast<float>(height);
+
+		const CameraBasis basis = GetCameraBasis(camera);
+		const Vec3 direction = basis.forward + basis.right * (ndcX * tanHalf * aspect) + basis.up * (ndcY * tanHalf);
+
+		const DVec3 origin = { camera.position.x, camera.position.y, camera.position.z };
+
+		cursorOnBlock = world::RaycastBlocks(in_terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, cursorHit);
+	}
+
+	void DebugClient::UpdateReadouts(const world::EntityStore& in_entities, const world::Terrain& in_terrain, const ModuleRuntime& in_modules)
+	{
+		debugUi.isBenchmarking = benchmark.IsRunning();
+		debugUi.instanceCount = GetInstanceCount();
+
+		const world::Entity controlled = player::GetControlled();
+		debugUi.hasPlayer = in_entities.IsAlive(controlled);
+
+		if (debugUi.hasPlayer)
+		{
+			const world::CharacterState state = in_entities.GetCharacterState(controlled);
+
+			debugUi.playerPosition = in_entities.GetTransform(controlled).position;
+			debugUi.playerVelocity = state.velocity;
+			debugUi.playerOnGround = state.onGround;
+		}
+
+		debugUi.cursorOnBlock = cursorOnBlock;
+
+		if (cursorOnBlock)
+		{
+			const world::BlockEntry entry = in_terrain.GetBlock(cursorHit.block[0], cursorHit.block[1], cursorHit.block[2]);
+			cursorBlockName = in_terrain.GetBlockTypeName(world::BlockTypeOf(entry));
+
+			std::copy(std::begin(cursorHit.block), std::end(cursorHit.block), std::begin(debugUi.cursorBlock));
+			debugUi.cursorBlockName = cursorBlockName.c_str();
+			debugUi.cursorDistance = cursorHit.distance;
+		}
+
+		debugUi.seed = in_terrain.GetSeed();
+		debugUi.chunkCount = 0;
+		in_terrain.ForEachChunk([this](const world::ChunkCoord&, const world::Chunk&)
+		{
+			++debugUi.chunkCount;
+		});
+		debugUi.entityCount = in_entities.GetAliveCount();
+
+		moduleReadouts.resize(static_cast<size_t>(in_modules.GetModuleCount()));
+
+		for (int index = 0; index < in_modules.GetModuleCount(); ++index)
+		{
+			const ModuleRuntime::ModuleStatus status = in_modules.GetModuleStatus(index);
+
+			// The runtime keeps the name for as long as it exists, and it is loaded with a C string
+			moduleReadouts[static_cast<size_t>(index)] = { .name = status.name.data(), .isRunning = status.isRunning, .buildCount = status.buildCount };
+		}
+
+		debugUi.modules = moduleReadouts.data();
+		debugUi.moduleCount = static_cast<int>(moduleReadouts.size());
 	}
 
 	void DebugClient::UpdateHotReload(Renderer& inout_renderer, float in_deltaTime)
@@ -781,15 +899,12 @@ namespace solar
 
 	void DebugClient::UpdateSelection(Renderer& inout_renderer)
 	{
-		// Models do not all offer the same densities, so the panel is told which list applies
-		// before it draws and the index is kept inside it
-		debugUi.densityNames = densityNames[modelIndex];
-		debugUi.densityCount = densityCounts[modelIndex];
+		modelIndex = glm::clamp(modelIndex, 0, modelCount - 1);
 
-		densityIndex = glm::clamp(densityIndex, 0, densityCounts[modelIndex] - 1);
-		debugUi.density = static_cast<float>(densityValues[modelIndex][densityIndex]);
+		const bool modelChanged = modelIndex != appliedModelIndex;
+		const bool shownChanged = showTestProps != appliedShowTestProps;
 
-		if (modelIndex == appliedModelIndex && densityIndex == appliedDensityIndex)
+		if (modelChanged == false && shownChanged == false)
 		{
 			return;
 		}
@@ -797,18 +912,11 @@ namespace solar
 		if (LoadScene(inout_renderer) == Error::NONE)
 		{
 			appliedModelIndex = modelIndex;
-			appliedDensityIndex = densityIndex;
-
-			SOLAR_LOG_INFO(
-				RENDER,
-				"{} at {} voxels per metre",
-				modelNames[modelIndex], densityNames[modelIndex][densityIndex]
-			);
 		}
 		else
 		{
 			modelIndex = appliedModelIndex;
-			densityIndex = appliedDensityIndex;
+			showTestProps = appliedShowTestProps;
 		}
 	}
 }
