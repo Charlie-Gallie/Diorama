@@ -24,49 +24,15 @@ namespace solar
 {
 	namespace
 	{
-		// The internal height aimed for. The actual value is the divisor of the
-		// window height nearest to this, so the upscale is a whole number of
-		// pixels and still fills the screen. Fair view size is guaranteed by the
-		// camera covering a fixed extent in world units, not by this being fixed.
-		constexpr int preferredInternalHeight = 720;
-
-		// Which whole-number upscale puts the internal height nearest the preferred one.
+		// The height the scene is rendered at on every screen, so a voxel covers the same number of
+		// pixels whatever the monitor. The camera covers a fixed vertical angle, so the view is the
+		// same size everywhere too. A window shorter than this renders at its own height instead,
+		// because scaling down would throw away rendered detail as speckle.
 		//
-		// Rounding the ratio instead - round(windowHeight / preferred) - is not the same thing and
-		// leans the wrong way, because windowHeight / scale falls off non-linearly. A 974 line
-		// window gives a ratio of 1.35, which rounds to 1 and renders all 974 lines natively, when
-		// 487 is nearer to 720 and costs a quarter of the pixels. So each candidate is measured by
-		// the height it actually produces
-		int PickInternalScale(int in_windowHeight)
-		{
-			int scale = 1;
-			int bestDistance = SDL_abs(in_windowHeight - preferredInternalHeight);
-
-			// The height falls monotonically as the scale rises, so its distance from the preferred
-			// height falls and then rises. The first candidate no better than the best so far is
-			// past the turn, and a tie keeps the lower scale and the sharper image
-			for (int candidate = 2;; ++candidate)
-			{
-				const int height = in_windowHeight / candidate;
-
-				if (height < 1)
-				{
-					break;
-				}
-
-				const int distance = SDL_abs(height - preferredInternalHeight);
-
-				if (distance >= bestDistance)
-				{
-					break;
-				}
-
-				bestDistance = distance;
-				scale = candidate;
-			}
-
-			return scale;
-		}
+		// This used to be whichever whole-number divisor of the window height came nearest, which kept
+		// the upscale exact but rendered a 1080 line screen at 540 lines, where a third more voxels than
+		// pixels turned the finest detail into speckle. The present pass now upscales by any ratio
+		constexpr int preferredInternalHeight = 720;
 
 		// Float rather than UNORM so lighting is not clamped at 1.0. Without the headroom the
 		// three light terms have to sum under one, which forces a weak key and loses the warm
@@ -1617,10 +1583,11 @@ namespace solar
 			return;
 		}
 
-		const int scale = PickInternalScale(static_cast<int>(swapchainHeight));
-
-		const int targetHeight = SDL_max(1, static_cast<int>(swapchainHeight) / scale);
-		const int targetWidth = SDL_max(1, static_cast<int>(swapchainWidth) / scale);
+		// The width follows the window's shape, so every screen pixel is scaled by the same amount on
+		// both axes, give or take the rounding of a single column
+		const int windowHeight = SDL_max(1, static_cast<int>(swapchainHeight));
+		const int targetHeight = SDL_min(windowHeight, preferredInternalHeight);
+		const int targetWidth = SDL_max(1, static_cast<int>(static_cast<int64_t>(swapchainWidth) * targetHeight / windowHeight));
 
 		if (EnsureSceneTexture(targetWidth, targetHeight) == false)
 		{
@@ -1736,8 +1703,7 @@ namespace solar
 			SDL_EndGPURenderPass(scenePass);
 		}
 
-		// Pass 2: upscale to the swapchain by a whole number of pixels, then the UI
-		// on top at full resolution.
+		// Pass 2: upscale to the swapchain, then the UI on top at full resolution.
 		{
 			SDL_GPUColorTargetInfo target{};
 			target.texture = swapchainTexture;
@@ -1747,17 +1713,9 @@ namespace solar
 
 			SDL_GPURenderPass* presentPass = SDL_BeginGPURenderPass(commandBuffer, &target, 1, nullptr);
 
-			const int scaledWidth = sceneWidth * scale;
-			const int scaledHeight = sceneHeight * scale;
-
-			// Floored to whole pixels. A viewport starting on a half pixel offsets the whole
-			// nearest-neighbour fetch by half a texel, which makes some upscaled voxel blocks a
-			// pixel wider than their neighbours - the exact artefact the integer scale avoids
 			SDL_GPUViewport viewport{};
-			viewport.x = static_cast<float>((static_cast<int>(swapchainWidth) - scaledWidth) / 2);
-			viewport.y = static_cast<float>((static_cast<int>(swapchainHeight) - scaledHeight) / 2);
-			viewport.w = static_cast<float>(scaledWidth);
-			viewport.h = static_cast<float>(scaledHeight);
+			viewport.w = static_cast<float>(swapchainWidth);
+			viewport.h = static_cast<float>(swapchainHeight);
 			viewport.min_depth = 0.0f;
 			viewport.max_depth = 1.0f;
 
@@ -1767,11 +1725,19 @@ namespace solar
 			binding.texture = gpu->sceneTexture.Get();
 			binding.sampler = gpu->nearestSampler.Get();
 
-			const Vec4 presentData = {
-				static_cast<float>(sceneWidth),
-				static_cast<float>(sceneHeight),
-				lights.exposure,
-				shading.heatmap != ShadingSettings::Heatmap::OFF ? 1.0f : 0.0f,
+			const Vec4 presentData[] = {
+				{
+					static_cast<float>(sceneWidth),
+					static_cast<float>(sceneHeight),
+					lights.exposure,
+					shading.heatmap != ShadingSettings::Heatmap::OFF ? 1.0f : 0.0f,
+				},
+				{
+					static_cast<float>(swapchainWidth),
+					static_cast<float>(swapchainHeight),
+					0.0f,
+					0.0f,
+				},
 			};
 
 			SDL_PushGPUFragmentUniformData(commandBuffer, 0, &presentData, sizeof(presentData));

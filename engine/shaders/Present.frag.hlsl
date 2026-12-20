@@ -1,6 +1,7 @@
 cbuffer PresentData : register(b0, space3)
 {
 	float4 sceneSize; // xy scene texture size in texels, z exposure, w 1 when the scene is a debug view to show as it is
+	float4 outputSize; // xy window size in pixels
 };
 
 Texture2D sceneTexture : register(t0, space2);
@@ -64,22 +65,40 @@ float3 DitherToEightBit(float3 in_colour, int2 in_texel)
 	return in_colour + noise / 255.0f;
 }
 
+// One texel, exposed and tonemapped. A debug view such as the heatmap is already a colour scale,
+// which exposure and the curve would bend
+float3 MappedTexel(int2 in_texel)
+{
+	const int2 size = (int2)sceneSize.xy;
+	const float3 scene = sceneTexture.Load(int3(clamp(in_texel, int2(0, 0), size - 1), 0)).rgb;
+
+	return sceneSize.w > 0.5f ? saturate(scene) : TonemapAces(scene * sceneSize.z);
+}
+
 float4 main(PSInput in_input) : SV_Target
 {
-	// An exact texel fetch rather than a sample: the viewport already scales by a
-	// whole number of pixels, so there is nothing to filter between.
-	const int2 size = (int2)sceneSize.xy;
-	const int2 texel = clamp((int2)floor(in_input.uv * sceneSize.xy), int2(0, 0), size - 1);
+	// Nearest neighbour, except in the one screen pixel that straddles the edge between two texels,
+	// which takes each in proportion to how much of it each covers. By any ratio that keeps every
+	// texel the same apparent size, where plain nearest neighbour at 1.5x would draw texels one and
+	// two pixels wide in turn and make them shimmer as the camera moves. At a whole-number scale
+	// the weights all come out 0 or 1, so 2x and 3x stay exactly as sharp as a plain fetch.
+	//
+	// Worked in texel units. A screen pixel spans pixelSize texels, and the box from its left edge
+	// to its right edge decides how much of the texel to the right of a boundary it covers
+	const float2 pixelSize = min(sceneSize.xy / outputSize.xy, 1.0f);
+	const float2 position = in_input.uv * sceneSize.xy - 0.5f * pixelSize;
+	const float2 first = floor(position);
+	const float2 weight = saturate((position - first - (1.0f - pixelSize)) / pixelSize);
 
-	const float3 scene = sceneTexture.Load(int3(texel, 0)).rgb;
+	const int2 texel = (int2)first;
 
-	// Tonemapping after the upscale rather than before it is exact, not an approximation, because
-	// the fetch above is a nearest texel - every pixel of an upscaled block holds the same value,
-	// so a per-pixel curve gives the same answer either side of the scale.
-	// That stops being true the moment anything filters between texels here
-	// A debug view such as the heatmap is already a colour scale, which exposure and the curve would bend
-	const float3 mapped = sceneSize.w > 0.5f ? saturate(scene) : TonemapAces(scene * sceneSize.z);
+	// Tonemapped before blending rather than after, so a whole texel comes out exactly as it did
+	// with a plain fetch and only the edge pixels are a mixture. Blended in linear light, since an
+	// edge pixel shows the light from both texels at once
+	const float3 top = lerp(MappedTexel(texel), MappedTexel(texel + int2(1, 0)), weight.x);
+	const float3 bottom = lerp(MappedTexel(texel + int2(0, 1)), MappedTexel(texel + int2(1, 1)), weight.x);
+	const float3 mapped = lerp(top, bottom, weight.y);
 
 	// Dithered last, once the value is in the encoding that actually gets rounded
-	return float4(DitherToEightBit(LinearToSrgb(mapped), texel), 1.0f);
+	return float4(DitherToEightBit(LinearToSrgb(mapped), (int2)floor(in_input.uv * sceneSize.xy)), 1.0f);
 }
