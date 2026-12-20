@@ -24,10 +24,22 @@ set(CMAKE_EXE_LINKER_FLAGS_SHIPPING "${CMAKE_EXE_LINKER_FLAGS_RELEASE} /debug")
 set(CMAKE_SHARED_LINKER_FLAGS_DEVELOPMENT "${CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO}") # SDL3.dll
 set(CMAKE_SHARED_LINKER_FLAGS_SHIPPING "${CMAKE_SHARED_LINKER_FLAGS_RELEASE} /debug")
 
+set(CMAKE_MODULE_LINKER_FLAGS_DEVELOPMENT "${CMAKE_MODULE_LINKER_FLAGS_RELWITHDEBINFO}") # Native game modules
+
 set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "ProgramDatabase")
 
 # Executables and DLLs share one directory per config so SDL3.dll sits next to client.exe
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+# Builds the game's modules as native libraries instead of WebAssembly, so Visual Studio's debugger can
+# step through them. Set by the windows-x64-native preset, which has its own build folder and no Shipping.
+# The engine and ImGui become shared libraries here, so modules call into the same engine the game runs
+option(SOLAR_NATIVE_MODULES "Build modules natively, for debugging them" OFF)
+
+if(SOLAR_NATIVE_MODULES)
+    # Static libraries linked into a shared one have to be position independent on Linux and macOS
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
 
 include(FetchContent)
 FetchContent_Declare(SDL3
@@ -76,7 +88,16 @@ FetchContent_MakeAvailable(SDL3 imgui spdlog glm pfr)
 add_library(pfr INTERFACE)
 target_include_directories(pfr SYSTEM INTERFACE "${pfr_SOURCE_DIR}/include")
 
-add_library(imgui STATIC
+# Shared in the native setup, where both the engine and devtools are separate binaries that use it. As two
+# static copies they would each have their own ImGui, and devtools would draw into one never set up
+if(SOLAR_NATIVE_MODULES)
+    add_library(imgui SHARED)
+    set_target_properties(imgui PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+else()
+    add_library(imgui STATIC)
+endif()
+
+target_sources(imgui PRIVATE
     "${imgui_SOURCE_DIR}/imgui.cpp"
     "${imgui_SOURCE_DIR}/imgui_draw.cpp"
     "${imgui_SOURCE_DIR}/imgui_tables.cpp"
@@ -156,8 +177,13 @@ FetchContent_Declare(wasi_sdk
     URL_HASH SHA256=${wasi_sdk_sha256_${solar_host}}
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
 
-# Neither has a CMakeLists.txt, so this only downloads them
-FetchContent_MakeAvailable(wasmtime wasi_sdk)
+# Neither has a CMakeLists.txt, so this only downloads them. The native setup compiles no WebAssembly,
+# so it skips the large one
+FetchContent_MakeAvailable(wasmtime)
+
+if(NOT SOLAR_NATIVE_MODULES)
+    FetchContent_MakeAvailable(wasi_sdk)
+endif()
 
 # On Windows the DLL is used rather than the static library, which was built against the release
 # C runtime and would clash with the debug one in Debug builds. Untested on Linux and macOS
@@ -198,8 +224,9 @@ target_compile_definitions(solar_flags INTERFACE
     # The validation layers slow every frame down, so frame times are only representative with this off
     SOLAR_GPU_VALIDATION_ENABLED=$<IF:$<CONFIG:Shipping>,0,1>
 
-    # Saving a module's source rebuilds it while the game runs. Needs the source tree and the compiler, so never shipped
-    SOLAR_MODULE_REBUILD_ENABLED=$<IF:$<CONFIG:Shipping>,0,1>
+    # Saving a module's source rebuilds it while the game runs. Needs the source tree and the compiler, so never
+    # shipped. Not for native modules, since Windows locks a loaded library and the debugger locks its symbols
+    SOLAR_MODULE_REBUILD_ENABLED=$<IF:$<OR:$<CONFIG:Shipping>,$<BOOL:${SOLAR_NATIVE_MODULES}>>,0,1>
 )
 
 # --- Warnings ---
@@ -235,25 +262,32 @@ add_custom_target(game_assets ALL
 set(SOLAR_MODULE_BUILD_DIR "${CMAKE_BINARY_DIR}/game")
 set(SOLAR_MODULE_OUTPUT_DIR "${SOLAR_MODULE_BUILD_DIR}/out")
 
-include(ExternalProject)
-ExternalProject_Add(game_modules
-    SOURCE_DIR "${CMAKE_SOURCE_DIR}/game"
-    BINARY_DIR "${SOLAR_MODULE_BUILD_DIR}"
-    CMAKE_GENERATOR Ninja
-    CMAKE_ARGS
-        "-DCMAKE_TOOLCHAIN_FILE=${wasi_sdk_SOURCE_DIR}/share/cmake/wasi-sdk-p1.cmake"
-        "-DWASI_SDK_PREFIX=${wasi_sdk_SOURCE_DIR}"
-        "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
-        "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${SOLAR_MODULE_OUTPUT_DIR}"
-        "-DSOLAR_GLM_INCLUDE_DIR=${glm_SOURCE_DIR}"
-        -DCMAKE_BUILD_TYPE=Release
-    BUILD_COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${SOLAR_MODULE_BUILD_DIR}" -P "${CMAKE_SOURCE_DIR}/game/BuildLocked.cmake"
-    BUILD_ALWAYS TRUE
-    INSTALL_COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
-        "${SOLAR_MODULE_OUTPUT_DIR}"
-        "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game"
-)
+if(NOT SOLAR_NATIVE_MODULES)
+    include(ExternalProject)
+    ExternalProject_Add(game_modules
+        SOURCE_DIR "${CMAKE_SOURCE_DIR}/game"
+        BINARY_DIR "${SOLAR_MODULE_BUILD_DIR}"
+        CMAKE_GENERATOR Ninja
+        CMAKE_ARGS
+            "-DCMAKE_TOOLCHAIN_FILE=${wasi_sdk_SOURCE_DIR}/share/cmake/wasi-sdk-p1.cmake"
+            "-DWASI_SDK_PREFIX=${wasi_sdk_SOURCE_DIR}"
+            "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+            "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${SOLAR_MODULE_OUTPUT_DIR}"
+            "-DSOLAR_GLM_INCLUDE_DIR=${glm_SOURCE_DIR}"
+            -DCMAKE_BUILD_TYPE=Release
+        BUILD_COMMAND "${CMAKE_COMMAND}" "-DBUILD_DIR=${SOLAR_MODULE_BUILD_DIR}" -P "${CMAKE_SOURCE_DIR}/game/BuildLocked.cmake"
+        BUILD_ALWAYS TRUE
+        INSTALL_COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
+            "${SOLAR_MODULE_OUTPUT_DIR}"
+            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game"
+    )
+endif()
 
 add_subdirectory(engine)
 add_subdirectory(devtools)
 add_subdirectory(apps/client)
+
+# Native modules are ordinary targets of this build, linking the engine directly
+if(SOLAR_NATIVE_MODULES)
+    add_subdirectory(game)
+endif()

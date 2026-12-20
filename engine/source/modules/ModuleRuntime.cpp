@@ -73,27 +73,9 @@ namespace solar
 
 			return in_error.message();
 		}
-
-		// Whatever a module does while this exists is done as in_owner, so the entities it spawns are
-		// known to be its own
-		struct OwnerScope
-		{
-			explicit OwnerScope(world::OwnerId in_owner) :
-				previous(world::GetCurrentOwner())
-			{
-				world::SetCurrentOwner(in_owner);
-			}
-
-			~OwnerScope() { world::SetCurrentOwner(previous); }
-
-			OwnerScope(const OwnerScope&) = delete;
-			OwnerScope& operator=(const OwnerScope&) = delete;
-
-			world::OwnerId previous;
-		};
 	}
 
-	struct ModuleRuntime::WasmtimeState
+	struct ModuleRuntime::State
 	{
 		// Compiles modules to native code. Declared first so it is destroyed last
 		wasmtime::Engine engine{ MakeConfig() };
@@ -237,7 +219,7 @@ namespace solar
 			const world::OwnerId owner = entities->AddOwner(fileName);
 
 			{
-				OwnerScope scope(owner);
+				world::OwnerScope scope(owner);
 
 				for (const std::optional<LifecycleFunc>& func : { initialize, onInit })
 				{
@@ -316,7 +298,7 @@ namespace solar
 
 	Error ModuleRuntime::Initialize(world::EntityStore& inout_entities)
 	{
-		state = std::make_unique<WasmtimeState>();
+		state = std::make_unique<State>();
 		state->entities = &inout_entities;
 
 		state->epochClock = std::jthread([&engine = state->engine](std::stop_token in_stop)
@@ -375,7 +357,7 @@ namespace solar
 
 		if (state->running.has_value() && state->running->onTick.has_value() && state->isStopped == false)
 		{
-			OwnerScope scope(state->running->owner);
+			world::OwnerScope scope(state->running->owner);
 
 			StartCallTimer(state->running->store.context());
 			auto called = state->running->onTick->call(state->running->store.context(), {});

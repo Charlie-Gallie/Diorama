@@ -8,6 +8,12 @@
 			"architecture": { "value": "x64", "strategy": "external" },
 			"toolset": { "value": "host=x64", "strategy": "external" },
 			"displayName": "Windows x64 (Ninja Multi-Config)"
+		},
+		{
+			"name": "windows-x64-native",
+			"inherits": "windows-x64",
+			"displayName": "Windows x64, native modules for debugging",
+			"cacheVariables": { "SOLAR_NATIVE_MODULES": "ON" }
 		}
 	],
 	"buildPresets": [
@@ -28,6 +34,18 @@
 			"displayName": "Shipping",
 			"configurePreset": "windows-x64",
 			"configuration": "Shipping"
+		},
+		{
+			"name": "debug-native",
+			"displayName": "Debug, native modules",
+			"configurePreset": "windows-x64-native",
+			"configuration": "Debug"
+		},
+		{
+			"name": "development-native",
+			"displayName": "Development, native modules",
+			"configurePreset": "windows-x64-native",
+			"configuration": "Development"
 		}
 	]
 }

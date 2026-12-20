@@ -120,4 +120,21 @@ namespace solar::world
 	void SetCurrentStore(EntityStore* in_store);
 	void SetCurrentOwner(OwnerId in_owner);
 	OwnerId GetCurrentOwner();
+
+	// Whatever runs while this exists is done as in_owner, so the entities it spawns are known to be its own
+	struct OwnerScope
+	{
+		explicit OwnerScope(OwnerId in_owner) :
+			previous(GetCurrentOwner())
+		{
+			SetCurrentOwner(in_owner);
+		}
+
+		~OwnerScope() { SetCurrentOwner(previous); }
+
+		OwnerScope(const OwnerScope&) = delete;
+		OwnerScope& operator=(const OwnerScope&) = delete;
+
+		OwnerId previous;
+	};
 }

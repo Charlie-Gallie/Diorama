@@ -16,7 +16,10 @@ namespace solar
 	// engine functions it is given, so a broken or hostile one cannot reach anything else.
 	//
 	// Holds one module for now, and swaps in a new build whenever its file changes. Wasmtime is
-	// kept behind WasmtimeState so it never appears outside ModuleRuntime.cpp
+	// kept behind State so it never appears outside ModuleRuntime.cpp.
+	//
+	// The native setup, for debugging modules in Visual Studio, builds ModuleRuntimeNative.cpp instead,
+	// which loads each module as a native library with no sandbox and no reloading
 	class ModuleRuntime
 	{
 	public:
@@ -37,8 +40,8 @@ namespace solar
 		void Tick();
 
 	private:
-		struct WasmtimeState;
-		std::unique_ptr<WasmtimeState> state;
+		struct State;
+		std::unique_ptr<State> state;
 
 #if SOLAR_MODULE_REBUILD_ENABLED
 		ModuleBuilder builder;

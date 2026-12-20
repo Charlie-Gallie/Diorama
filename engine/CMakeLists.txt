@@ -1,4 +1,14 @@
-add_library(solar_engine STATIC
+# Shared in the native setup, so the game and its native modules call one engine with one set of state.
+# Every function is exported there, which is what lets a native module call the engine's declarations
+# directly, as a .wasm module does through the module API
+if(SOLAR_NATIVE_MODULES)
+	add_library(solar_engine SHARED)
+	set_target_properties(solar_engine PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+else()
+	add_library(solar_engine STATIC)
+endif()
+
+target_sources(solar_engine PRIVATE
 	"source/DebugClient.cpp"
 	"source/Engine.cpp"
 	"source/platform/Window.cpp"
@@ -12,12 +22,19 @@ add_library(solar_engine STATIC
 	"source/core/Filesystem.cpp"
 	"source/voxel/VoxImport.cpp"
 	"source/render/ImGuiLayer.cpp"
-	"source/modules/ModuleRuntime.cpp"
 	"source/modules/ModuleBuilder.cpp"
 	"source/modules/ModuleApi.cpp"
 	"source/world/EntityStore.cpp"
 	"source/world/World.cpp"
 )
+
+# Native modules are loaded as libraries, with none of the WebAssembly runtime's sandboxing or reloading
+if(SOLAR_NATIVE_MODULES)
+	target_sources(solar_engine PRIVATE "source/modules/ModuleRuntimeNative.cpp")
+else()
+	target_sources(solar_engine PRIVATE "source/modules/ModuleRuntime.cpp")
+endif()
+
 add_library(solar::engine ALIAS solar_engine)
 
 target_include_directories(solar_engine PUBLIC include)
@@ -39,6 +56,11 @@ target_compile_definitions(solar_engine PRIVATE
 	$<$<NOT:$<CONFIG:Shipping>>:SOLAR_MODULE_BUILD_DIR=\"${SOLAR_MODULE_BUILD_DIR}\">
 	$<$<NOT:$<CONFIG:Shipping>>:SOLAR_MODULE_OUTPUT_DIR=\"${SOLAR_MODULE_OUTPUT_DIR}\">
 )
+
+# What a native module's file ends in on this platform, such as .dll
+if(SOLAR_NATIVE_MODULES)
+	target_compile_definitions(solar_engine PRIVATE SOLAR_NATIVE_MODULE_SUFFIX=\"${CMAKE_SHARED_MODULE_SUFFIX}\")
+endif()
 
 # PUBLIC: feature flags must be identical in every target that links the engine
 target_link_libraries(solar_engine PUBLIC solar::flags)

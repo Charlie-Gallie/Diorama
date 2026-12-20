@@ -6,11 +6,14 @@
 
 // How a function crosses the boundary depends on what the module is built for, so that is decided
 // here and nowhere else. A WebAssembly module names its exports in the binary, and the attribute for
-// that is the same in any compiler targeting WebAssembly on any platform
+// that is the same in any compiler targeting WebAssembly on any platform. A native module, built only
+// for debugging, is an ordinary shared library exporting the same names
 #if defined(__wasm__)
 	#define SOLAR_MODULE_EXPORT(name) __attribute__((export_name(#name)))
+#elif defined(_WIN32)
+	#define SOLAR_MODULE_EXPORT(name) __declspec(dllexport)
 #else
-	#error "Modules are only built for WebAssembly so far. A native build for debugging would add its own definitions here"
+	#define SOLAR_MODULE_EXPORT(name) __attribute__((visibility("default")))
 #endif
 
 // Functions the engine calls. A module defines whichever it needs as an ordinary global function, such
