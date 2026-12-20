@@ -15,8 +15,8 @@ namespace solar
 	// Runs game code compiled to WebAssembly. A module can only touch its own memory and the
 	// engine functions it is given, so a broken or hostile one cannot reach anything else.
 	//
-	// Holds one module for now, and swaps in a new build whenever its file changes. Wasmtime is
-	// kept behind State so it never appears outside ModuleRuntime.cpp.
+	// Each module has its own memory and is swapped for a new build whenever its file changes, without
+	// disturbing the others. Wasmtime is kept behind State so it never appears outside ModuleRuntime.cpp.
 	//
 	// The native setup, for debugging modules in Visual Studio, builds ModuleRuntimeNative.cpp instead,
 	// which loads each module as a native library with no sandbox and no reloading
@@ -36,7 +36,7 @@ namespace solar
 		// and then watched, so the next good build loads by itself without restarting
 		[[nodiscard]] Error Load(const char* in_name);
 
-		// Calls the module's OnTick, then reloads it if its file has changed
+		// Calls every module's OnTick in the order they were loaded, then reloads any whose file has changed
 		void Tick();
 
 	private:

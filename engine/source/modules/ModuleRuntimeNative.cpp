@@ -7,7 +7,9 @@
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_loadso.h>
 
+#include <memory>
 #include <string>
+#include <vector>
 
 // Modules built as native libraries rather than WebAssembly, so the debugger can step through them like
 // any other code. For development only: a native module has no sandbox and can do anything the game can,
@@ -25,25 +27,32 @@ namespace solar
 
 	struct ModuleRuntime::State
 	{
-		State() = default;
-
-		~State()
+		// One loaded library, unloaded when it goes
+		struct Module
 		{
-			if (library != nullptr)
-			{
-				SDL_UnloadObject(library);
-			}
-		}
+			Module() = default;
 
-		State(const State&) = delete;
-		State& operator=(const State&) = delete;
+			~Module()
+			{
+				if (library != nullptr)
+				{
+					SDL_UnloadObject(library);
+				}
+			}
+
+			Module(const Module&) = delete;
+			Module& operator=(const Module&) = delete;
+
+			SDL_SharedObject* library = nullptr;
+			EntryFunc onTick = nullptr;
+			world::OwnerId owner = world::engineOwner;
+			std::string fileName;
+		};
 
 		world::EntityStore* entities = nullptr;
 
-		SDL_SharedObject* library = nullptr;
-		EntryFunc onTick = nullptr;
-		world::OwnerId owner = world::engineOwner;
-		std::string fileName;
+		// Behind pointers so a module stays where it is as more are loaded
+		std::vector<std::unique_ptr<Module>> modules;
 	};
 
 	ModuleRuntime::ModuleRuntime() = default;
@@ -60,10 +69,11 @@ namespace solar
 	Error ModuleRuntime::Load(const char* in_name)
 	{
 		SOLAR_ASSERT(state != nullptr, "Load called before Initialize");
-		SOLAR_ASSERT(state->library == nullptr, "Only one module is supported so far");
+
+		State::Module& module = *state->modules.emplace_back(std::make_unique<State::Module>());
 
 		// The build puts them beside the executable, in a folder per package as with .wasm files
-		state->fileName = std::string(in_name) + SOLAR_NATIVE_MODULE_SUFFIX;
+		module.fileName = std::string(in_name) + SOLAR_NATIVE_MODULE_SUFFIX;
 
 		const char* basePath = SDL_GetBasePath();
 
@@ -73,28 +83,28 @@ namespace solar
 			return Error::MODULE_FAILURE;
 		}
 
-		const std::string path = std::string(basePath) + "game/" + state->fileName;
+		const std::string path = std::string(basePath) + "game/" + module.fileName;
 
-		state->library = SDL_LoadObject(path.c_str());
+		module.library = SDL_LoadObject(path.c_str());
 
-		if (state->library == nullptr)
+		if (module.library == nullptr)
 		{
 			SOLAR_LOG_ERR(MODULES, "Could not load {}: {}", path, SDL_GetError());
 			return Error::MODULE_FAILURE;
 		}
 
 		// Either may be left out, as with a .wasm. SDL logs nothing for a missing one, so it is not an error
-		const EntryFunc onInit = reinterpret_cast<EntryFunc>(SDL_LoadFunction(state->library, "OnInit"));
-		state->onTick = reinterpret_cast<EntryFunc>(SDL_LoadFunction(state->library, "OnTick"));
-		state->owner = state->entities->AddOwner(state->fileName);
+		const EntryFunc onInit = reinterpret_cast<EntryFunc>(SDL_LoadFunction(module.library, "OnInit"));
+		module.onTick = reinterpret_cast<EntryFunc>(SDL_LoadFunction(module.library, "OnTick"));
+		module.owner = state->entities->AddOwner(module.fileName);
 
 		if (onInit != nullptr)
 		{
-			world::OwnerScope scope(state->owner);
+			world::OwnerScope scope(module.owner);
 			onInit();
 		}
 
-		SOLAR_LOG_INFO(MODULES, "Started {} natively, with no sandbox", state->fileName);
+		SOLAR_LOG_INFO(MODULES, "Started {} natively, with no sandbox", module.fileName);
 
 		return Error::NONE;
 	}
@@ -103,10 +113,13 @@ namespace solar
 	{
 		SOLAR_ASSERT(state != nullptr, "Tick called before Initialize");
 
-		if (state->onTick != nullptr)
+		for (const std::unique_ptr<State::Module>& module : state->modules)
 		{
-			world::OwnerScope scope(state->owner);
-			state->onTick();
+			if (module->onTick != nullptr)
+			{
+				world::OwnerScope scope(module->owner);
+				module->onTick();
+			}
 		}
 	}
 }

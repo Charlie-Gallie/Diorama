@@ -20,6 +20,7 @@
 #include <tuple>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace solar
 {
@@ -97,16 +98,24 @@ namespace solar
 			world::OwnerId owner = world::engineOwner;
 		};
 
-		std::optional<Running> running;
+		// One loaded module, and the file it is watched through
+		struct Module
+		{
+			std::optional<Running> running;
 
-		// Set when the running module traps, and cleared by the next build that starts
-		bool isStopped = false;
+			// Set when the running build traps, and cleared by the next build that starts
+			bool isStopped = false;
 
-		// Where the module is read from, and just its file name for messages, since the path can be long
-		std::string path;
-		std::string fileName;
-		int64_t loadedTime = 0;
-		int64_t lastSeenTime = 0;
+			// Where the module is read from, and just its file name for messages, since the path can be long
+			std::string path;
+			std::string fileName;
+			int64_t loadedTime = 0;
+			int64_t lastSeenTime = 0;
+		};
+
+		// Behind pointers so a module stays where it is as more are loaded
+		std::vector<std::unique_ptr<Module>> modules;
+
 		int ticksSincePoll = 0;
 
 		// Moves Wasmtime's clock on, which is what a call's time limit is counted in. Declared after the
@@ -115,7 +124,7 @@ namespace solar
 
 		// Looks up a function the module may or may not define. Leaving one out is fine, but one
 		// defined with the wrong signature is an error, since calling it would be meaningless
-		Error FindLifecycleFunc(wasmtime::Instance& in_instance, wasmtime::Store::Context in_context, std::string_view in_name, std::optional<LifecycleFunc>& out_func)
+		static Error FindLifecycleFunc(const Module& in_module, wasmtime::Instance& in_instance, wasmtime::Store::Context in_context, std::string_view in_name, std::optional<LifecycleFunc>& out_func)
 		{
 			out_func.reset();
 
@@ -130,7 +139,7 @@ namespace solar
 
 			if (func == nullptr)
 			{
-				SOLAR_LOG_ERR(MODULES, "{} exports {} as something other than a function", fileName, in_name);
+				SOLAR_LOG_ERR(MODULES, "{} exports {} as something other than a function", in_module.fileName, in_name);
 				return Error::INVALID_DATA;
 			}
 
@@ -138,7 +147,7 @@ namespace solar
 
 			if (!typed)
 			{
-				SOLAR_LOG_ERR(MODULES, "{} defines {}, but it has to take nothing and return nothing", fileName, in_name);
+				SOLAR_LOG_ERR(MODULES, "{} defines {}, but it has to take nothing and return nothing", in_module.fileName, in_name);
 				return Error::INVALID_DATA;
 			}
 
@@ -147,13 +156,15 @@ namespace solar
 			return Error::NONE;
 		}
 
-		// Compiles and starts the module at path. Whatever was running is only replaced once the new
+		// Compiles and starts a module from its file. Whatever was running is only replaced once the new
 		// build has started cleanly, so a broken build leaves the old one running
-		Error Start()
+		Error Start(Module& inout_module)
 		{
+			const std::string& fileName = inout_module.fileName;
+
 			filesystem::Buffer file;
 
-			if (filesystem::ReadFile(path.c_str(), file) != Error::NONE)
+			if (filesystem::ReadFile(inout_module.path.c_str(), file) != Error::NONE)
 			{
 				return Error::FILESYSTEM_FAILURE;
 			}
@@ -209,9 +220,9 @@ namespace solar
 			std::optional<LifecycleFunc> onInit;
 			std::optional<LifecycleFunc> onTick;
 
-			if (FindLifecycleFunc(instance, store.context(), "_initialize", initialize) != Error::NONE ||
-				FindLifecycleFunc(instance, store.context(), "OnInit", onInit) != Error::NONE ||
-				FindLifecycleFunc(instance, store.context(), "OnTick", onTick) != Error::NONE)
+			if (FindLifecycleFunc(inout_module, instance, store.context(), "_initialize", initialize) != Error::NONE ||
+				FindLifecycleFunc(inout_module, instance, store.context(), "OnInit", onInit) != Error::NONE ||
+				FindLifecycleFunc(inout_module, instance, store.context(), "OnTick", onTick) != Error::NONE)
 			{
 				return Error::INVALID_DATA;
 			}
@@ -244,52 +255,45 @@ namespace solar
 
 			// The new build has made its own, so the old build's go. Both changes land at the end of this
 			// tick, so nothing is ever drawn with neither or both
-			if (running.has_value())
+			if (inout_module.running.has_value())
 			{
-				entities->DestroyOwnedBy(running->owner);
+				entities->DestroyOwnedBy(inout_module.running->owner);
 			}
 
-			running.emplace(std::move(store), onTick, owner);
-			isStopped = false;
+			inout_module.running.emplace(std::move(store), onTick, owner);
+			inout_module.isStopped = false;
 
 			SOLAR_LOG_INFO(MODULES, "Started {}", fileName);
 
 			return Error::NONE;
 		}
 
-		void Poll()
+		void Poll(Module& inout_module)
 		{
-			if (path.empty() || ++ticksSincePoll < ticksBetweenPolls)
-			{
-				return;
-			}
-
-			ticksSincePoll = 0;
-
 			int64_t time = 0;
 
-			if (filesystem::GetModifiedTime(path.c_str(), time) != Error::NONE)
+			if (filesystem::GetModifiedTime(inout_module.path.c_str(), time) != Error::NONE)
 			{
 				return;
 			}
 
 			// Restarted only once a changed file has stopped changing. A build writes the file in
 			// pieces, so acting on the first poll that notices risks reading half of one
-			const bool settled = time != loadedTime && time == lastSeenTime;
+			const bool settled = time != inout_module.loadedTime && time == inout_module.lastSeenTime;
 
-			lastSeenTime = time;
+			inout_module.lastSeenTime = time;
 
 			if (settled == false)
 			{
 				return;
 			}
 
-			loadedTime = time;
+			inout_module.loadedTime = time;
 
-			SOLAR_LOG_INFO(MODULES, "{} changed on disk, restarting it", fileName);
+			SOLAR_LOG_INFO(MODULES, "{} changed on disk, restarting it", inout_module.fileName);
 
 			// A build that fails to start has already said why, and whatever was running carries on
-			(void)Start();
+			(void)Start(inout_module);
 		}
 	};
 
@@ -332,42 +336,51 @@ namespace solar
 	{
 		SOLAR_ASSERT(state != nullptr, "Load called before Initialize");
 
-		state->fileName = std::string(in_name) + ".wasm";
+		State::Module& module = *state->modules.emplace_back(std::make_unique<State::Module>());
+
+		module.fileName = std::string(in_name) + ".wasm";
 
 		// Dev builds read straight from where the module build writes, so a module rebuilt while the
 		// game runs is seen without being copied anywhere. A shipped game finds them beside itself
 #if SOLAR_MODULE_REBUILD_ENABLED
-		state->path = std::string(SOLAR_MODULE_OUTPUT_DIR) + "/" + state->fileName;
+		module.path = std::string(SOLAR_MODULE_OUTPUT_DIR) + "/" + module.fileName;
 #else
-		state->path = "game/" + state->fileName;
+		module.path = "game/" + module.fileName;
 #endif
 
 		// Recorded before the file is read, so a module that fails to start is reported once and then
 		// left alone until it changes
-		state->loadedTime = 0;
-		(void)filesystem::GetModifiedTime(state->path.c_str(), state->loadedTime);
-		state->lastSeenTime = state->loadedTime;
+		module.loadedTime = 0;
+		(void)filesystem::GetModifiedTime(module.path.c_str(), module.loadedTime);
+		module.lastSeenTime = module.loadedTime;
 
-		return state->Start();
+		return state->Start(module);
 	}
 
 	void ModuleRuntime::Tick()
 	{
 		SOLAR_ASSERT(state != nullptr, "Tick called before Initialize");
 
-		if (state->running.has_value() && state->running->onTick.has_value() && state->isStopped == false)
+		// In the order they were loaded, so one module always sees what an earlier one did this tick
+		for (const std::unique_ptr<State::Module>& module : state->modules)
 		{
-			world::OwnerScope scope(state->running->owner);
+			if (module->running.has_value() == false || module->running->onTick.has_value() == false || module->isStopped)
+			{
+				continue;
+			}
 
-			StartCallTimer(state->running->store.context());
-			auto called = state->running->onTick->call(state->running->store.context(), {});
+			State::Running& running = *module->running;
+			world::OwnerScope scope(running.owner);
+
+			StartCallTimer(running.store.context());
+			auto called = running.onTick->call(running.store.context(), {});
 
 			// A trap is a bug in the module, such as reading outside its memory. It is stopped rather
 			// than called again every tick, and the next build that starts replaces it
 			if (!called)
 			{
-				SOLAR_LOG_ERR(MODULES, "{} stopped: {}", state->fileName, DescribeFailure(called.err()));
-				state->isStopped = true;
+				SOLAR_LOG_ERR(MODULES, "{} stopped: {}", module->fileName, DescribeFailure(called.err()));
+				module->isStopped = true;
 			}
 		}
 
@@ -375,6 +388,14 @@ namespace solar
 		builder.Update();
 #endif
 
-		state->Poll();
+		if (++state->ticksSincePoll >= ticksBetweenPolls)
+		{
+			state->ticksSincePoll = 0;
+
+			for (const std::unique_ptr<State::Module>& module : state->modules)
+			{
+				state->Poll(*module);
+			}
+		}
 	}
 }
