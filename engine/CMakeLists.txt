@@ -12,6 +12,7 @@ target_sources(solar_engine PRIVATE
 	"source/Benchmark.cpp"
 	"source/DebugClient.cpp"
 	"source/DebugSettings.cpp"
+	"source/SeeThrough.cpp"
 	"source/Engine.cpp"
 	"source/platform/Window.cpp"
 	"source/core/Assert.cpp"
@@ -98,6 +99,7 @@ set(SOLAR_SHADER_OUTPUT_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/shaders
 # Every shader rebuilds when any of these changes. dxc does report what it included, but this is
 # simpler than wiring that up and there are only a few
 set(SOLAR_SHADER_INCLUDES
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/Fullscreen.frag.hlsl"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/SceneShared.hlsli"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/TerrainDistance.hlsli"
 )
@@ -129,6 +131,8 @@ endfunction()
 
 solar_compile_shader("shaders/Fullscreen.vert.hlsl" vs_6_0 fullscreen_vert)
 solar_compile_shader("shaders/Fullscreen.frag.hlsl" ps_6_0 fullscreen_frag)
+solar_compile_shader("shaders/SceneBehind.frag.hlsl" ps_6_0 scene_behind)
+solar_compile_shader("shaders/FadedSurfaces.frag.hlsl" ps_6_0 faded_surfaces)
 solar_compile_shader("shaders/Present.frag.hlsl" ps_6_0 present_frag)
 solar_compile_shader("shaders/TerrainDistanceX.comp.hlsl" cs_6_0 terrain_distance_x)
 solar_compile_shader("shaders/TerrainDistanceY.comp.hlsl" cs_6_0 terrain_distance_y)
@@ -139,6 +143,8 @@ solar_compile_shader("shaders/TerrainDistanceZ.comp.hlsl" cs_6_0 terrain_distanc
 add_custom_target(solar_shaders DEPENDS
 	"${fullscreen_vert}"
 	"${fullscreen_frag}"
+	"${scene_behind}"
+	"${faded_surfaces}"
 	"${present_frag}"
 	"${terrain_distance_x}"
 	"${terrain_distance_y}"
@@ -152,6 +158,8 @@ add_dependencies(solar_engine solar_shaders)
 target_sources(solar_engine PRIVATE
 	"shaders/Fullscreen.vert.hlsl"
 	"shaders/Fullscreen.frag.hlsl"
+	"shaders/SceneBehind.frag.hlsl"
+	"shaders/FadedSurfaces.frag.hlsl"
 	"shaders/Present.frag.hlsl"
 	"shaders/TerrainDistanceX.comp.hlsl"
 	"shaders/TerrainDistanceY.comp.hlsl"
@@ -162,6 +170,8 @@ target_sources(solar_engine PRIVATE
 set_source_files_properties(
 	"shaders/Fullscreen.vert.hlsl"
 	"shaders/Fullscreen.frag.hlsl"
+	"shaders/SceneBehind.frag.hlsl"
+	"shaders/FadedSurfaces.frag.hlsl"
 	"shaders/Present.frag.hlsl"
 	"shaders/TerrainDistanceX.comp.hlsl"
 	"shaders/TerrainDistanceY.comp.hlsl"

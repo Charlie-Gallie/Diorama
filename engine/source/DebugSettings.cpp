@@ -68,6 +68,8 @@ namespace solar
 			SOLAR_VISIT_SETTING(follow.lookAheadStrength);
 			SOLAR_VISIT_SETTING(follow.cursorLean);
 			SOLAR_VISIT_SETTING(follow.cursorLeanStrength);
+			SOLAR_VISIT_SETTING(follow.seeThrough);
+			SOLAR_VISIT_SETTING(follow.seeThroughOpacity);
 
 			SOLAR_VISIT_SETTING(showTestProps);
 			SOLAR_VISIT_SETTING(modelIndex);

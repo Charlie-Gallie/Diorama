@@ -206,6 +206,12 @@ namespace solar
 		GpuDevice device;
 
 		GpuHandle<SDL_GPUGraphicsPipeline> graphicsPipeline;
+
+		// Used instead while something around the player has faded: what is behind that, then the faded
+		// surfaces over it
+		GpuHandle<SDL_GPUGraphicsPipeline> sceneBehindPipeline;
+		GpuHandle<SDL_GPUGraphicsPipeline> fadedSurfacesPipeline;
+
 		GpuHandle<SDL_GPUGraphicsPipeline> presentPipeline;
 
 		// The scene renders here at a fixed internal height, then is upscaled by a whole number
@@ -232,6 +238,11 @@ namespace solar
 
 		// The resident terrain: one block entry per texel, in slots of a chunk each
 		GpuHandle<SDL_GPUTexture> terrainBlockTexture;
+
+		// What the camera sees through around the player, uploaded only when it changes
+		GpuHandle<SDL_GPUTexture> seeThroughTexture;
+		GpuHandle<SDL_GPUTransferBuffer> seeThroughTransfer;
+		uint64_t seeThroughRevision = 0;
 
 		// The three passes that work out each air block's distance to the nearest solid one, after the
 		// block texture has changed, and the two volumes they hand their working between

@@ -1,5 +1,15 @@
 #include "SceneShared.hlsli"
 
+// This is compiled three times. 0 draws the scene as it is. While something around the player has faded, 1
+// draws what is behind that and 2 draws the faded surfaces on top. One shader doing both was more than
+// twice as slow, faded or not, because it needed so many registers that fewer pixels could be in flight
+#ifndef SEE_THROUGH_PASS
+	#define SEE_THROUGH_PASS 0
+#endif
+
+static const bool passesFaded = SEE_THROUGH_PASS == 1;
+static const bool drawsFaded = SEE_THROUGH_PASS == 2;
+
 cbuffer CameraData : register(b0, space3)
 {
 	float4 positionAndScale; // xyz camera position, w tan(fovY/2)
@@ -50,16 +60,22 @@ Texture3D<uint> blockPatterns : register(t2, space2);
 // texture's size, so the area held can follow the camera by rewriting slots
 Texture3D<uint> terrainBlocks : register(t3, space2);
 
+// What the camera sees through around the player, as SceneShared.hlsli describes
+Texture3D<uint> seeThroughCells : register(t4, space2);
+
 // SDL_GPU puts a fragment shader's storage buffers after its storage textures in the same set, so
 // these follow the volumes. Sized by the renderer, so nothing here bounds how many there are
-StructuredBuffer<ModelData> modelData : register(t4, space2);
-StructuredBuffer<InstanceData> instanceData : register(t5, space2);
-StructuredBuffer<float4> blockColours : register(t6, space2);
+StructuredBuffer<ModelData> modelData : register(t5, space2);
+StructuredBuffer<InstanceData> instanceData : register(t6, space2);
+StructuredBuffer<float4> blockColours : register(t7, space2);
 
 // What this pixel has cost so far, for the heatmap view. A static global is private to each
 // pixel, so counting needs no atomics, and it costs an add where it is bumped
 static uint traversalSteps = 0;
 static uint voxelReads = 0;
+
+// How far the first faded block this pixel looked through had faded
+static float passedFade = 0.0f;
 
 // Only has to be generous enough for the largest model. The fine bound, maxFineSteps, is per coarse
 // cell rather than per ray and lives with the cell size it depends on
@@ -289,6 +305,33 @@ uint TerrainBlock(int3 in_block)
 	return terrainBlocks.Load(int4(WrapSlot(ToWorldBlock(in_block), terrainSlots * chunkBlocks), 0));
 }
 
+static const int3 seeThroughSize = int3(seeThroughSizeX, seeThroughSizeY, seeThroughSizeZ);
+
+// Nothing faded and nothing covered outside the box
+uint SeeThroughCell(int3 in_block)
+{
+	const int3 fromMin = in_block - scene.seeThroughMin.xyz;
+
+	if (scene.seeThroughMin.w == 0 || any(fromMin < 0) || any(fromMin >= seeThroughSize))
+	{
+		return 0;
+	}
+
+	return seeThroughCells.Load(int4(fromMin, 0));
+}
+
+// How far a cell has faded, from 0 to 1
+float CellFade(uint in_cell)
+{
+	return (float)(in_cell & (uint)seeThroughFadeMask) / seeThroughFadeMask;
+}
+
+// How well the player sees into a cell, from 0 to 1
+float CellSeen(uint in_cell)
+{
+	return (float)((in_cell >> seeThroughSeenShift) & (uint)seeThroughSeenMask) / seeThroughSeenMask;
+}
+
 // The renderer has already picked each block's variant and written the pattern it is drawn with into
 // the entry, so this is only unpacking
 BlockPatternRef GetBlockPattern(uint in_entry)
@@ -344,6 +387,11 @@ uint PatternVoxel(BlockPatternRef in_pattern, int3 in_local)
 	const uint material = blockPatterns.Load(int4(in_pattern.corner + voxel, 0));
 
 	return material == 0 ? 0 : in_pattern.colourBase + material;
+}
+
+int3 BlockOfPoint(float3 in_point)
+{
+	return (int3)floor(in_point * ((float)voxelsPerMetre / blockVoxels));
 }
 
 uint SampleTerrainVoxel(int3 in_voxel)
@@ -729,7 +777,10 @@ TraceResult TraceGrid(Model in_model, float3 in_origin, float3 in_direction, flo
 //
 // in_origin is in metres from the origin chunk's corner, so the voxel coordinates here stay small and
 // exact however far the camera is from the world's origin
-TraceResult TraceTerrain(float3 in_origin, float3 in_direction, float in_tEnd)
+//
+// Anything before in_tStart is passed over, and in_skipFaded passes through every block that has begun
+// to fade
+TraceResult TraceTerrain(float3 in_origin, float3 in_direction, float in_tStart, float in_tEnd, bool in_skipFaded)
 {
 	TraceResult result;
 	result.material = 0;
@@ -751,7 +802,7 @@ TraceResult TraceTerrain(float3 in_origin, float3 in_direction, float in_tEnd)
 		return result;
 	}
 
-	const float tStart = max(box.tEnter, 0.0f);
+	const float tStart = max(box.tEnter, in_tStart);
 	const float tStop = min(box.tExit, in_tEnd);
 
 	const float3 voxelDelta = 1.0f / abs(direction);
@@ -772,7 +823,17 @@ TraceResult TraceTerrain(float3 in_origin, float3 in_direction, float in_tEnd)
 		const uint entry = TerrainBlock(block.cell);
 		const BlockPatternRef pattern = GetBlockPattern(entry);
 
-		if (pattern.solid)
+		bool isSolid = pattern.solid;
+
+		if (isSolid && in_skipFaded)
+		{
+			const float fade = CellFade(SeeThroughCell(block.cell));
+
+			isSolid = fade <= 0.0f;
+			passedFade = passedFade > 0.0f ? passedFade : fade;
+		}
+
+		if (isSolid)
 		{
 			const float blockExit = min(WalkExit(block), tStop);
 			const int3 blockCorner = block.cell * blockVoxels;
@@ -892,7 +953,9 @@ bool MissesInstanceSphere(int in_index, float3 in_origin, float3 in_direction, f
 // nearest one. A shadow ray only asks whether anything is in the way, so there is nothing to
 // gain from testing the instances behind an occluder it has already found. Only .hit is
 // meaningful in that mode - .t is wherever the search happened to stop
-SceneHit TraceScene(float3 in_origin, float3 in_direction, float in_maxDistance, bool in_anyHit)
+//
+// in_terrainStart and in_skipFaded are as for TraceTerrain. Instances never fade
+SceneHit TraceScene(float3 in_origin, float3 in_direction, float in_terrainStart, bool in_skipFaded, float in_maxDistance, bool in_anyHit)
 {
 	SceneHit result;
 	result.hit = false;
@@ -908,7 +971,7 @@ SceneHit TraceScene(float3 in_origin, float3 in_direction, float in_maxDistance,
 	// away every instance behind it before any of them is traversed
 	if (scene.counts.y > 0.5f)
 	{
-		const TraceResult terrain = TraceTerrain(in_origin, in_direction, result.t);
+		const TraceResult terrain = TraceTerrain(in_origin, in_direction, in_terrainStart, result.t, in_skipFaded);
 
 		if (terrain.material != 0)
 		{
@@ -1006,7 +1069,8 @@ static const float shadowBias = 0.002f;
 // because an instance beyond the view is turned away by its sphere and empty space is never walked
 static const float viewRange = 1000.0f;
 
-bool IsInShadow(float3 in_worldPoint, float3 in_worldNormal)
+// in_reach is how far the light has to travel to get here, for a room lit as if its roof were not there
+bool IsInShadow(float3 in_worldPoint, float3 in_worldNormal, float in_reach)
 {
 	// Started a little way along the ray rather than at the surface, so anything smaller than
 	// the skip cannot shadow itself. One ray is a yes or a no, so a feature whose shadow is
@@ -1020,7 +1084,7 @@ bool IsInShadow(float3 in_worldPoint, float3 in_worldNormal)
 	// Range comes from the panel rather than a constant here, because trading shadow distance
 	// against frame time is a judgement made by eye. The skip comes out of it so the reach is
 	// measured from the surface either way
-	return TraceScene(start, keyDirection.xyz, max(ambientSettings.y - skip, 0.0f), true).hit;
+	return TraceScene(start, keyDirection.xyz, 0.0f, false, max(min(ambientSettings.y, in_reach) - skip, 0.0f), true).hit;
 }
 
 // Biased towards the horizon, where nearly all of a visible sky gradient sits
@@ -1053,7 +1117,7 @@ float3 ShadeGround(float3 in_point, float in_distance)
 	const float3 normal = float3(0.0f, 1.0f, 0.0f);
 	float diffuse = saturate(keyDirection.y);
 
-	if (diffuse > 0.0f && shadingB.z > 0.5f && IsInShadow(in_point, normal))
+	if (diffuse > 0.0f && shadingB.z > 0.5f && IsInShadow(in_point, normal, viewRange))
 	{
 		diffuse = 0.0f;
 	}
@@ -1092,7 +1156,7 @@ float3 ShadeVoxel(SceneHit in_hit, float3 in_worldPoint)
 	// in_hit.gridNormal stays the geometric normal. Shadow rays are offset along it and the
 	// ambient hemisphere is built from it, so it has to be the face the ray actually entered.
 	// The shading normal only feeds the light response
-	const float3 gridShadingNormal = shadingA.w > 0.5f
+	const float3 gridShadingNormal = shadingA.w > 0.5f && drawsFaded == false
 		? ShadingNormal(model, in_hit.gridPoint, in_hit.gridNormal, voxelsPerPixel)
 		: in_hit.gridNormal;
 
@@ -1106,7 +1170,19 @@ float3 ShadeVoxel(SceneHit in_hit, float3 in_worldPoint)
 	const float wrap = keyColour.w;
 	float diffuse = saturate((dot(shadingNormal, keyDirection.xyz) + wrap) / (1.0f + wrap));
 
-	if (diffuse > 0.0f && shadingB.z > 0.5f && IsInShadow(in_worldPoint, geometricNormal))
+	// Inside the space the player is in the sun comes in from the ceiling down, or fading the roof would
+	// only show a room in the dark. Softer than outdoors, so it still reads as indoors
+	const float roomLight = 0.6f;
+	const float seen = passesFaded ? CellSeen(SeeThroughCell(BlockOfPoint(in_worldPoint + geometricNormal * 0.02f))) : 0.0f;
+	float reach = viewRange;
+
+	if (seen > 0.0f)
+	{
+		reach = max(scene.seeThrough.y - in_worldPoint.y, 0.0f) / max(keyDirection.y, 0.0001f);
+		diffuse *= seen * roomLight;
+	}
+
+	if (diffuse > 0.0f && drawsFaded == false && shadingB.z > 0.5f && IsInShadow(in_worldPoint, geometricNormal, reach))
 	{
 		diffuse = 0.0f;
 	}
@@ -1115,7 +1191,7 @@ float3 ShadeVoxel(SceneHit in_hit, float3 in_worldPoint)
 	occlusion.visibility = 1.0f;
 	occlusion.occluderColour = float3(1.0f, 1.0f, 1.0f);
 
-	if (shadingB.w > 0.5f)
+	if (shadingB.w > 0.5f && drawsFaded == false)
 	{
 		occlusion = VoxelAmbientOcclusion(model, in_hit.gridPoint, in_hit.gridNormal);
 	}
@@ -1178,6 +1254,31 @@ float3 HeatColour(float in_count, float in_scale)
 	return lerp(stops[stop], stops[stop + 1], position - (float)stop);
 }
 
+// Where a camera ray enters the box of cells around the player, and what it enters it by. Whatever is in
+// front of the box fades with that cell, so however much rock is over a deep cave it is passed in one step
+struct BoxEntry
+{
+	float distance;
+	float fade;
+};
+
+BoxEntry GetBoxEntry(float3 in_origin, float3 in_direction)
+{
+	const float blockMetres = (float)blockVoxels / voxelsPerMetre;
+	const float3 boxMin = (float3)scene.seeThroughMin.xyz * blockMetres;
+	const BoxHit box = IntersectBox(in_origin, in_direction, boxMin, boxMin + (float3)seeThroughSize * blockMetres);
+
+	BoxEntry entry;
+	entry.distance = box.hit ? max(box.tEnter, 0.0f) : 0.0f;
+	entry.fade = box.hit ? CellFade(SeeThroughCell(BlockOfPoint(in_origin + in_direction * (entry.distance + 0.01f)))) : 0.0f;
+
+	return entry;
+}
+
+// How much is shown of somewhere under a roof that the player cannot see into, once whatever hid it has
+// faded. Enough to tell there is a room and not what is in it
+static const float unseenLight = 0.12f;
+
 float4 main(PSInput in_input) : SV_Target
 {
 	float2 ndc;
@@ -1200,14 +1301,50 @@ float4 main(PSInput in_input) : SV_Target
 
 	const float groundDistance = GroundDistance(origin, direction);
 
+	// Whatever fades in front of the box is passed over without looking at it
+	float terrainStart = 0.0f;
+
+	if (passesFaded)
+	{
+		const BoxEntry entry = GetBoxEntry(origin, direction);
+		terrainStart = entry.fade > 0.0f ? entry.distance : 0.0f;
+	}
+
 	// Passing the ground distance in as the limit lets an instance hidden behind the ground be
 	// rejected by the box test rather than traversed and then thrown away
-	const SceneHit hit = TraceScene(origin, direction, groundDistance > 0.0f ? groundDistance : viewRange, false);
+	const SceneHit hit = TraceScene(origin, direction, terrainStart, passesFaded, groundDistance > 0.0f ? groundDistance : viewRange, false);
+
+	float opacity = 1.0f;
+
+	if (drawsFaded)
+	{
+		const BoxEntry entry = GetBoxEntry(origin, direction);
+		const float inside = CellFade(SeeThroughCell(BlockOfPoint(origin + direction * (hit.t + 0.01f))));
+		const float fade = hit.hit && hit.terrain ? (hit.t < entry.distance ? entry.fade : inside) : 0.0f;
+
+		if (fade <= 0.0f)
+		{
+			discard;
+		}
+
+		opacity = lerp(1.0f, scene.seeThrough.x, fade);
+	}
 
 	if (hit.hit)
 	{
-		colour = ShadeVoxel(hit, origin + direction * hit.t);
+		const float3 hitPoint = origin + direction * hit.t;
+
+		// Deep underground the camera itself is inside the rock, which is dark rather than a surface
+		colour = SEE_THROUGH_PASS == 0 || hit.t > 0.01f ? ShadeVoxel(hit, hitPoint) : float3(0.0f, 0.0f, 0.0f);
 		distance = hit.t;
+
+		if (passesFaded)
+		{
+			const uint cell = SeeThroughCell(BlockOfPoint(hitPoint - direction * 0.02f));
+			const float unseen = (cell >> seeThroughCoveredShift) != 0 ? 1.0f - CellSeen(cell) : 0.0f;
+
+			colour *= lerp(1.0f, unseenLight, unseen * passedFade);
+		}
 	}
 	else if (groundDistance > 0.0f)
 	{
@@ -1234,5 +1371,5 @@ float4 main(PSInput in_input) : SV_Target
 	}
 
 	// Linear and unclamped. The present pass exposes, tonemaps and encodes it
-	return float4(colour, 1.0f);
+	return float4(colour, opacity);
 }

@@ -5,6 +5,7 @@
 #include "solar/world/World.hpp"
 
 #include <cstdint>
+#include <functional>
 
 namespace solar::world
 {
@@ -34,6 +35,14 @@ namespace solar::world
 		double distance = 0.0;
 	};
 
-	// The first solid block along a ray, walked a block at a time. in_direction need not be normalised
-	bool RaycastBlocks(const Terrain& in_terrain, const DVec3& in_origin, const DVec3& in_direction, double in_maxDistance, BlockHit& out_hit);
+	// The first solid block along a ray, walked a block at a time. in_direction need not be normalised.
+	// Blocks in_isIgnored returns true for are passed through, if it is given
+	bool RaycastBlocks(
+		const Terrain& in_terrain,
+		const DVec3& in_origin,
+		const DVec3& in_direction,
+		double in_maxDistance,
+		BlockHit& out_hit,
+		const std::function<bool(int64_t in_x, int64_t in_y, int64_t in_z)>& in_isIgnored = {}
+	);
 }

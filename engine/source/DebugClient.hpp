@@ -2,6 +2,7 @@
 
 #include "Benchmark.hpp"
 #include "DebugSettings.hpp"
+#include "SeeThrough.hpp"
 #include "solar/core/DebugUiHook.hpp"
 #include "solar/core/Error.hpp"
 #include "solar/player/Player.hpp"
@@ -88,6 +89,7 @@ namespace solar
 		// How far to slide the follow camera's view, right and up the screen, as a fraction of the height in view
 		Vec2 UpdateSlide(const Window& in_window, const DVec3& in_velocity, float in_deltaTime);
 
+		void UpdateSeeThrough(const world::EntityStore& in_entities, const world::Terrain& in_terrain, float in_deltaTime, float in_alpha);
 		void UpdateCursor(Window& inout_window, const world::Terrain& in_terrain);
 		void UpdateSelection(Renderer& inout_renderer);
 		void UpdateHotReload(Renderer& inout_renderer, float in_deltaTime);
@@ -180,6 +182,8 @@ namespace solar
 
 			void MoveTowards(const Vec2& in_target, float in_rate, float in_deltaTime);
 		};
+
+		SeeThrough seeThrough;
 
 		Slide lookAhead;
 		Slide cursorLean;

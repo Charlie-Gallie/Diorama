@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <utility>
 #include <vector>
 
@@ -51,7 +52,7 @@ namespace solar
 			"SceneShared.hlsli and solar/world/Block.hpp disagree on the size of a block or a chunk"
 		);
 
-		static_assert(sizeof(shader::SceneConstants) == 64, "SceneConstants must be laid out in whole 16 byte rows, as in HLSL");
+		static_assert(sizeof(shader::SceneConstants) == 96, "SceneConstants must be laid out in whole 16 byte rows, as in HLSL");
 
 		// A block's variant is picked from its world position, so a field of one type does not repeat
 		// and the same block is always drawn the same way
@@ -481,6 +482,96 @@ namespace solar
 			return true;
 		}
 
+		// The part of the view the faded cells can cover. False if that is none of it
+		bool GetFadedArea(const SeeThroughView& in_view, const Camera& in_camera, int in_width, int in_height, SDL_Rect& out_area)
+		{
+			if (glm::any(glm::greaterThanEqual(in_view.fadedMin, in_view.fadedMax)))
+			{
+				return false;
+			}
+
+			constexpr double blockMetres = static_cast<double>(world::blockVoxels) / world::voxelsPerMetre;
+
+			const CameraBasis basis = GetCameraBasis(in_camera);
+			const float scale = 0.5f * static_cast<float>(in_height) / glm::tan(in_camera.fovY * 0.5f);
+			const Vec2 middle = Vec2(static_cast<float>(in_width), static_cast<float>(in_height)) * 0.5f;
+
+			Vec2 lowest(static_cast<float>(in_width), static_cast<float>(in_height));
+			Vec2 highest(0.0f);
+
+			for (int corner = 0; corner < 8; ++corner)
+			{
+				const IVec3 cell(
+					(corner & 1) != 0 ? in_view.fadedMax.x : in_view.fadedMin.x,
+					(corner & 2) != 0 ? in_view.fadedMax.y : in_view.fadedMin.y,
+					(corner & 4) != 0 ? in_view.fadedMax.z : in_view.fadedMin.z
+				);
+
+				const Vec3 from = Vec3(glm::dvec3(in_view.minBlock + glm::i64vec3(cell)) * blockMetres - glm::dvec3(in_camera.position));
+				const float depth = glm::dot(from, basis.forward);
+
+				// Beside or behind the camera, where it has no place in the view, so all of it might be covered
+				if (depth < 0.1f)
+				{
+					lowest = Vec2(0.0f);
+					highest = middle * 2.0f;
+					break;
+				}
+
+				const Vec2 point = middle + Vec2(glm::dot(from, basis.right), -glm::dot(from, basis.up)) * (scale / depth);
+				lowest = glm::min(lowest, point);
+				highest = glm::max(highest, point);
+			}
+
+			const glm::ivec2 from = glm::max(glm::ivec2(glm::floor(lowest)) - 1, glm::ivec2(0));
+			const glm::ivec2 to = glm::min(glm::ivec2(glm::ceil(highest)) + 1, glm::ivec2(in_width, in_height));
+
+			out_area = { from.x, from.y, to.x - from.x, to.y - from.y };
+
+			return out_area.w > 0 && out_area.h > 0;
+		}
+
+		// Only when the cells have changed since the last upload
+		[[nodiscard]] bool UploadSeeThrough(GpuResources& inout_gpu, SDL_GPUCommandBuffer* in_commandBuffer, const SeeThroughView& in_view)
+		{
+			if (in_view.cells == nullptr || in_view.revision == inout_gpu.seeThroughRevision)
+			{
+				return true;
+			}
+
+			SDL_GPUDevice* const gpuDevice = inout_gpu.device.Get();
+			constexpr size_t bytes = static_cast<size_t>(shader::seeThroughSizeX) * shader::seeThroughSizeY * shader::seeThroughSizeZ;
+
+			void* const mapped = SDL_MapGPUTransferBuffer(gpuDevice, inout_gpu.seeThroughTransfer.Get(), true);
+
+			if (mapped == nullptr)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to map the see-through transfer buffer: {}", SDL_GetError());
+				return false;
+			}
+
+			std::memcpy(mapped, in_view.cells, bytes);
+			SDL_UnmapGPUTransferBuffer(gpuDevice, inout_gpu.seeThroughTransfer.Get());
+
+			SDL_GPUTextureTransferInfo source{};
+			source.transfer_buffer = inout_gpu.seeThroughTransfer.Get();
+
+			SDL_GPUTextureRegion destination{};
+			destination.texture = inout_gpu.seeThroughTexture.Get();
+			destination.w = shader::seeThroughSizeX;
+			destination.h = shader::seeThroughSizeY;
+			destination.d = shader::seeThroughSizeZ;
+
+			// Cycled because all of it is replaced, so a frame still being drawn keeps the old one
+			SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(in_commandBuffer);
+			SDL_UploadToGPUTexture(copyPass, &source, &destination, true);
+			SDL_EndGPUCopyPass(copyPass);
+
+			inout_gpu.seeThroughRevision = in_view.revision;
+
+			return true;
+		}
+
 		GpuHandle<SDL_GPUShader> LoadShader(SDL_GPUDevice* in_gpuDevice, const char* in_path, SDL_GPUShaderStage in_shaderStage, Uint32 in_numUniformBuffers, Uint32 in_numStorageTextures, Uint32 in_numSamplers, Uint32 in_numStorageBuffers)
 		{
 			filesystem::Buffer buffer;
@@ -606,6 +697,21 @@ namespace solar
 			if (inout_gpu.terrainBlockTexture.Get() == nullptr || inout_gpu.patternTexture.Get() == nullptr || inout_gpu.blockColourBuffer.Get() == nullptr)
 			{
 				SOLAR_LOG_ERR(RENDER, "Failed to create the terrain volumes: {}", SDL_GetError());
+				return false;
+			}
+
+			const IVec3 seeThroughSize(shader::seeThroughSizeX, shader::seeThroughSizeY, shader::seeThroughSizeZ);
+
+			SDL_GPUTransferBufferCreateInfo seeThroughInfo{};
+			seeThroughInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+			seeThroughInfo.size = static_cast<Uint32>(seeThroughSize.x * seeThroughSize.y * seeThroughSize.z);
+
+			inout_gpu.seeThroughTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, seeThroughSize));
+			inout_gpu.seeThroughTransfer = GpuHandle<SDL_GPUTransferBuffer>(gpuDevice, SDL_CreateGPUTransferBuffer(gpuDevice, &seeThroughInfo));
+
+			if (inout_gpu.seeThroughTexture.Get() == nullptr || inout_gpu.seeThroughTransfer.Get() == nullptr)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to create the see-through volume: {}", SDL_GetError());
 				return false;
 			}
 
@@ -774,50 +880,63 @@ namespace solar
 
 		// Four uniform buffers: camera, palette, environment, scene. This has to match the number
 		// of cbuffers the shader declares or the bindings silently slide along by one, and four
-		// is also as many as SDL_GPU allows per stage. Four storage textures: the model atlas and its
-		// skip volume, then the block patterns and the terrain's blocks. Three storage buffers: models,
+		// is also as many as SDL_GPU allows per stage. Five storage textures: the model atlas and its
+		// skip volume, the block patterns, the terrain's blocks and what is seen through. Three storage buffers: models,
 		// instances and block colours
-		const GpuHandle<SDL_GPUShader> fragShader = LoadShader(
-			gpuDevice,
-			"shaders/Fullscreen.frag.spv",
-			SDL_GPU_SHADERSTAGE_FRAGMENT,
-			4,
-			4,
-			0,
-			3
-		);
-
-		if (fragShader.Get() == nullptr)
+		//
+		// All three ways of drawing the scene are the same shader compiled differently, so they share this
+		const auto createScenePipeline = [&](const char* in_path, bool in_blends)
 		{
-			return Error::RENDERER_FAILURE;
-		}
+			const GpuHandle<SDL_GPUShader> fragShader = LoadShader(gpuDevice, in_path, SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 5, 0, 3);
 
-		// The scene pipeline targets the offscreen texture, so its colour format is
-		// that texture's, not the swapchain's.
-		SDL_GPUColorTargetDescription sceneTarget{};
-		sceneTarget.format = sceneFormat;
+			if (fragShader.Get() == nullptr)
+			{
+				return GpuHandle<SDL_GPUGraphicsPipeline>();
+			}
 
-		SDL_GPUGraphicsPipelineCreateInfo info{};
-		info.vertex_shader = vertShader.Get();
-		info.fragment_shader = fragShader.Get();
-		info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+			// These target the offscreen texture, so the colour format is that texture's and not the
+			// swapchain's
+			SDL_GPUColorTargetDescription sceneTarget{};
+			sceneTarget.format = sceneFormat;
 
-		info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
-		info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+			if (in_blends)
+			{
+				sceneTarget.blend_state.enable_blend = true;
+				sceneTarget.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+				sceneTarget.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+				sceneTarget.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+				sceneTarget.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+				sceneTarget.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+				sceneTarget.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+			}
 
-		info.target_info.color_target_descriptions = &sceneTarget;
-		info.target_info.num_color_targets = 1;
+			SDL_GPUGraphicsPipelineCreateInfo info{};
+			info.vertex_shader = vertShader.Get();
+			info.fragment_shader = fragShader.Get();
+			info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
 
-		gpu->graphicsPipeline = GpuHandle<SDL_GPUGraphicsPipeline>(
-			gpuDevice, SDL_CreateGPUGraphicsPipeline(gpuDevice, &info)
-		);
+			info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+			info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
 
-		if (gpu->graphicsPipeline.Get() == nullptr)
+			info.target_info.color_target_descriptions = &sceneTarget;
+			info.target_info.num_color_targets = 1;
+
+			GpuHandle<SDL_GPUGraphicsPipeline> pipeline(gpuDevice, SDL_CreateGPUGraphicsPipeline(gpuDevice, &info));
+
+			if (pipeline.Get() == nullptr)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to create the pipeline for {}: {}", in_path, SDL_GetError());
+			}
+
+			return pipeline;
+		};
+
+		gpu->graphicsPipeline = createScenePipeline("shaders/Fullscreen.frag.spv", false);
+		gpu->sceneBehindPipeline = createScenePipeline("shaders/SceneBehind.frag.spv", false);
+		gpu->fadedSurfacesPipeline = createScenePipeline("shaders/FadedSurfaces.frag.spv", true);
+
+		if (gpu->graphicsPipeline.Get() == nullptr || gpu->sceneBehindPipeline.Get() == nullptr || gpu->fadedSurfacesPipeline.Get() == nullptr)
 		{
-			SOLAR_LOG_ERR(
-				RENDER,
-				"Failed to create graphics pipeline: {}", SDL_GetError()
-			);
 			return Error::RENDERER_FAILURE;
 		}
 
@@ -1729,6 +1848,8 @@ namespace solar
 			instanceCount = 0;
 		}
 
+		const bool hasSeeThrough = seeThrough.cells != nullptr && UploadSeeThrough(*gpu, commandBuffer, seeThrough);
+
 		// Pass 1: the scene, at internal resolution.
 		{
 			SDL_GPUColorTargetInfo target{};
@@ -1772,6 +1893,10 @@ namespace solar
 			const Vec3 fadeCentre = terrainFadeCentre - origin;
 			sceneData.terrainFade = Vec4(fadeCentre.x, fadeCentre.z, terrainFadeRadius * 0.7f, terrainFadeRadius);
 
+			const glm::i64vec3 originBlock = glm::i64vec3(originChunk) * static_cast<int64_t>(world::chunkBlocks);
+			sceneData.seeThroughMin = shader::int4(IVec3(seeThrough.minBlock - originBlock), hasSeeThrough ? 1 : 0);
+			sceneData.seeThrough = Vec4(seeThrough.opacity, seeThrough.ceiling - origin.y, 0.0f, 0.0f);
+
 			SDL_PushGPUFragmentUniformData(commandBuffer, 0, &cameraData, sizeof(cameraData));
 			SDL_PushGPUFragmentUniformData(
 				commandBuffer, 1, voxelPalette.colours.data(),
@@ -1782,15 +1907,16 @@ namespace solar
 
 			if (hasScene)
 			{
-				SDL_BindGPUGraphicsPipeline(scenePass, gpu->graphicsPipeline.Get());
+				SDL_BindGPUGraphicsPipeline(scenePass, hasSeeThrough ? gpu->sceneBehindPipeline.Get() : gpu->graphicsPipeline.Get());
 				SDL_GPUTexture* const volumes[] = {
 					gpu->voxelTexture.Get(),
 					gpu->coarseTexture.Get(),
 					gpu->patternTexture.Get(),
 					gpu->terrainBlockTexture.Get(),
+					gpu->seeThroughTexture.Get(),
 				};
 
-				SDL_BindGPUFragmentStorageTextures(scenePass, 0, volumes, 4);
+				SDL_BindGPUFragmentStorageTextures(scenePass, 0, volumes, 5);
 
 				SDL_GPUBuffer* const buffers[] = {
 					gpu->modelBuffer.Get(),
@@ -1800,6 +1926,19 @@ namespace solar
 
 				SDL_BindGPUFragmentStorageBuffers(scenePass, 0, buffers, 3);
 				SDL_DrawGPUPrimitives(scenePass, 3, 1, 0, 0);
+
+				SDL_Rect fadedArea{};
+
+				// The faded surfaces themselves, over only as much of the view as they can cover. Left out of
+				// the heatmap, which would be a blend of two counts
+				if (hasSeeThrough && shading.heatmap == ShadingSettings::Heatmap::OFF && GetFadedArea(seeThrough, in_camera, sceneWidth, sceneHeight, fadedArea))
+				{
+					SDL_BindGPUGraphicsPipeline(scenePass, gpu->fadedSurfacesPipeline.Get());
+					SDL_BindGPUFragmentStorageTextures(scenePass, 0, volumes, 5);
+					SDL_BindGPUFragmentStorageBuffers(scenePass, 0, buffers, 3);
+					SDL_SetGPUScissor(scenePass, &fadedArea);
+					SDL_DrawGPUPrimitives(scenePass, 3, 1, 0, 0);
+				}
 			}
 
 			SDL_EndGPURenderPass(scenePass);

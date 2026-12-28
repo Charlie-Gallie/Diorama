@@ -192,6 +192,16 @@ namespace solar::devtools
 			drawSlide("Lean to cursor", inout_follow.cursorLean, defaults.cursorLean, inout_follow.cursorLeanStrength, defaults.cursorLeanStrength);
 			Hint("Ahead of where you walk, and towards the mouse. Strength is a fraction of the height in view.");
 
+			ImGui::SeparatorText("Seeing through walls");
+
+			ImGui::Checkbox("Fade what hides you", &inout_follow.seeThrough);
+			OfferReset(inout_follow.seeThrough, defaults.seeThrough);
+
+			ImGui::BeginDisabled(inout_follow.seeThrough == false);
+			ImGui::SliderFloat("How much is left", &inout_follow.seeThroughOpacity, 0.0f, 0.6f, "%.2f");
+			OfferReset(inout_follow.seeThroughOpacity, defaults.seeThroughOpacity);
+			ImGui::EndDisabled();
+
 			DrawResetButton("Reset camera", inout_follow);
 		}
 

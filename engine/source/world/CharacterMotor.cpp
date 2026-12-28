@@ -311,7 +311,14 @@ namespace solar::world
 		}
 	}
 
-	bool RaycastBlocks(const Terrain& in_terrain, const DVec3& in_origin, const DVec3& in_direction, double in_maxDistance, BlockHit& out_hit)
+	bool RaycastBlocks(
+		const Terrain& in_terrain,
+		const DVec3& in_origin,
+		const DVec3& in_direction,
+		double in_maxDistance,
+		BlockHit& out_hit,
+		const std::function<bool(int64_t in_x, int64_t in_y, int64_t in_z)>& in_isIgnored
+	)
 	{
 		const double length = std::sqrt(in_direction.x * in_direction.x + in_direction.y * in_direction.y + in_direction.z * in_direction.z);
 
@@ -352,7 +359,7 @@ namespace solar::world
 
 		while (distance <= in_maxDistance)
 		{
-			if (IsSolid(in_terrain, block[0], block[1], block[2]))
+			if (IsSolid(in_terrain, block[0], block[1], block[2]) && (in_isIgnored == nullptr || in_isIgnored(block[0], block[1], block[2]) == false))
 			{
 				out_hit = {};
 

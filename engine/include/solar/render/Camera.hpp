@@ -97,10 +97,15 @@ namespace solar
 		// Slides the view, never turning it, so what a key means on screen stays the same. Both strengths
 		// are how far the player ends up from the middle, as a fraction of the height in view: ahead of
 		// where they are walking at a full run, and towards a cursor at the top or bottom edge
-		bool lookAhead = true;
+		bool lookAhead = false;
 		float lookAheadStrength = 0.15f;
 		bool cursorLean = true;
 		float cursorLeanStrength = 0.15f;
+
+		// Fades whatever stands between the camera and the player, or the room they are in, leaving this
+		// much of it showing
+		bool seeThrough = true;
+		float seeThroughOpacity = 0.15f;
 	};
 
 	struct CameraPreset

@@ -53,6 +53,17 @@ namespace solar::shader
 	static const int gpuBlockOrientationShift = 16;
 	static const int gpuBlockDistanceShift = 24;
 
+	// The box of blocks around the player that says what the camera sees through, one byte each. The low
+	// 4 bits are how far the block has faded, then 3 bits for how well the player sees into it, then
+	// one for air with something over it
+	static const int seeThroughSizeX = 128;
+	static const int seeThroughSizeY = 64;
+	static const int seeThroughSizeZ = 128;
+	static const int seeThroughFadeMask = 15;
+	static const int seeThroughSeenShift = 4;
+	static const int seeThroughSeenMask = 7;
+	static const int seeThroughCoveredShift = 7;
+
 	// One entry per uploaded model, in a storage buffer rebuilt alongside the atlas
 	struct ModelData
 	{
@@ -89,6 +100,10 @@ namespace solar::shader
 		// seen. xy the middle of it in x and z, measured like every other position, z the distance out
 		// where the fade starts and w where it is complete
 		float4 terrainFade;
+
+		// The lowest block of the see-through box, measured from the origin chunk
+		int4 seeThroughMin; // xyz, w on
+		float4 seeThrough; // x opacity of a faded surface, y height of the player's ceiling in metres
 	};
 
 #ifdef __cplusplus

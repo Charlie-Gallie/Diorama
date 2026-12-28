@@ -6,6 +6,7 @@
 #include "solar/render/AtmosphereSettings.hpp"
 #include "solar/render/LightSettings.hpp"
 #include "solar/render/PostSettings.hpp"
+#include "solar/render/SeeThroughView.hpp"
 #include "solar/render/ShadingSettings.hpp"
 #include "solar/render/TerrainRendering.hpp"
 #include "solar/render/VoxelModel.hpp"
@@ -52,6 +53,9 @@ namespace solar
 		void SetAtmosphereSettings(const AtmosphereSettings& in_settings) { atmosphere = in_settings; }
 
 		void SetPostSettings(const PostSettings& in_settings) { post = in_settings; }
+
+		// What the camera sees through. The cells are read during Render, so they have to last until then
+		void SetSeeThrough(const SeeThroughView& in_view) { seeThrough = in_view; }
 
 		// Uploads the set of models a scene may instance, replacing whatever was there. The
 		// renderer never loads files, it just gets handed data that something else worked out
@@ -105,6 +109,7 @@ namespace solar
 		LightSettings lights;
 		AtmosphereSettings atmosphere;
 		PostSettings post;
+		SeeThroughView seeThrough;
 		Vec3 terrainFadeCentre = { 0.0f, 0.0f, 0.0f };
 		float terrainFadeRadius = 1000.0f;
 		int sceneWidth = 0;

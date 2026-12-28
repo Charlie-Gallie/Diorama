@@ -654,6 +654,7 @@ namespace solar
 			UpdateSettings(in_deltaTime);
 		}
 
+		UpdateSeeThrough(in_entities, in_terrain, in_deltaTime, in_alpha);
 		UpdateCursor(inout_window, in_terrain);
 		UpdateSelection(inout_renderer);
 		UpdateHotReload(inout_renderer, in_deltaTime);
@@ -664,6 +665,7 @@ namespace solar
 		inout_renderer.SetLightSettings(settings.lights);
 		inout_renderer.SetAtmosphereSettings(settings.atmosphere);
 		inout_renderer.SetPostSettings(settings.post);
+		inout_renderer.SetSeeThrough(seeThrough.GetView());
 	}
 
 	void DebugClient::BuildInstances(const world::EntityStore& in_entities, float in_alpha)
@@ -975,6 +977,23 @@ namespace solar
 		}
 	}
 
+	void DebugClient::UpdateSeeThrough(const world::EntityStore& in_entities, const world::Terrain& in_terrain, float in_deltaTime, float in_alpha)
+	{
+		world::Transform followed;
+
+		// Flying and the benchmark show the world as it is
+		if (settings.follow.seeThrough == false || followPlayer == false || benchmark.IsRunning()
+			|| in_entities.GetDrawnTransform(player::GetControlled(), in_alpha, followed) == false)
+		{
+			seeThrough.Reset();
+			return;
+		}
+
+		const DVec3 position = { camera.position.x, camera.position.y, camera.position.z };
+
+		seeThrough.Update(in_terrain, followed.position, position, GetCameraBasis(camera), settings.follow.seeThroughOpacity, in_deltaTime);
+	}
+
 	void DebugClient::UpdateCursor(Window& inout_window, const world::Terrain& in_terrain)
 	{
 		cursorOnBlock = false;
@@ -1003,7 +1022,7 @@ namespace solar
 
 		const DVec3 origin = { camera.position.x, camera.position.y, camera.position.z };
 
-		cursorOnBlock = world::RaycastBlocks(in_terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, cursorHit);
+		cursorOnBlock = seeThrough.Raycast(in_terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, cursorHit);
 	}
 
 	void DebugClient::UpdateReadouts(const world::EntityStore& in_entities, const world::Terrain& in_terrain, const ModuleRuntime& in_modules)
