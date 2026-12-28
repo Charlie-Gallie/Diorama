@@ -12,6 +12,7 @@
 #include "solar/render/Renderer.hpp"
 #include "world/EntityStore.hpp"
 #include "world/Terrain.hpp"
+#include "world/TerrainStreamer.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -73,47 +74,6 @@ namespace solar
 			CurrentTerrainScope(const CurrentTerrainScope&) = delete;
 			CurrentTerrainScope& operator=(const CurrentTerrainScope&) = delete;
 		};
-
-		// Asks the generator for every chunk the client can see and hands them to the renderer. All at
-		// once on the main thread for now, which is a visible pause. Streaming and worker threads replace it
-		void GenerateTerrain(ModuleRuntime& inout_modules, world::Terrain& inout_terrain, DebugClient& inout_client, Renderer& inout_renderer)
-		{
-			const auto start = std::chrono::steady_clock::now();
-			const DebugClient::TerrainRegion region = inout_client.GetTerrainRegion();
-
-			for (int64_t z = 0; z < region.size.z; ++z)
-			{
-				for (int64_t y = 0; y < region.size.y; ++y)
-				{
-					for (int64_t x = 0; x < region.size.x; ++x)
-					{
-						const world::ChunkCoord coord = { region.min.x + x, region.min.y + y, region.min.z + z };
-
-						// One that stops has said why, and the rest would only stop the same way
-						if (inout_modules.GenerateChunk(worldGenerator, coord) != Error::NONE)
-						{
-							return;
-						}
-					}
-				}
-			}
-
-			const auto generated = std::chrono::steady_clock::now();
-
-			if (inout_client.UploadTerrain(inout_renderer, inout_terrain) != Error::NONE)
-			{
-				SOLAR_LOG_ERR(WORLD, "Failed to hand the terrain to the renderer");
-			}
-
-			const auto uploaded = std::chrono::steady_clock::now();
-
-			SOLAR_LOG_INFO(
-				WORLD,
-				"Generated the terrain in {:.0f} ms and uploaded it in {:.0f} ms",
-				std::chrono::duration<double, std::milli>(generated - start).count(),
-				std::chrono::duration<double, std::milli>(uploaded - generated).count()
-			);
-		}
 
 		// Makes the store the one entity functions act on for as long as it exists
 		struct CurrentStoreScope
@@ -208,6 +168,9 @@ namespace solar
 			(void)modules.Load(module);
 		}
 
+		// Keeps the terrain around the player generated and on the GPU
+		world::TerrainStreamer streamer;
+
 		// The generator build the terrain was last made by. A new one regenerates it, so saving the
 		// generator changes the world on screen
 		uint64_t generatedBuild = 0;
@@ -246,8 +209,18 @@ namespace solar
 			if (debugClient.ConsumeRegenerateRequest() || build != generatedBuild)
 			{
 				generatedBuild = build;
-				GenerateTerrain(modules, terrain, debugClient, renderer);
+				streamer.RegenerateAll();
 			}
+
+			streamer.Update(debugClient.GetStreamingFocus(entities, terrain), worldGenerator, modules, terrain, renderer);
+			const world::TerrainStreamer::Status streaming = streamer.GetStatus();
+			debugClient.SetStreamingStatus(streaming);
+
+			// A little short of where the box is sure to reach, so the last of the fade is never cut off
+			renderer.SetTerrainFade(
+				Vec3(static_cast<float>(streaming.focus.x), static_cast<float>(streaming.focus.y), static_cast<float>(streaming.focus.z)),
+				static_cast<float>(streaming.loadedRadius) - 2.0f
+			);
 
 			// Nothing can be drawn, so rather than spin, sleep until the next tick is due. The
 			// simulation still has to keep ticking here once a server runs in this process

@@ -11,6 +11,7 @@
 #include "solar/render/VoxelModel.hpp"
 #include "solar/world/Block.hpp"
 #include "world/CharacterMotor.hpp"
+#include "world/TerrainStreamer.hpp"
 
 #include <cstdint>
 #include <string>
@@ -65,17 +66,12 @@ namespace solar
 		// True once, after the panel asked for the terrain to be generated again
 		bool ConsumeRegenerateRequest();
 
-		// The chunks the renderer holds, as a box counted in whole chunks
-		struct TerrainRegion
-		{
-			world::ChunkCoord min;
-			world::ChunkCoord size;
-		};
+		// Where the terrain should be streamed around: the player while following, or where the fly
+		// camera is looking
+		DVec3 GetStreamingFocus(const world::EntityStore& in_entities, const world::Terrain& in_terrain) const;
 
-		TerrainRegion GetTerrainRegion() const;
-
-		// Hands every chunk in the region to the renderer, as air where the terrain holds none
-		[[nodiscard]] Error UploadTerrain(Renderer& inout_renderer, const world::Terrain& in_terrain);
+		// For the panel's readouts
+		void SetStreamingStatus(const world::TerrainStreamer::Status& in_status) { streamingStatus = in_status; }
 
 	private:
 		void UpdateDebugKeys();
@@ -95,8 +91,8 @@ namespace solar
 		// whenever the panel picks a different model, or what is shown changes
 		[[nodiscard]] Error LoadScene(Renderer& inout_renderer);
 
-		// Registers the block types, uploads their patterns and tells the renderer which chunks it holds.
-		// A stand-in for packages registering their own blocks
+		// Registers the block types and uploads their patterns. A stand-in for packages registering their
+		// own blocks
 		[[nodiscard]] Error LoadTerrain(Renderer& inout_renderer, world::Terrain& inout_terrain);
 
 		Camera camera;
@@ -180,6 +176,7 @@ namespace solar
 		std::string cursorBlockName;
 
 		std::vector<DebugUiContext::Module> moduleReadouts;
+		world::TerrainStreamer::Status streamingStatus;
 
 		bool smoothNormalsKeyWasDown = false;
 		bool shadowsKeyWasDown = false;

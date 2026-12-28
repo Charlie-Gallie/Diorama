@@ -84,6 +84,11 @@ namespace solar::shader
 
 		// The lowest chunk of the resident area, in world chunks
 		int4 terrainMin; // xyz
+
+		// Everything fades into the sky towards the edge of the loaded terrain, so the edge is never
+		// seen. xy the middle of it in x and z, measured like every other position, z the distance out
+		// where the fade starts and w where it is complete
+		float4 terrainFade;
 	};
 
 #ifdef __cplusplus

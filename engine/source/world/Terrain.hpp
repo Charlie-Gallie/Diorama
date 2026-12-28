@@ -35,7 +35,7 @@ namespace solar::world
 	};
 
 	// Every resident chunk of terrain, and the block types it is made of. Deliberately plain: a map of
-	// whole chunks, with no streaming, compression or per-chunk palettes yet
+	// whole chunks, with no compression or per-chunk palettes yet
 	class Terrain
 	{
 	public:
@@ -62,6 +62,9 @@ namespace solar::world
 		// Replaces a whole chunk. One that is all air is removed instead, since a chunk that does not
 		// exist reads as air anyway. in_blocks has to hold chunkBlockCount entries
 		void SetChunk(const ChunkCoord& in_coord, std::span<const BlockEntry> in_blocks);
+
+		// Forgets a chunk, which then reads as air. Streaming drops chunks this way once nobody is near
+		void RemoveChunk(const ChunkCoord& in_coord);
 
 		const Chunk* FindChunk(const ChunkCoord& in_coord) const;
 

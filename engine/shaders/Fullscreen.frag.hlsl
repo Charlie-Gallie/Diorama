@@ -1218,6 +1218,11 @@ float4 main(PSInput in_input) : SV_Target
 	if (distance > 0.0f)
 	{
 		colour = ApplyFog(colour, distance, direction);
+
+		// Measured across the ground only, so it reads as the world thinning out with distance rather
+		// than as a dome over the player
+		const float2 fromCentre = (origin + direction * distance).xz - scene.terrainFade.xy;
+		colour = lerp(colour, SkyColour(direction), smoothstep(scene.terrainFade.z, scene.terrainFade.w, length(fromCentre)));
 	}
 
 	// Drawn after the shading has run, so the counts include everything this pixel paid for

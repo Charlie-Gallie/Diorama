@@ -28,6 +28,7 @@ target_sources(solar_engine PRIVATE
 	"source/world/EntityStore.cpp"
 	"source/world/World.cpp"
 	"source/world/Terrain.cpp"
+	"source/world/TerrainStreamer.cpp"
 	"source/world/CharacterMotor.cpp"
 	"source/player/Player.cpp"
 )
@@ -97,6 +98,7 @@ set(SOLAR_SHADER_OUTPUT_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/shaders
 # simpler than wiring that up and there are only a few
 set(SOLAR_SHADER_INCLUDES
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/SceneShared.hlsli"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/TerrainDistance.hlsli"
 )
 
 # in_source: path relative to this directory. in_profile: dxc target profile.
@@ -127,6 +129,9 @@ endfunction()
 solar_compile_shader("shaders/Fullscreen.vert.hlsl" vs_6_0 fullscreen_vert)
 solar_compile_shader("shaders/Fullscreen.frag.hlsl" ps_6_0 fullscreen_frag)
 solar_compile_shader("shaders/Present.frag.hlsl" ps_6_0 present_frag)
+solar_compile_shader("shaders/TerrainDistanceX.comp.hlsl" cs_6_0 terrain_distance_x)
+solar_compile_shader("shaders/TerrainDistanceY.comp.hlsl" cs_6_0 terrain_distance_y)
+solar_compile_shader("shaders/TerrainDistanceZ.comp.hlsl" cs_6_0 terrain_distance_z)
 
 # A custom target is what actually gets built; the custom commands above only run
 # when something depends on their output.
@@ -134,6 +139,9 @@ add_custom_target(solar_shaders DEPENDS
 	"${fullscreen_vert}"
 	"${fullscreen_frag}"
 	"${present_frag}"
+	"${terrain_distance_x}"
+	"${terrain_distance_y}"
+	"${terrain_distance_z}"
 )
 
 # Anything linking the engine builds the shaders first.
@@ -144,12 +152,20 @@ target_sources(solar_engine PRIVATE
 	"shaders/Fullscreen.vert.hlsl"
 	"shaders/Fullscreen.frag.hlsl"
 	"shaders/Present.frag.hlsl"
+	"shaders/TerrainDistanceX.comp.hlsl"
+	"shaders/TerrainDistanceY.comp.hlsl"
+	"shaders/TerrainDistanceZ.comp.hlsl"
 	"shaders/SceneShared.hlsli"
+	"shaders/TerrainDistance.hlsli"
 )
 set_source_files_properties(
 	"shaders/Fullscreen.vert.hlsl"
 	"shaders/Fullscreen.frag.hlsl"
 	"shaders/Present.frag.hlsl"
+	"shaders/TerrainDistanceX.comp.hlsl"
+	"shaders/TerrainDistanceY.comp.hlsl"
+	"shaders/TerrainDistanceZ.comp.hlsl"
 	"shaders/SceneShared.hlsli"
+	"shaders/TerrainDistance.hlsli"
 	PROPERTIES HEADER_FILE_ONLY TRUE
 )

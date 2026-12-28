@@ -141,6 +141,11 @@ namespace solar::world
 		++chunk->revision;
 	}
 
+	void Terrain::RemoveChunk(const ChunkCoord& in_coord)
+	{
+		chunks.erase(in_coord);
+	}
+
 	const Chunk* Terrain::FindChunk(const ChunkCoord& in_coord) const
 	{
 		const auto found = chunks.find(in_coord);

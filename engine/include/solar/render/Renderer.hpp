@@ -10,7 +10,9 @@
 #include "solar/render/VoxelModel.hpp"
 #include "solar/voxel/Palette.hpp"
 
+#include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace solar
 {
@@ -58,18 +60,40 @@ namespace solar
 		// patterns as they upload, so this forgets every chunk and they have to be sent again
 		[[nodiscard]] Error SetBlockPatterns(const BlockPattern* in_patterns, int in_patternCount, const BlockLook* in_looks, int in_lookCount);
 
-		// Which chunks the GPU holds: a box of them starting at in_minChunk. Moving it forgets every
-		// chunk uploaded so far, so they have to be sent again
-		void SetTerrainRegion(const IVec3& in_minChunk);
+		// Where the loaded terrain is centred and how far out from there it is sure to reach, in metres.
+		// Everything fades into the sky before that distance, so the edge of what is loaded never shows
+		void SetTerrainFade(const Vec3& in_centre, float in_radius)
+		{
+			terrainFadeCentre = in_centre;
+			terrainFadeRadius = in_radius;
+		}
+
+		// How many chunks the GPU holds along each axis, which is the size of the region
+		static IVec3 GetTerrainRegionSize();
+
+		// Which chunks the GPU holds: a box of them starting at in_minChunk. Moving it keeps every chunk
+		// still inside, and the ones that came into it are air until they are sent
+		[[nodiscard]] Error SetTerrainRegion(const IVec3& in_minChunk);
 
 		// Copies chunks of blocks in, replacing what their slots held. A chunk outside the region is
 		// skipped and reported
 		[[nodiscard]] Error SetTerrainChunks(const TerrainChunk* in_chunks, int in_count);
 
 	private:
-		// Redoes the distance field around a box of changed blocks, in blocks from the resident corner,
-		// and sends every chunk that box reaches
-		[[nodiscard]] Error UploadTerrain(const IVec3& in_changedMin, const IVec3& in_changedMax);
+		// A chunk that changed, counted in chunks from the resident corner. One with nothing solid in it
+		// before or after cannot change its neighbours' distances, so only its own are redone
+		struct ChangedChunk
+		{
+			IVec3 chunk;
+			bool reachesNeighbours = true;
+		};
+
+		// Sends the chunks resolved into the terrain transfer buffer, in the same order, then redoes the
+		// distance field around each of them on the GPU
+		[[nodiscard]] Error UploadTerrain(const std::vector<ChangedChunk>& in_changedChunks);
+
+		// Writes in_entry into every block of the slots holding these chunks
+		[[nodiscard]] Error FillTerrainChunks(const std::vector<IVec3>& in_chunks, uint32_t in_entry);
 
 		// Private to the renderer so no SDL type reaches this header. Null until Initialize
 		std::unique_ptr<GpuResources> gpu;
@@ -77,6 +101,8 @@ namespace solar
 		ShadingSettings shading;
 		LightSettings lights;
 		AtmosphereSettings atmosphere;
+		Vec3 terrainFadeCentre = { 0.0f, 0.0f, 0.0f };
+		float terrainFadeRadius = 1000.0f;
 		int sceneWidth = 0;
 		int sceneHeight = 0;
 

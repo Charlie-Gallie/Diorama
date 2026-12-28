@@ -11,7 +11,6 @@
 #include "world/Terrain.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <iterator>
 #include <string>
@@ -68,6 +67,11 @@ namespace solar
 		// How far the cursor looks for a block
 		constexpr double cursorReach = 200.0;
 
+		// Flying, the terrain is streamed around what the middle of the view rests on within this reach,
+		// or around a point this far ahead when it rests on nothing
+		constexpr double flyFocusReach = 200.0;
+		constexpr double flyFocusAhead = 40.0;
+
 		// What the scene loads. A .vox file says nothing about how big a voxel is, so every size here
 		// comes from the code rather than from the data
 		constexpr const char* characterPath = "game/base/assets/entities/character.vox";
@@ -119,11 +123,6 @@ namespace solar
 		// writes into game/base/assets/blocks. A stand-in for the base package registering its own blocks
 		constexpr const char* testBlockNames[] = { "grass", "dirt", "stone", "path", "wood", "leaf", "rock" };
 		constexpr int testBlockVariants = 4;
-
-		// Which chunks the renderer holds, as the lowest corner of a box of 16 by 4 by 16. Centred on the
-		// origin, so the ground runs 64 m out each way and from 16 m below to 16 m above
-		constexpr IVec3 terrainRegionMin = { -8, -2, -8 };
-		constexpr IVec3 terrainRegionSize = { 16, 4, 16 };
 
 		constexpr int cameraPresetCount = 6;
 		constexpr int modelCount = 2;
@@ -281,46 +280,30 @@ namespace solar
 			return patternError;
 		}
 
-		inout_renderer.SetTerrainRegion(terrainRegionMin);
-
 		return Error::NONE;
 	}
 
-	DebugClient::TerrainRegion DebugClient::GetTerrainRegion() const
+	DVec3 DebugClient::GetStreamingFocus(const world::EntityStore& in_entities, const world::Terrain& in_terrain) const
 	{
-		return {
-			.min = { terrainRegionMin.x, terrainRegionMin.y, terrainRegionMin.z },
-			.size = { terrainRegionSize.x, terrainRegionSize.y, terrainRegionSize.z },
-		};
-	}
-
-	Error DebugClient::UploadTerrain(Renderer& inout_renderer, const world::Terrain& in_terrain)
-	{
-		// A chunk the terrain does not hold is air, and is sent as air so that whatever the renderer had
-		// there before goes
-		static const std::array<world::BlockEntry, world::chunkBlockCount> air{};
-
-		std::vector<TerrainChunk> chunks;
-		int solidCount = 0;
-
-		for (int z = 0; z < terrainRegionSize.z; ++z)
+		if (followPlayer && player::GetControlled().IsValid())
 		{
-			for (int y = 0; y < terrainRegionSize.y; ++y)
-			{
-				for (int x = 0; x < terrainRegionSize.x; ++x)
-				{
-					const IVec3 coord = terrainRegionMin + IVec3(x, y, z);
-					const world::Chunk* chunk = in_terrain.FindChunk({ coord.x, coord.y, coord.z });
-
-					solidCount += chunk != nullptr ? 1 : 0;
-					chunks.push_back({ .coord = coord, .blocks = chunk != nullptr ? chunk->blocks.data() : air.data() });
-				}
-			}
+			return in_entities.GetTransform(player::GetControlled()).position;
 		}
 
-		SOLAR_LOG_INFO(WORLD, "Terrain is {} chunks with blocks in them, of {} in view", solidCount, chunks.size());
+		// Flying, it is what the middle of the view rests on, since the camera itself may be far back
+		// or high above. Where that is nothing, a point ahead, which brings the terrain there in
+		const CameraBasis basis = GetCameraBasis(camera);
+		const DVec3 origin = { camera.position.x, camera.position.y, camera.position.z };
+		const DVec3 forward = { basis.forward.x, basis.forward.y, basis.forward.z };
 
-		return inout_renderer.SetTerrainChunks(chunks.data(), static_cast<int>(chunks.size()));
+		world::BlockHit hit;
+
+		if (world::RaycastBlocks(in_terrain, origin, forward, flyFocusReach, hit))
+		{
+			return hit.point;
+		}
+
+		return origin + forward * flyFocusAhead;
 	}
 
 	Error DebugClient::LoadScene(Renderer& inout_renderer)
@@ -834,6 +817,14 @@ namespace solar
 		{
 			++debugUi.chunkCount;
 		});
+		debugUi.terrainMin[0] = streamingStatus.min.x;
+		debugUi.terrainMin[1] = streamingStatus.min.y;
+		debugUi.terrainMin[2] = streamingStatus.min.z;
+		debugUi.terrainSize[0] = streamingStatus.size.x;
+		debugUi.terrainSize[1] = streamingStatus.size.y;
+		debugUi.terrainSize[2] = streamingStatus.size.z;
+		debugUi.pendingChunks = streamingStatus.pending;
+		debugUi.lastFillMilliseconds = streamingStatus.lastFillMilliseconds;
 		debugUi.entityCount = in_entities.GetAliveCount();
 
 		moduleReadouts.resize(static_cast<size_t>(in_modules.GetModuleCount()));

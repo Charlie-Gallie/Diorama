@@ -7,6 +7,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <vector>
 
 namespace solar
@@ -26,6 +27,10 @@ namespace solar
 	inline void ReleaseGpuObject(SDL_GPUDevice* in_device, SDL_GPUGraphicsPipeline* in_pipeline)
 	{
 		SDL_ReleaseGPUGraphicsPipeline(in_device, in_pipeline);
+	}
+	inline void ReleaseGpuObject(SDL_GPUDevice* in_device, SDL_GPUComputePipeline* in_pipeline)
+	{
+		SDL_ReleaseGPUComputePipeline(in_device, in_pipeline);
 	}
 	inline void ReleaseGpuObject(SDL_GPUDevice* in_device, SDL_GPUTransferBuffer* in_buffer)
 	{
@@ -228,9 +233,15 @@ namespace solar
 		// The resident terrain: one block entry per texel, in slots of a chunk each
 		GpuHandle<SDL_GPUTexture> terrainBlockTexture;
 
-		// Everything in the block texture, laid out the same way. Kept because an air block's distance
-		// to the nearest solid one depends on its neighbours, which may be in chunks sent earlier
-		std::vector<uint32_t> terrainEntries;
+		// The three passes that work out each air block's distance to the nearest solid one, after the
+		// block texture has changed, and the two volumes they hand their working between
+		std::array<GpuHandle<SDL_GPUComputePipeline>, 3> distancePipelines;
+		std::array<GpuHandle<SDL_GPUTexture>, 2> distanceScratch;
+
+		// Kept between uploads of terrain, and cycled as it is mapped so an upload still in flight keeps
+		// its copy. Grown when an upload needs more and never shrunk
+		GpuHandle<SDL_GPUTransferBuffer> terrainTransfer;
+		size_t terrainTransferBytes = 0;
 
 		// Whether each slot holds any solid block, so the scene knows if there is terrain to draw at all
 		std::vector<uint8_t> chunkOccupancy;

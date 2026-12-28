@@ -495,6 +495,14 @@ namespace solar::devtools
 			ImGui::Text("Seed      %llu", static_cast<unsigned long long>(inout_context.seed));
 			ImGui::Text("Chunks    %d with blocks in them", inout_context.chunkCount);
 			ImGui::Text("Entities  %d", inout_context.entityCount);
+			ImGui::Text(
+				"Window    %d %d %d, %dx%dx%d chunks",
+				inout_context.terrainMin[0], inout_context.terrainMin[1], inout_context.terrainMin[2],
+				inout_context.terrainSize[0], inout_context.terrainSize[1], inout_context.terrainSize[2]
+			);
+			ImGui::Text("Pending   %d chunks", inout_context.pendingChunks);
+			ImGui::Text("Last fill %.0f ms", inout_context.lastFillMilliseconds);
+			Hint("The window follows the player, or where the fly camera looks, and fills in nearest first.");
 
 			if (inout_context.regenerateTerrain != nullptr && ImGui::Button("Regenerate", ImVec2(buttonWidth, 0.0f)))
 			{

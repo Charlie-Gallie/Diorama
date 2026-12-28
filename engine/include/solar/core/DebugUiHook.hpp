@@ -78,6 +78,13 @@ namespace solar
 		int chunkCount = 0;
 		int entityCount = 0;
 
+		// The box of chunks kept around the player, how many in it are still to generate and how long it
+		// last took to fill
+		int terrainMin[3] = { 0, 0, 0 };
+		int terrainSize[3] = { 0, 0, 0 };
+		int pendingChunks = 0;
+		float lastFillMilliseconds = 0.0f;
+
 		// Regenerates every chunk in view from the generator
 		bool* regenerateTerrain = nullptr;
 

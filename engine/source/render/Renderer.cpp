@@ -16,7 +16,6 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
 #include <utility>
 #include <vector>
 
@@ -52,7 +51,7 @@ namespace solar
 			"SceneShared.hlsli and solar/world/Block.hpp disagree on the size of a block or a chunk"
 		);
 
-		static_assert(sizeof(shader::SceneConstants) == 48, "SceneConstants must be laid out in whole 16 byte rows, as in HLSL");
+		static_assert(sizeof(shader::SceneConstants) == 64, "SceneConstants must be laid out in whole 16 byte rows, as in HLSL");
 
 		// A block's variant is picked from its world position, so a field of one type does not repeat
 		// and the same block is always drawn the same way
@@ -93,149 +92,37 @@ namespace solar
 		constexpr int terrainBlocksZ = shader::terrainSlotsZ * world::chunkBlocks;
 
 		// How far an air block's distance to the nearest solid block is measured, in blocks. Larger
-		// lets a ray high above the ground cross more of it in one jump, and costs more to work out
+		// lets a ray high above the ground cross more of it in one jump, and costs more to work out.
+		// TerrainDistance.hlsli works it out and has its own copy of this
 		constexpr int blockDistanceLimit = 15;
 
 		static_assert(blockDistanceLimit < (1 << (32 - shader::gpuBlockDistanceShift)), "The distance limit must fit in its bits of a block entry");
-
-		constexpr uint32_t blockDistanceMask = ~uint32_t{ 0 } << shader::gpuBlockDistanceShift;
 
 		// An air block with nothing solid anywhere near it, which is what the terrain holds before any
 		// chunk arrives
 		constexpr uint32_t openAir = static_cast<uint32_t>(blockDistanceLimit) << shader::gpuBlockDistanceShift;
 
-		// Where a block is kept in the block texture, and in the renderer's copy of it. The texture is the
-		// slots side by side, so a position wraps the same way a chunk does
-		size_t TerrainEntryIndex(const IVec3& in_worldBlock)
+		// An air block in a chunk that has come into the region and not arrived yet. Its neighbours may
+		// be solid, so it claims nothing about them and a ray steps through it a block at a time
+		constexpr uint32_t unknownAir = uint32_t{ 1 } << shader::gpuBlockDistanceShift;
+
+		// The scratch volumes the distance passes write between them hold a chunk plus the limit on
+		// every side, rounded up
+		constexpr int distanceScratchSize = 96;
+
+		static_assert(world::chunkBlocks + 4 * blockDistanceLimit <= distanceScratchSize, "A chunk and the limit either side of its neighbourhood must fit in the scratch volumes");
+
+		// The uniforms of one distance pass, as TerrainDistance.hlsli lays them out
+		struct DistancePassData
 		{
-			const int x = in_worldBlock.x & (terrainBlocksX - 1);
-			const int y = in_worldBlock.y & (terrainBlocksY - 1);
-			const int z = in_worldBlock.z & (terrainBlocksZ - 1);
+			shader::int4 residentMin;
+			shader::int4 dispatchMin;
+			shader::int4 dispatchSize;
+			shader::int4 scratchMin;
+		};
 
-			return (static_cast<size_t>(z) * terrainBlocksY + y) * terrainBlocksX + x;
-		}
-
-		// Replaces each value along one line of the field with the smallest max(k, value k places away)
-		// in either direction. Run along x, y and z in turn over a field that starts at zero on solid
-		// blocks, it leaves each block's distance to the nearest solid one along whichever axis is
-		// furthest. Nothing k places away can be nearer than k, so the search stops there
-		void SpreadDistances(uint8_t* inout_field, size_t in_start, size_t in_stride, int in_count, std::vector<uint8_t>& inout_line)
-		{
-			inout_line.resize(static_cast<size_t>(in_count));
-
-			int lowest = blockDistanceLimit;
-
-			for (int index = 0; index < in_count; ++index)
-			{
-				inout_line[static_cast<size_t>(index)] = inout_field[in_start + static_cast<size_t>(index) * in_stride];
-				lowest = std::min(lowest, static_cast<int>(inout_line[static_cast<size_t>(index)]));
-			}
-
-			// Most lines are open air with nothing nearer than the limit, and stay as they are
-			if (lowest >= blockDistanceLimit)
-			{
-				return;
-			}
-
-			for (int index = 0; index < in_count; ++index)
-			{
-				int nearest = inout_line[static_cast<size_t>(index)];
-
-				for (int offset = 1; offset < nearest; ++offset)
-				{
-					if (index >= offset)
-					{
-						nearest = std::min(nearest, std::max(offset, static_cast<int>(inout_line[static_cast<size_t>(index - offset)])));
-					}
-
-					if (index + offset < in_count)
-					{
-						nearest = std::min(nearest, std::max(offset, static_cast<int>(inout_line[static_cast<size_t>(index + offset)])));
-					}
-				}
-
-				inout_field[in_start + static_cast<size_t>(index) * in_stride] = static_cast<uint8_t>(nearest);
-			}
-		}
-
-		// Recomputes the distance to the nearest solid block for every air block in the box, which is
-		// in blocks from the resident terrain's corner. Blocks up to the limit beyond the box are read,
-		// so its edges come out right. Anything outside the resident terrain counts as air, as that is
-		// how the shader draws it
-		void UpdateBlockDistances(std::vector<uint32_t>& inout_entries, const IVec3& in_residentMin, const IVec3& in_boxMin, const IVec3& in_boxMax)
-		{
-			const IVec3 resident(terrainBlocksX, terrainBlocksY, terrainBlocksZ);
-
-			const IVec3 boxMin = glm::max(in_boxMin, IVec3(0));
-			const IVec3 boxMax = glm::min(in_boxMax, resident);
-			const IVec3 low = glm::max(boxMin - blockDistanceLimit, IVec3(0));
-			const IVec3 high = glm::min(boxMax + blockDistanceLimit, resident);
-			const IVec3 size = high - low;
-
-			if (glm::any(glm::lessThanEqual(boxMax - boxMin, IVec3(0))))
-			{
-				return;
-			}
-
-			const size_t rowLength = static_cast<size_t>(size.x);
-			const size_t layerLength = rowLength * static_cast<size_t>(size.y);
-
-			std::vector<uint8_t> field(layerLength * static_cast<size_t>(size.z));
-			std::vector<uint8_t> line;
-
-			for (int z = 0; z < size.z; ++z)
-			{
-				for (int y = 0; y < size.y; ++y)
-				{
-					for (int x = 0; x < size.x; ++x)
-					{
-						const uint32_t entry = inout_entries[TerrainEntryIndex(in_residentMin + low + IVec3(x, y, z))];
-						const bool solid = (entry & shader::gpuBlockPatternMask) != 0;
-
-						field[static_cast<size_t>(z) * layerLength + static_cast<size_t>(y) * rowLength + static_cast<size_t>(x)] = solid ? 0 : blockDistanceLimit;
-					}
-				}
-			}
-
-			for (int z = 0; z < size.z; ++z)
-			{
-				for (int y = 0; y < size.y; ++y)
-				{
-					SpreadDistances(field.data(), static_cast<size_t>(z) * layerLength + static_cast<size_t>(y) * rowLength, 1, size.x, line);
-				}
-			}
-
-			for (int z = 0; z < size.z; ++z)
-			{
-				for (int x = 0; x < size.x; ++x)
-				{
-					SpreadDistances(field.data(), static_cast<size_t>(z) * layerLength + static_cast<size_t>(x), rowLength, size.y, line);
-				}
-			}
-
-			for (int y = 0; y < size.y; ++y)
-			{
-				for (int x = 0; x < size.x; ++x)
-				{
-					SpreadDistances(field.data(), static_cast<size_t>(y) * rowLength + static_cast<size_t>(x), layerLength, size.z, line);
-				}
-			}
-
-			for (int z = boxMin.z; z < boxMax.z; ++z)
-			{
-				for (int y = boxMin.y; y < boxMax.y; ++y)
-				{
-					for (int x = boxMin.x; x < boxMax.x; ++x)
-					{
-						uint32_t& entry = inout_entries[TerrainEntryIndex(in_residentMin + IVec3(x, y, z))];
-						const IVec3 local = IVec3(x, y, z) - low;
-						const uint32_t distance = field[static_cast<size_t>(local.z) * layerLength + static_cast<size_t>(local.y) * rowLength + static_cast<size_t>(local.x)];
-
-						entry = (entry & shader::gpuBlockPatternMask) != 0 ? entry & ~blockDistanceMask : distance << shader::gpuBlockDistanceShift;
-					}
-				}
-			}
-		}
+		// The distance passes run in groups of 4 cubed threads
+		constexpr int distanceGroupSize = 4;
 
 		// Instances the buffer starts with, before any frame has asked for more
 		constexpr int initialInstanceCapacity = 64;
@@ -288,13 +175,14 @@ namespace solar
 		SDL_GPUTexture* CreateVoxelTexture(
 			SDL_GPUDevice* in_gpuDevice,
 			const IVec3& in_size,
-			SDL_GPUTextureFormat in_format = SDL_GPU_TEXTUREFORMAT_R8_UINT
+			SDL_GPUTextureFormat in_format = SDL_GPU_TEXTUREFORMAT_R8_UINT,
+			SDL_GPUTextureUsageFlags in_usage = SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ
 		)
 		{
 			SDL_GPUTextureCreateInfo info{};
 			info.type = SDL_GPU_TEXTURETYPE_3D;
 			info.format = in_format;
-			info.usage = SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ;
+			info.usage = in_usage;
 			info.width = static_cast<Uint32>(in_size.x);
 			info.height = static_cast<Uint32>(in_size.y);
 			// Depth shares a field with array layer count for 2D arrays
@@ -630,6 +518,39 @@ namespace solar
 			return gpuShader;
 		}
 
+		// One pass of the terrain distance field, which reads one storage texture and writes another
+		GpuHandle<SDL_GPUComputePipeline> LoadDistancePipeline(SDL_GPUDevice* in_gpuDevice, const char* in_path)
+		{
+			filesystem::Buffer buffer;
+
+			if (filesystem::ReadFile(in_path, buffer) != Error::NONE)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to load shader file \"{}\": {}", in_path, SDL_GetError());
+				return {};
+			}
+
+			SDL_GPUComputePipelineCreateInfo info{};
+			info.code = buffer.data;
+			info.code_size = buffer.bytes;
+			info.entrypoint = "main";
+			info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+			info.num_readonly_storage_textures = 1;
+			info.num_readwrite_storage_textures = 1;
+			info.num_uniform_buffers = 1;
+			info.threadcount_x = distanceGroupSize;
+			info.threadcount_y = distanceGroupSize;
+			info.threadcount_z = distanceGroupSize;
+
+			GpuHandle<SDL_GPUComputePipeline> pipeline(in_gpuDevice, SDL_CreateGPUComputePipeline(in_gpuDevice, &info));
+
+			if (pipeline.Get() == nullptr)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to create the compute pipeline in \"{}\": {}", in_path, SDL_GetError());
+			}
+
+			return pipeline;
+		}
+
 		// The terrain volumes are a fixed size, so they are made once and start as all air. A texture
 		// starts out holding whatever was in memory, and a slot no chunk has been sent to is still read
 		// by the ambient occlusion probes, so every texel is written. Block types start as one pattern's
@@ -638,15 +559,47 @@ namespace solar
 		{
 			SDL_GPUDevice* const gpuDevice = inout_gpu.device.Get();
 
-			if (SDL_GPUTextureSupportsFormat(gpuDevice, SDL_GPU_TEXTUREFORMAT_R32_UINT, SDL_GPU_TEXTURETYPE_3D, SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ) == false)
+			// The scene reads the blocks, and the distance passes read and write them
+			constexpr SDL_GPUTextureUsageFlags blockUsage = SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+			constexpr SDL_GPUTextureUsageFlags scratchUsage = SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+
+			if (SDL_GPUTextureSupportsFormat(gpuDevice, SDL_GPU_TEXTUREFORMAT_R32_UINT, SDL_GPU_TEXTURETYPE_3D, blockUsage) == false)
 			{
-				SOLAR_LOG_ERR(RENDER, "The GPU cannot read a 3D R32_UINT texture from a shader, which the terrain needs");
+				SOLAR_LOG_ERR(RENDER, "The GPU cannot read and write a 3D R32_UINT texture from shaders, which the terrain needs");
 				return false;
 			}
 
 			const IVec3 blockSize = terrainSlots * world::chunkBlocks;
 
-			inout_gpu.terrainBlockTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, blockSize, SDL_GPU_TEXTUREFORMAT_R32_UINT));
+			inout_gpu.terrainBlockTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, blockSize, SDL_GPU_TEXTUREFORMAT_R32_UINT, blockUsage));
+
+			for (GpuHandle<SDL_GPUTexture>& scratch : inout_gpu.distanceScratch)
+			{
+				scratch = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, IVec3(distanceScratchSize), SDL_GPU_TEXTUREFORMAT_R32_UINT, scratchUsage));
+
+				if (scratch.Get() == nullptr)
+				{
+					SOLAR_LOG_ERR(RENDER, "Failed to create the terrain distance volumes: {}", SDL_GetError());
+					return false;
+				}
+			}
+
+			const char* const distancePaths[] = {
+				"shaders/TerrainDistanceX.comp.spv",
+				"shaders/TerrainDistanceY.comp.spv",
+				"shaders/TerrainDistanceZ.comp.spv",
+			};
+
+			for (size_t pass = 0; pass < inout_gpu.distancePipelines.size(); ++pass)
+			{
+				inout_gpu.distancePipelines[pass] = LoadDistancePipeline(gpuDevice, distancePaths[pass]);
+
+				if (inout_gpu.distancePipelines[pass].Get() == nullptr)
+				{
+					return false;
+				}
+			}
+
 			inout_gpu.patternTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, IVec3(world::blockVoxels)));
 			inout_gpu.blockColourBuffer = CreateStorageBuffer(gpuDevice, sizeof(Vec4) * shader::patternColours);
 
@@ -657,7 +610,6 @@ namespace solar
 			}
 
 			inout_gpu.chunkOccupancy.assign(static_cast<size_t>(terrainSlots.x) * terrainSlots.y * terrainSlots.z, 0);
-			inout_gpu.terrainEntries.assign(static_cast<size_t>(terrainBlocksX) * terrainBlocksY * terrainBlocksZ, openAir);
 			inout_gpu.patternCount = 0;
 
 			SDL_GPUCommandBuffer* commandBuffer = SDL_AcquireGPUCommandBuffer(gpuDevice);
@@ -1289,10 +1241,21 @@ namespace solar
 
 		// The resident chunks were resolved against the old patterns, so they are forgotten and have
 		// to be sent again
-		std::fill(gpu->chunkOccupancy.begin(), gpu->chunkOccupancy.end(), uint8_t{ 0 });
-		std::fill(gpu->terrainEntries.begin(), gpu->terrainEntries.end(), openAir);
+		std::vector<IVec3> resident;
+		resident.reserve(static_cast<size_t>(terrainSlots.x) * terrainSlots.y * terrainSlots.z);
 
-		if (UploadTerrain(IVec3(0), IVec3(terrainBlocksX, terrainBlocksY, terrainBlocksZ)) != Error::NONE)
+		for (int z = 0; z < terrainSlots.z; ++z)
+		{
+			for (int y = 0; y < terrainSlots.y; ++y)
+			{
+				for (int x = 0; x < terrainSlots.x; ++x)
+				{
+					resident.push_back(gpu->terrainMin + IVec3(x, y, z));
+				}
+			}
+		}
+
+		if (FillTerrainChunks(resident, openAir) != Error::NONE)
 		{
 			return Error::RENDERER_FAILURE;
 		}
@@ -1306,36 +1269,156 @@ namespace solar
 		return Error::NONE;
 	}
 
-	void Renderer::SetTerrainRegion(const IVec3& in_minChunk)
+	IVec3 Renderer::GetTerrainRegionSize()
+	{
+		return terrainSlots;
+	}
+
+	Error Renderer::SetTerrainRegion(const IVec3& in_minChunk)
 	{
 		SOLAR_ASSERT(gpu != nullptr, "SetTerrainRegion called before Initialize");
 
 		if (in_minChunk == gpu->terrainMin)
 		{
-			return;
+			return Error::NONE;
 		}
 
+		const IVec3 oldMin = gpu->terrainMin;
 		gpu->terrainMin = in_minChunk;
 
-		// Every slot now stands for a different place, so all of them become air until their chunks
-		// arrive. The shader reads every block a ray crosses, so nothing stale can be left on the GPU
-		std::fill(gpu->chunkOccupancy.begin(), gpu->chunkOccupancy.end(), uint8_t{ 0 });
-		std::fill(gpu->terrainEntries.begin(), gpu->terrainEntries.end(), openAir);
+		// A slot holds whichever chunk of the region wraps to it, so it changes hands when that is a
+		// different chunk now. Those become air until their chunks arrive, since the shader reads every
+		// block a ray crosses and must not draw what used to be there
+		std::vector<IVec3> arrived;
 
-		(void)UploadTerrain(IVec3(0), IVec3(terrainBlocksX, terrainBlocksY, terrainBlocksZ));
+		for (int z = 0; z < terrainSlots.z; ++z)
+		{
+			for (int y = 0; y < terrainSlots.y; ++y)
+			{
+				for (int x = 0; x < terrainSlots.x; ++x)
+				{
+					const IVec3 held = oldMin + IVec3(WrapSlot(x - oldMin.x, terrainSlots.x), WrapSlot(y - oldMin.y, terrainSlots.y), WrapSlot(z - oldMin.z, terrainSlots.z));
+					const IVec3 holds = in_minChunk + IVec3(WrapSlot(x - in_minChunk.x, terrainSlots.x), WrapSlot(y - in_minChunk.y, terrainSlots.y), WrapSlot(z - in_minChunk.z, terrainSlots.z));
+
+					if (held != holds)
+					{
+						arrived.push_back(holds);
+					}
+				}
+			}
+		}
+
+		// With nothing kept there is nothing solid anywhere, so open air is exact. Otherwise a kept chunk
+		// may be solid right beside one that arrived
+		const bool keptAny = arrived.size() < static_cast<size_t>(terrainSlots.x) * terrainSlots.y * terrainSlots.z;
+
+		return FillTerrainChunks(arrived, keptAny ? unknownAir : openAir);
+	}
+
+	Error Renderer::FillTerrainChunks(const std::vector<IVec3>& in_chunks, uint32_t in_entry)
+	{
+		if (in_chunks.empty())
+		{
+			return Error::NONE;
+		}
+
+		for (const IVec3& coord : in_chunks)
+		{
+			const IVec3 slot(WrapSlot(coord.x, terrainSlots.x), WrapSlot(coord.y, terrainSlots.y), WrapSlot(coord.z, terrainSlots.z));
+			gpu->chunkOccupancy[static_cast<size_t>((slot.z * terrainSlots.y + slot.y) * terrainSlots.x + slot.x)] = 0;
+		}
+
+		SDL_GPUDevice* const gpuDevice = gpu->device.Get();
+
+		// One chunk's worth, copied into every slot
+		const std::vector<uint32_t> filled(world::chunkBlockCount, in_entry);
+		GpuHandle<SDL_GPUTransferBuffer> transfer = StageBytes(gpuDevice, filled.data(), filled.size() * sizeof(uint32_t));
+
+		if (transfer.Get() == nullptr)
+		{
+			return Error::RENDERER_FAILURE;
+		}
+
+		SDL_GPUCommandBuffer* commandBuffer = SDL_AcquireGPUCommandBuffer(gpuDevice);
+
+		if (commandBuffer == nullptr)
+		{
+			SOLAR_LOG_ERR(RENDER, "Failed to acquire a command buffer for terrain: {}", SDL_GetError());
+			return Error::RENDERER_FAILURE;
+		}
+
+		SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(commandBuffer);
+
+		for (const IVec3& coord : in_chunks)
+		{
+			const IVec3 slot(WrapSlot(coord.x, terrainSlots.x), WrapSlot(coord.y, terrainSlots.y), WrapSlot(coord.z, terrainSlots.z));
+
+			SDL_GPUTextureTransferInfo source{};
+			source.transfer_buffer = transfer.Get();
+
+			SDL_GPUTextureRegion destination{};
+			destination.texture = gpu->terrainBlockTexture.Get();
+			destination.x = static_cast<Uint32>(slot.x * world::chunkBlocks);
+			destination.y = static_cast<Uint32>(slot.y * world::chunkBlocks);
+			destination.z = static_cast<Uint32>(slot.z * world::chunkBlocks);
+			destination.w = world::chunkBlocks;
+			destination.h = world::chunkBlocks;
+			destination.d = world::chunkBlocks;
+
+			SDL_UploadToGPUTexture(copyPass, &source, &destination, false);
+		}
+
+		SDL_EndGPUCopyPass(copyPass);
+		SDL_SubmitGPUCommandBuffer(commandBuffer);
+
+		return Error::NONE;
 	}
 
 	Error Renderer::SetTerrainChunks(const TerrainChunk* in_chunks, int in_count)
 	{
 		SOLAR_ASSERT(gpu != nullptr, "SetTerrainChunks called before Initialize");
 
-		int skipped = 0;
-
+		SDL_GPUDevice* const gpuDevice = gpu->device.Get();
 		const std::vector<BlockLook>& looks = gpu->blockLooks;
 
-		// The chunks sent, in blocks from the resident corner
-		IVec3 changedMin(std::numeric_limits<int>::max());
-		IVec3 changedMax(std::numeric_limits<int>::min());
+		// Every chunk is resolved straight into one transfer buffer, a whole chunk each
+		constexpr size_t chunkBytes = sizeof(uint32_t) * world::chunkBlockCount;
+		const size_t totalBytes = chunkBytes * static_cast<size_t>(std::max(in_count, 0));
+
+		if (totalBytes == 0)
+		{
+			return Error::NONE;
+		}
+
+		if (totalBytes > gpu->terrainTransferBytes)
+		{
+			const size_t grownBytes = std::max(totalBytes, gpu->terrainTransferBytes * 2);
+
+			SDL_GPUTransferBufferCreateInfo transferInfo{};
+			transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+			transferInfo.size = static_cast<Uint32>(grownBytes);
+
+			gpu->terrainTransfer = GpuHandle<SDL_GPUTransferBuffer>(gpuDevice, SDL_CreateGPUTransferBuffer(gpuDevice, &transferInfo));
+			gpu->terrainTransferBytes = gpu->terrainTransfer.Get() != nullptr ? grownBytes : 0;
+
+			if (gpu->terrainTransfer.Get() == nullptr)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to create a transfer buffer for terrain: {}", SDL_GetError());
+				return Error::RENDERER_FAILURE;
+			}
+		}
+
+		uint32_t* const mapped = static_cast<uint32_t*>(SDL_MapGPUTransferBuffer(gpuDevice, gpu->terrainTransfer.Get(), true));
+
+		if (mapped == nullptr)
+		{
+			SOLAR_LOG_ERR(RENDER, "Failed to map a transfer buffer for terrain: {}", SDL_GetError());
+			return Error::RENDERER_FAILURE;
+		}
+
+		// The chunks sent, and where each one's blocks sit in the transfer buffer
+		std::vector<ChangedChunk> changed;
+		int skipped = 0;
 
 		for (int index = 0; index < in_count; ++index)
 		{
@@ -1348,17 +1431,11 @@ namespace solar
 				continue;
 			}
 
-			const IVec3 slot(
-				WrapSlot(chunk.coord.x, terrainSlots.x),
-				WrapSlot(chunk.coord.y, terrainSlots.y),
-				WrapSlot(chunk.coord.z, terrainSlots.z)
-			);
-
 			// Each block resolved to the exact pattern it is drawn with, so the shader reads it straight
-			// out. A type with no look, or one registered after the patterns were sent, is drawn as air
+			// out. A type with no look, or one registered after the patterns were sent, is drawn as air.
+			// Air is written as zero and the distance passes give it its distance
+			uint32_t* const out = mapped + changed.size() * world::chunkBlockCount;
 			bool occupied = false;
-
-			const IVec3 corner = chunk.coord * world::chunkBlocks;
 
 			const int64_t cornerX = static_cast<int64_t>(chunk.coord.x) * world::chunkBlocks;
 			const int64_t cornerY = static_cast<int64_t>(chunk.coord.y) * world::chunkBlocks;
@@ -1370,11 +1447,11 @@ namespace solar
 				{
 					for (int x = 0; x < world::chunkBlocks; ++x)
 					{
-						const world::BlockEntry entry = chunk.blocks[world::ChunkBlockIndex(x, y, z)];
+						const int blockIndex = world::ChunkBlockIndex(x, y, z);
+						const world::BlockEntry entry = chunk.blocks[blockIndex];
 						const world::BlockType type = world::BlockTypeOf(entry);
 
-						uint32_t& resolved = gpu->terrainEntries[TerrainEntryIndex(corner + IVec3(x, y, z))];
-						resolved = 0;
+						out[blockIndex] = 0;
 
 						if (type == world::airBlock || type >= looks.size() || looks[type].variantCount <= 0)
 						{
@@ -1385,49 +1462,42 @@ namespace solar
 						const uint32_t variant = HashBlock(cornerX + x, cornerY + y, cornerZ + z) % static_cast<uint32_t>(look.variantCount);
 						const uint32_t pattern = static_cast<uint32_t>(look.firstPattern) + variant;
 
-						resolved = (pattern + 1) | (world::BlockOrientationOf(entry) << shader::gpuBlockOrientationShift);
+						out[blockIndex] = (pattern + 1) | (world::BlockOrientationOf(entry) << shader::gpuBlockOrientationShift);
 						occupied = true;
 					}
 				}
 			}
 
-			gpu->chunkOccupancy[static_cast<size_t>((slot.z * terrainSlots.y + slot.y) * terrainSlots.x + slot.x)] = occupied ? 1 : 0;
+			const IVec3 slot(
+				WrapSlot(chunk.coord.x, terrainSlots.x),
+				WrapSlot(chunk.coord.y, terrainSlots.y),
+				WrapSlot(chunk.coord.z, terrainSlots.z)
+			);
 
-			changedMin = glm::min(changedMin, fromMin * world::chunkBlocks);
-			changedMax = glm::max(changedMax, (fromMin + 1) * world::chunkBlocks);
+			uint8_t& slotOccupied = gpu->chunkOccupancy[static_cast<size_t>((slot.z * terrainSlots.y + slot.y) * terrainSlots.x + slot.x)];
+
+			changed.push_back({ .chunk = fromMin, .reachesNeighbours = occupied || slotOccupied != 0 });
+			slotOccupied = occupied ? 1 : 0;
 		}
+
+		SDL_UnmapGPUTransferBuffer(gpuDevice, gpu->terrainTransfer.Get());
 
 		if (skipped > 0)
 		{
 			SOLAR_LOG_WARN(RENDER, "Skipped {} terrain chunks that were outside the resident area or had no blocks", skipped);
 		}
 
-		if (changedMin.x >= changedMax.x)
+		return UploadTerrain(changed);
+	}
+
+	Error Renderer::UploadTerrain(const std::vector<ChangedChunk>& in_changedChunks)
+	{
+		if (in_changedChunks.empty())
 		{
 			return Error::NONE;
 		}
 
-		return UploadTerrain(changedMin, changedMax);
-	}
-
-	Error Renderer::UploadTerrain(const IVec3& in_changedMin, const IVec3& in_changedMax)
-	{
 		SDL_GPUDevice* const gpuDevice = gpu->device.Get();
-
-		// A block's distance can change as far away as the limit, so the field is redone that far
-		// around what changed, and every chunk it reaches is sent again
-		const IVec3 resident(terrainBlocksX, terrainBlocksY, terrainBlocksZ);
-		const IVec3 redoneMin = glm::max(in_changedMin - blockDistanceLimit, IVec3(0));
-		const IVec3 redoneMax = glm::min(in_changedMax + blockDistanceLimit, resident);
-
-		// All air needs no working out, and that is what a reset leaves
-		const bool anySolid = std::find(gpu->chunkOccupancy.begin(), gpu->chunkOccupancy.end(), uint8_t{ 1 }) != gpu->chunkOccupancy.end();
-
-		if (anySolid)
-		{
-			UpdateBlockDistances(gpu->terrainEntries, gpu->terrainMin * world::chunkBlocks, redoneMin, redoneMax);
-		}
-
 		SDL_GPUCommandBuffer* commandBuffer = SDL_AcquireGPUCommandBuffer(gpuDevice);
 
 		if (commandBuffer == nullptr)
@@ -1436,59 +1506,87 @@ namespace solar
 			return Error::RENDERER_FAILURE;
 		}
 
-		std::vector<GpuHandle<SDL_GPUTransferBuffer>> transfers;
+		// Every chunk's blocks go in before any distance is worked out, so chunks sent together see each
+		// other
 		SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(commandBuffer);
 
-		const IVec3 firstChunk = redoneMin / world::chunkBlocks;
-		const IVec3 lastChunk = (redoneMax + world::chunkBlocks - 1) / world::chunkBlocks;
-
-		std::vector<uint32_t> gathered(world::chunkBlockCount);
-
-		for (int chunkZ = firstChunk.z; chunkZ < lastChunk.z; ++chunkZ)
+		for (size_t index = 0; index < in_changedChunks.size(); ++index)
 		{
-			for (int chunkY = firstChunk.y; chunkY < lastChunk.y; ++chunkY)
-			{
-				for (int chunkX = firstChunk.x; chunkX < lastChunk.x; ++chunkX)
-				{
-					const IVec3 coord = gpu->terrainMin + IVec3(chunkX, chunkY, chunkZ);
-					const IVec3 corner = coord * world::chunkBlocks;
+			const IVec3 corner = (gpu->terrainMin + in_changedChunks[index].chunk) * world::chunkBlocks;
 
-					for (int z = 0; z < world::chunkBlocks; ++z)
-					{
-						for (int y = 0; y < world::chunkBlocks; ++y)
-						{
-							for (int x = 0; x < world::chunkBlocks; ++x)
-							{
-								gathered[world::ChunkBlockIndex(x, y, z)] = gpu->terrainEntries[TerrainEntryIndex(corner + IVec3(x, y, z))];
-							}
-						}
-					}
+			SDL_GPUTextureTransferInfo source{};
+			source.transfer_buffer = gpu->terrainTransfer.Get();
+			source.offset = static_cast<Uint32>(index * sizeof(uint32_t) * world::chunkBlockCount);
 
-					const IVec3 slot(WrapSlot(coord.x, terrainSlots.x), WrapSlot(coord.y, terrainSlots.y), WrapSlot(coord.z, terrainSlots.z));
+			SDL_GPUTextureRegion destination{};
+			destination.texture = gpu->terrainBlockTexture.Get();
+			destination.x = static_cast<Uint32>(corner.x & (terrainBlocksX - 1));
+			destination.y = static_cast<Uint32>(corner.y & (terrainBlocksY - 1));
+			destination.z = static_cast<Uint32>(corner.z & (terrainBlocksZ - 1));
+			destination.w = world::chunkBlocks;
+			destination.h = world::chunkBlocks;
+			destination.d = world::chunkBlocks;
 
-					transfers.push_back(UploadRegion(
-						gpuDevice,
-						copyPass,
-						gpu->terrainBlockTexture.Get(),
-						gathered.data(),
-						sizeof(uint32_t) * world::chunkBlockCount,
-						slot * world::chunkBlocks,
-						IVec3(world::chunkBlocks)
-					));
-				}
-			}
+			SDL_UploadToGPUTexture(copyPass, &source, &destination, false);
 		}
 
 		SDL_EndGPUCopyPass(copyPass);
-		SDL_SubmitGPUCommandBuffer(commandBuffer);
 
-		for (const GpuHandle<SDL_GPUTransferBuffer>& transfer : transfers)
+		// A block's distance can change as far away as the limit, so it is redone that far around each
+		// chunk that changed. The z pass writes that box, the y pass covers the limit further along z for
+		// it to read, and the x pass the limit further along y and z
+		const IVec3 resident(terrainBlocksX, terrainBlocksY, terrainBlocksZ);
+		const IVec3 limitYZ(0, blockDistanceLimit, blockDistanceLimit);
+		const IVec3 limitZ(0, 0, blockDistanceLimit);
+
+		DistancePassData data{};
+		data.residentMin = shader::int4(gpu->terrainMin * world::chunkBlocks, 0);
+
+		for (const ChangedChunk& changed : in_changedChunks)
 		{
-			if (transfer.Get() == nullptr)
+			const int reach = changed.reachesNeighbours ? blockDistanceLimit : 0;
+			const IVec3 chunkMin = changed.chunk * world::chunkBlocks;
+			const IVec3 redoneMin = chunkMin - reach;
+			const IVec3 redoneMax = chunkMin + world::chunkBlocks + reach;
+
+			data.scratchMin = shader::int4(chunkMin - 2 * blockDistanceLimit, 0);
+
+			const IVec3 passMin[3] = { redoneMin - limitYZ, redoneMin - limitZ, redoneMin };
+			const IVec3 passMax[3] = { redoneMax + limitYZ, redoneMax + limitZ, redoneMax };
+
+			// x writes the first scratch volume, y reads it and writes the second, z reads that and writes
+			// the blocks
+			SDL_GPUTexture* const reads[3] = { gpu->terrainBlockTexture.Get(), gpu->distanceScratch[0].Get(), gpu->distanceScratch[1].Get() };
+			SDL_GPUTexture* const writes[3] = { gpu->distanceScratch[0].Get(), gpu->distanceScratch[1].Get(), gpu->terrainBlockTexture.Get() };
+
+			for (int pass = 0; pass < 3; ++pass)
 			{
-				return Error::RENDERER_FAILURE;
+				const IVec3 low = glm::max(passMin[pass], IVec3(0));
+				const IVec3 size = glm::min(passMax[pass], resident) - low;
+
+				data.dispatchMin = shader::int4(low, 0);
+				data.dispatchSize = shader::int4(size, 0);
+
+				SDL_GPUStorageTextureReadWriteBinding written{};
+				written.texture = writes[pass];
+
+				SDL_GPUComputePass* computePass = SDL_BeginGPUComputePass(commandBuffer, &written, 1, nullptr, 0);
+
+				SDL_BindGPUComputePipeline(computePass, gpu->distancePipelines[static_cast<size_t>(pass)].Get());
+				SDL_BindGPUComputeStorageTextures(computePass, 0, &reads[pass], 1);
+				SDL_PushGPUComputeUniformData(commandBuffer, 0, &data, sizeof(data));
+				SDL_DispatchGPUCompute(
+					computePass,
+					static_cast<Uint32>((size.x + distanceGroupSize - 1) / distanceGroupSize),
+					static_cast<Uint32>((size.y + distanceGroupSize - 1) / distanceGroupSize),
+					static_cast<Uint32>((size.z + distanceGroupSize - 1) / distanceGroupSize)
+				);
+
+				SDL_EndGPUComputePass(computePass);
 			}
 		}
+
+		SDL_SubmitGPUCommandBuffer(commandBuffer);
 
 		return Error::NONE;
 	}
@@ -1669,6 +1767,10 @@ namespace solar
 			sceneData.counts = Vec4(static_cast<float>(instanceCount), hasTerrain ? 1.0f : 0.0f, 0.0f, 0.0f);
 			sceneData.originChunk = shader::int4(originChunk, 0);
 			sceneData.terrainMin = shader::int4(gpu->terrainMin, 0);
+
+			// Where it starts is a share of where it ends, so a nearer edge fades sooner too
+			const Vec3 fadeCentre = terrainFadeCentre - origin;
+			sceneData.terrainFade = Vec4(fadeCentre.x, fadeCentre.z, terrainFadeRadius * 0.7f, terrainFadeRadius);
 
 			SDL_PushGPUFragmentUniformData(commandBuffer, 0, &cameraData, sizeof(cameraData));
 			SDL_PushGPUFragmentUniformData(
