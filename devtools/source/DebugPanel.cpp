@@ -5,6 +5,7 @@
 #include "solar/render/AtmosphereSettings.hpp"
 #include "solar/render/Camera.hpp"
 #include "solar/render/LightSettings.hpp"
+#include "solar/render/PostSettings.hpp"
 #include "solar/render/ShadingSettings.hpp"
 
 #include <imgui.h>
@@ -23,11 +24,45 @@ namespace solar::devtools
 		// Reported for several densities, so one can be judged against the current framing
 		constexpr int reportedDensities[] = { 40, 30, 20, 10 };
 
+		// Without ImGui's own right-click menu, which would open over the one that resets a colour
+		constexpr ImGuiColorEditFlags colourFlags = ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoOptions;
+
 		void Hint(const char* in_text)
 		{
 			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 			ImGui::TextWrapped("%s", in_text);
 			ImGui::PopStyleColor();
+		}
+
+		// Follows any control to give it a right-click menu that puts just that value back
+		template <typename T>
+		void OfferReset(T& inout_value, const T& in_default)
+		{
+			ImGui::PushID(&inout_value);
+
+			if (ImGui::BeginPopupContextItem("reset"))
+			{
+				if (ImGui::MenuItem("Reset to default", nullptr, false, inout_value != in_default))
+				{
+					inout_value = in_default;
+				}
+
+				ImGui::EndPopup();
+			}
+
+			ImGui::PopID();
+		}
+
+		// Puts a whole group back. in_label has to differ between groups shown together
+		template <typename T>
+		void DrawResetButton(const char* in_label, T& inout_settings)
+		{
+			ImGui::Spacing();
+
+			if (ImGui::Button(in_label))
+			{
+				inout_settings = T{};
+			}
 		}
 
 		// --- Player ---
@@ -113,6 +148,8 @@ namespace solar::devtools
 
 		void DrawFollowSettings(FollowCameraSettings& inout_follow)
 		{
+			const FollowCameraSettings defaults;
+
 			// How far Q, E and a sideways swipe turn
 			const float steps[] = { 45.0f, 90.0f };
 			const char* const stepNames[] = { "45 deg", "90 deg" };
@@ -125,11 +162,18 @@ namespace solar::devtools
 			}
 
 			ImGui::DragFloat("Off-grid nudge", &inout_follow.turnOffsetDegrees, 0.1f, 0.0f, 20.0f, "%.1f deg");
+			OfferReset(inout_follow.turnOffsetDegrees, defaults.turnOffsetDegrees);
 			ImGui::DragFloat("Yaw", &inout_follow.yawDegrees, 0.5f, -360.0f, 360.0f, "%.1f deg");
+			OfferReset(inout_follow.yawDegrees, defaults.yawDegrees);
 			ImGui::DragFloat("Pitch", &inout_follow.pitchDegrees, 0.5f, -75.0f, -15.0f, "%.1f deg");
+			OfferReset(inout_follow.pitchDegrees, defaults.pitchDegrees);
 			ImGui::DragFloat("Height in view", &inout_follow.extent, 0.1f, 3.0f, 48.0f, "%.1f m");
+			OfferReset(inout_follow.extent, defaults.extent);
 			ImGui::DragFloat("Field of view", &inout_follow.fovYDegrees, 0.2f, 1.0f, 90.0f, "%.1f deg");
+			OfferReset(inout_follow.fovYDegrees, defaults.fovYDegrees);
 			Hint("A narrow field of view from further back is the near-orthographic look.");
+
+			DrawResetButton("Reset camera", inout_follow);
 		}
 
 		void DrawPresets(DebugUiContext& inout_context)
@@ -328,23 +372,32 @@ namespace solar::devtools
 
 		void DrawShading(ShadingSettings& inout_shading)
 		{
+			const ShadingSettings defaults;
+
 			ImGui::Checkbox("Smooth normals  [1]", &inout_shading.smoothNormals);
+			OfferReset(inout_shading.smoothNormals, defaults.smoothNormals);
 
 			// Widening the radius is what removes the speckle a close-up shows: the
 			// staircase is what the gradient picks up when it is measured too tightly.
 			ImGui::BeginDisabled(inout_shading.smoothNormals == false);
 			ImGui::DragFloat("Normal radius", &inout_shading.normalRadius, 0.05f, 0.5f, 8.0f, "%.2f voxels");
+			OfferReset(inout_shading.normalRadius, defaults.normalRadius);
 			ImGui::DragFloat("Smooth above", &inout_shading.normalFadeVoxels, 0.02f, 0.05f, 4.0f, "%.2f vox/px");
+			OfferReset(inout_shading.normalFadeVoxels, defaults.normalFadeVoxels);
 			ImGui::DragFloat("Concavity guard", &inout_shading.concavityGuard, 0.02f, 0.0f, 2.0f, "%.2f");
+			OfferReset(inout_shading.concavityGuard, defaults.concavityGuard);
 			ImGui::EndDisabled();
 
 			ImGui::DragFloat("Axis tint", &inout_shading.axisTint, 0.01f, 0.0f, 1.0f, "%.2f");
+			OfferReset(inout_shading.axisTint, defaults.axisTint);
 
 			ImGui::Spacing();
 
 			// Switched off one at a time, with the performance panel open, to see what each costs
 			ImGui::Checkbox("Shadow rays  [2]", &inout_shading.shadows);
+			OfferReset(inout_shading.shadows, defaults.shadows);
 			ImGui::Checkbox("Ambient occlusion  [3]", &inout_shading.ambientOcclusion);
+			OfferReset(inout_shading.ambientOcclusion, defaults.ambientOcclusion);
 
 			ImGui::Spacing();
 
@@ -361,6 +414,7 @@ namespace solar::devtools
 
 			ImGui::BeginDisabled(inout_shading.heatmap == ShadingSettings::Heatmap::OFF);
 			ImGui::DragFloat("Heatmap scale", &inout_shading.heatmapScale, 1.0f, 8.0f, 4096.0f, "%.0f at red");
+			OfferReset(inout_shading.heatmapScale, defaults.heatmapScale);
 			ImGui::TextDisabled("Blue 0, green %.0f, yellow %.0f, white above %.0f", inout_shading.heatmapScale * 0.5f, inout_shading.heatmapScale * 0.75f, inout_shading.heatmapScale);
 			ImGui::EndDisabled();
 		}
@@ -370,6 +424,8 @@ namespace solar::devtools
 		// every colour, and the point of these sliders is to find the values by eye
 		void DrawLights(LightSettings& inout_lights)
 		{
+			const LightSettings defaults;
+
 			float azimuthDegrees = glm::degrees(inout_lights.keyAzimuth);
 			float elevationDegrees = glm::degrees(inout_lights.keyElevation);
 
@@ -377,6 +433,7 @@ namespace solar::devtools
 			{
 				inout_lights.keyAzimuth = glm::radians(azimuthDegrees);
 			}
+			OfferReset(inout_lights.keyAzimuth, defaults.keyAzimuth);
 
 			// Below the horizon is allowed because it is occasionally what a scene wants, and
 			// nothing breaks if the key comes from underneath
@@ -384,55 +441,90 @@ namespace solar::devtools
 			{
 				inout_lights.keyElevation = glm::radians(elevationDegrees);
 			}
+			OfferReset(inout_lights.keyElevation, defaults.keyElevation);
 
-			ImGui::ColorEdit3("Key colour", &inout_lights.keyColour.x, ImGuiColorEditFlags_Float);
+			ImGui::ColorEdit3("Key colour", &inout_lights.keyColour.x, colourFlags);
+			OfferReset(inout_lights.keyColour, defaults.keyColour);
 			ImGui::DragFloat("Key intensity", &inout_lights.keyIntensity, 0.01f, 0.0f, 8.0f, "%.2f");
+			OfferReset(inout_lights.keyIntensity, defaults.keyIntensity);
 
 			// How softly the key gives out past the terminator. The control for small height
 			// changes reading as a change in the surface rather than as a cut in it
 			ImGui::DragFloat("Key wrap", &inout_lights.keyWrap, 0.01f, 0.0f, 1.0f, "%.2f");
+			OfferReset(inout_lights.keyWrap, defaults.keyWrap);
 
 			ImGui::Spacing();
 
-			ImGui::ColorEdit3("Sky colour", &inout_lights.skyColour.x, ImGuiColorEditFlags_Float);
+			ImGui::ColorEdit3("Sky colour", &inout_lights.skyColour.x, colourFlags);
+			OfferReset(inout_lights.skyColour, defaults.skyColour);
 			ImGui::DragFloat("Sky intensity", &inout_lights.skyIntensity, 0.01f, 0.0f, 4.0f, "%.2f");
+			OfferReset(inout_lights.skyIntensity, defaults.skyIntensity);
 
-			ImGui::ColorEdit3("Ground colour", &inout_lights.groundColour.x, ImGuiColorEditFlags_Float);
+			ImGui::ColorEdit3("Ground colour", &inout_lights.groundColour.x, colourFlags);
+			OfferReset(inout_lights.groundColour, defaults.groundColour);
 			ImGui::DragFloat("Ground intensity", &inout_lights.groundIntensity, 0.01f, 0.0f, 4.0f, "%.2f");
+			OfferReset(inout_lights.groundIntensity, defaults.groundIntensity);
 
 			ImGui::DragFloat("Occlusion floor", &inout_lights.occlusionFloor, 0.01f, 0.0f, 1.0f, "%.2f");
+			OfferReset(inout_lights.occlusionFloor, defaults.occlusionFloor);
 
 			// The floor sets how dark a crevice can go, this sets what colour fills it. Zero is
 			// the old flat darkening, so sliding it is the A/B
 			ImGui::DragFloat("Occlusion bounce", &inout_lights.occlusionBounce, 0.02f, 0.0f, 4.0f, "%.2f");
+			OfferReset(inout_lights.occlusionBounce, defaults.occlusionBounce);
 
 			// The one light control that is a performance setting as much as a look one
 			ImGui::DragFloat("Shadow range", &inout_lights.shadowRange, 1.0f, 0.0f, 300.0f, "%.0f m");
+			OfferReset(inout_lights.shadowRange, defaults.shadowRange);
 
 			// Detail smaller than this stops shadowing itself. The control for the stippling a
 			// single hard ray leaves on anything with fine relief
 			ImGui::DragFloat("Shadow skip", &inout_lights.shadowSkip, 0.002f, 0.0f, 0.3f, "%.3f m");
+			OfferReset(inout_lights.shadowSkip, defaults.shadowSkip);
 
 			ImGui::Spacing();
 
 			// The one control that is not a light. Worth having beside them because the rig is
 			// judged through it - a key that looks too hot is often just an exposure that is high
 			ImGui::DragFloat("Exposure", &inout_lights.exposure, 0.01f, 0.05f, 8.0f, "%.2f");
+			OfferReset(inout_lights.exposure, defaults.exposure);
 		}
 
 		void DrawAtmosphere(AtmosphereSettings& inout_atmosphere)
 		{
-			ImGui::ColorEdit3("Sky horizon", &inout_atmosphere.skyHorizon.x, ImGuiColorEditFlags_Float);
-			ImGui::ColorEdit3("Sky zenith", &inout_atmosphere.skyZenith.x, ImGuiColorEditFlags_Float);
+			const AtmosphereSettings defaults;
+
+			ImGui::ColorEdit3("Sky horizon", &inout_atmosphere.skyHorizon.x, colourFlags);
+			OfferReset(inout_atmosphere.skyHorizon, defaults.skyHorizon);
+			ImGui::ColorEdit3("Sky zenith", &inout_atmosphere.skyZenith.x, colourFlags);
+			OfferReset(inout_atmosphere.skyZenith, defaults.skyZenith);
 
 			ImGui::DragFloat("Fog density", &inout_atmosphere.fogDensity, 0.001f, 0.0f, 0.5f, "%.4f");
+			OfferReset(inout_atmosphere.fogDensity, defaults.fogDensity);
 
 			ImGui::Checkbox("Ground plane", &inout_atmosphere.groundEnabled);
+			OfferReset(inout_atmosphere.groundEnabled, defaults.groundEnabled);
 
 			ImGui::BeginDisabled(inout_atmosphere.groundEnabled == false);
-			ImGui::ColorEdit3("Ground light", &inout_atmosphere.groundLight.x, ImGuiColorEditFlags_Float);
-			ImGui::ColorEdit3("Ground dark", &inout_atmosphere.groundDark.x, ImGuiColorEditFlags_Float);
+			ImGui::ColorEdit3("Ground light", &inout_atmosphere.groundLight.x, colourFlags);
+			OfferReset(inout_atmosphere.groundLight, defaults.groundLight);
+			ImGui::ColorEdit3("Ground dark", &inout_atmosphere.groundDark.x, colourFlags);
+			OfferReset(inout_atmosphere.groundDark, defaults.groundDark);
 			ImGui::DragFloat("Ground tile", &inout_atmosphere.groundTileMetres, 0.05f, 0.1f, 32.0f, "%.2f m");
+			OfferReset(inout_atmosphere.groundTileMetres, defaults.groundTileMetres);
+			ImGui::EndDisabled();
+		}
+
+		void DrawPost(PostSettings& inout_post)
+		{
+			const PostSettings defaults;
+
+			ImGui::Checkbox("Vignette", &inout_post.vignette);
+			OfferReset(inout_post.vignette, defaults.vignette);
+
+			ImGui::BeginDisabled(inout_post.vignette == false);
+			ImGui::SliderFloat("Strength", &inout_post.vignetteStrength, 0.0f, 1.0f, "%.2f");
+			OfferReset(inout_post.vignetteStrength, defaults.vignetteStrength);
 			ImGui::EndDisabled();
 		}
 
@@ -461,17 +553,57 @@ namespace solar::devtools
 			if (inout_context.shading != nullptr && ImGui::CollapsingHeader("Shading", ImGuiTreeNodeFlags_DefaultOpen))
 			{
 				DrawShading(*inout_context.shading);
+				DrawResetButton("Reset shading", *inout_context.shading);
 			}
 
 			if (inout_context.lights != nullptr && ImGui::CollapsingHeader("Lights"))
 			{
 				DrawLights(*inout_context.lights);
+				DrawResetButton("Reset lights", *inout_context.lights);
 			}
 
 			if (inout_context.atmosphere != nullptr && ImGui::CollapsingHeader("Atmosphere"))
 			{
 				DrawAtmosphere(*inout_context.atmosphere);
+				DrawResetButton("Reset atmosphere", *inout_context.atmosphere);
 			}
+
+			if (inout_context.post != nullptr && ImGui::CollapsingHeader("Post"))
+			{
+				DrawPost(*inout_context.post);
+				DrawResetButton("Reset post", *inout_context.post);
+			}
+		}
+
+		// Asks first, because it throws away everything tuned so far
+		void DrawResetAll(bool& out_requested)
+		{
+			if (ImGui::Button("Reset all settings"))
+			{
+				ImGui::OpenPopup("reset all");
+			}
+
+			if (ImGui::BeginPopup("reset all"))
+			{
+				ImGui::TextUnformatted("Put every setting back to its default?");
+
+				if (ImGui::Button("Reset"))
+				{
+					out_requested = true;
+					ImGui::CloseCurrentPopup();
+				}
+
+				ImGui::SameLine();
+
+				if (ImGui::Button("Cancel"))
+				{
+					ImGui::CloseCurrentPopup();
+				}
+
+				ImGui::EndPopup();
+			}
+
+			Hint("Settings are saved as you change them. Right-click one to reset only that.");
 		}
 
 		// --- World ---
@@ -594,6 +726,11 @@ namespace solar::devtools
 		// Fields take what is left after room for a label, so labels are never cut off however the
 		// window is sized or the font scaled
 		ImGui::PushItemWidth(-ImGui::GetFontSize() * 8.0f);
+
+		if (inout_context.resetSettings != nullptr)
+		{
+			DrawResetAll(*inout_context.resetSettings);
+		}
 
 		if (ImGui::BeginTabBar("tabs"))
 		{

@@ -1837,7 +1837,7 @@ namespace solar
 				{
 					static_cast<float>(swapchainWidth),
 					static_cast<float>(swapchainHeight),
-					0.0f,
+					post.vignette ? post.vignetteStrength : 0.0f,
 					0.0f,
 				},
 			};

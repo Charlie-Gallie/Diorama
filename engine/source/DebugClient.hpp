@@ -1,13 +1,11 @@
 #pragma once
 
 #include "Benchmark.hpp"
+#include "DebugSettings.hpp"
 #include "solar/core/DebugUiHook.hpp"
 #include "solar/core/Error.hpp"
 #include "solar/player/Player.hpp"
-#include "solar/render/AtmosphereSettings.hpp"
 #include "solar/render/Camera.hpp"
-#include "solar/render/LightSettings.hpp"
-#include "solar/render/ShadingSettings.hpp"
 #include "solar/render/VoxelModel.hpp"
 #include "solar/world/Block.hpp"
 #include "world/CharacterMotor.hpp"
@@ -66,6 +64,10 @@ namespace solar
 		// True once, after the panel asked for the terrain to be generated again
 		bool ConsumeRegenerateRequest();
 
+		// Writes the settings if they have changed. They are saved while running too, so this only catches
+		// what was changed in the last moment before closing
+		void SaveSettings();
+
 		// Where the terrain should be streamed around: the player while following, or where the fly
 		// camera is looking
 		DVec3 GetStreamingFocus(const world::EntityStore& in_entities, const world::Terrain& in_terrain) const;
@@ -79,6 +81,7 @@ namespace solar
 		// Holding the right button turns the fly camera, hiding the cursor. True while it does
 		bool UpdateLook(Window& inout_window);
 
+		void UpdateSettings(float in_deltaTime);
 		void UpdateFlyCamera(const Vec2& in_look, float in_deltaTime);
 		void UpdateFollowCamera(const Vec2& in_mouseDelta, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha);
 		void UpdateCursor(Window& inout_window, const world::Terrain& in_terrain);
@@ -96,9 +99,7 @@ namespace solar
 		[[nodiscard]] Error LoadTerrain(Renderer& inout_renderer, world::Terrain& inout_terrain);
 
 		Camera camera;
-		ShadingSettings shading;
-		LightSettings lights;
-		AtmosphereSettings atmosphere;
+		DebugSettings settings;
 		DebugUiContext debugUi;
 		Benchmark benchmark;
 		bool quitAfterBenchmark = false;
@@ -114,7 +115,6 @@ namespace solar
 		VoxelInstance sceneInstances[maxInstances];
 		int sceneInstanceCount = 0;
 
-		bool showTestProps = true;
 		bool appliedShowTestProps = true;
 
 		// The scene followed by every entity with a model, rebuilt each frame
@@ -135,8 +135,6 @@ namespace solar
 		int watchedCount = 0;
 		float sinceLastPoll = 0.0f;
 
-		int modelIndex = 1;
-
 		// Start unset so the first load always happens, instead of assuming the renderer was
 		// given a model behind our back
 		int appliedModelIndex = -1;
@@ -148,7 +146,6 @@ namespace solar
 		bool isOrbiting = false;
 
 		bool followPlayer = true;
-		FollowCameraSettings follow;
 
 		// The yaw the follow camera is showing, easing towards follow.yawDegrees
 		float shownYaw = 45.0f;
@@ -182,5 +179,17 @@ namespace solar
 		bool shadowsKeyWasDown = false;
 		bool occlusionKeyWasDown = false;
 		bool heatmapKeyWasDown = false;
+
+		bool resetRequested = false;
+
+		// What the settings file holds, what the settings were when last looked at, and how long ago that was
+		std::string savedSettings;
+		std::string lastSeenSettings;
+		float sinceSettingsPoll = 0.0f;
+
+		// A benchmark sets everything up for itself, so what it changes is put back afterwards
+		DebugSettings settingsBeforeBenchmark;
+		Camera cameraBeforeBenchmark;
+		bool followedBeforeBenchmark = false;
 	};
 }

@@ -68,6 +68,28 @@ namespace solar
 		return Error::NONE;
 	}
 
+	Error filesystem::WriteFile(const char* in_path, const void* in_data, size_t in_bytes)
+	{
+		const char* const basePath = SDL_GetBasePath();
+
+		if (basePath == nullptr)
+		{
+			SOLAR_LOG_ERR(CORE, "Failed to find where to write \"{}\": {}", in_path, SDL_GetError());
+			return Error::FILESYSTEM_FAILURE;
+		}
+
+		const std::string fullPath = std::string(basePath) + in_path;
+		const std::string temporaryPath = fullPath + ".tmp";
+
+		if (SDL_SaveFile(temporaryPath.c_str(), in_data, in_bytes) == false || SDL_RenamePath(temporaryPath.c_str(), fullPath.c_str()) == false)
+		{
+			SOLAR_LOG_ERR(CORE, "Failed to write file \"{}\": {}", fullPath, SDL_GetError());
+			return Error::FILESYSTEM_FAILURE;
+		}
+
+		return Error::NONE;
+	}
+
 	Error filesystem::GetModifiedTime(const char* in_path, int64_t& out_time)
 	{
 		const std::string fullPath = ResolvePath(in_path);

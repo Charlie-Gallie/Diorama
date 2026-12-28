@@ -11,6 +11,7 @@ namespace solar
 	struct CameraPreset;
 	struct FollowCameraSettings;
 	struct LightSettings;
+	struct PostSettings;
 	struct ShadingSettings;
 
 	// What the debug UI is allowed to see and change.
@@ -22,6 +23,9 @@ namespace solar
 	{
 		// F1 hides the panel and leaves the frame time overlay
 		bool* isPanelVisible = nullptr;
+
+		// Puts everything the panel saves back to how it was written in the code
+		bool* resetSettings = nullptr;
 
 		// --- Camera ---
 
@@ -39,6 +43,7 @@ namespace solar
 		ShadingSettings* shading = nullptr;
 		LightSettings* lights = nullptr;
 		AtmosphereSettings* atmosphere = nullptr;
+		PostSettings* post = nullptr;
 
 		// Times a fixed list of shading setups from the first preset and logs the results
 		bool* startBenchmark = nullptr;

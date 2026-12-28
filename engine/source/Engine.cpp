@@ -251,6 +251,8 @@ namespace solar
 			}
 		}
 
+		debugClient.SaveSettings();
+
 		return 0;
 	}
 }

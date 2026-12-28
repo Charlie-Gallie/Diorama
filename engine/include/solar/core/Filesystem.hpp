@@ -14,6 +14,10 @@ namespace solar
 		// The contents of the buffer will be freed (if required)
 		[[nodiscard]] Error ReadFile(const char* in_path, Buffer& out_buffer);
 
+		// Replaces the whole file, always beside the executable and never in the source tree. Written to
+		// one side and moved into place, so being stopped half way leaves the old file as it was
+		[[nodiscard]] Error WriteFile(const char* in_path, const void* in_data, size_t in_bytes);
+
 		// Nanoseconds since the epoch, for noticing that a file has been written since it was read.
 		// Resolved exactly as ReadFile resolves it, so a watcher cannot end up watching one file
 		// while the loader reads another

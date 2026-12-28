@@ -72,6 +72,9 @@ namespace solar
 		constexpr double flyFocusReach = 200.0;
 		constexpr double flyFocusAhead = 40.0;
 
+		// How often the settings are checked for having changed
+		constexpr float settingsPollInterval = 0.5f;
+
 		// What the scene loads. A .vox file says nothing about how big a voxel is, so every size here
 		// comes from the code rather than from the data
 		constexpr const char* characterPath = "game/base/assets/entities/character.vox";
@@ -201,22 +204,30 @@ namespace solar
 
 	Error DebugClient::Initialize(Renderer& inout_renderer, world::Terrain& inout_terrain)
 	{
+		// Whatever the file says, only what this build has can be chosen
+		LoadDebugSettings(settings);
+		settings.modelIndex = glm::clamp(settings.modelIndex, 0, modelCount - 1);
+		savedSettings = WriteDebugSettings(settings);
+		lastSeenSettings = savedSettings;
+
 		camera = CameraPresets()[0].camera;
-		shownYaw = follow.yawDegrees;
-		shownPitch = follow.pitchDegrees;
+		shownYaw = settings.follow.yawDegrees;
+		shownPitch = settings.follow.pitchDegrees;
 
 		debugUi.isPanelVisible = &isPanelVisible;
 		debugUi.camera = &camera;
 		debugUi.followPlayer = &followPlayer;
-		debugUi.follow = &follow;
+		debugUi.follow = &settings.follow;
 		debugUi.cameraPresets = CameraPresets();
 		debugUi.cameraPresetCount = cameraPresetCount;
-		debugUi.shading = &shading;
-		debugUi.lights = &lights;
-		debugUi.atmosphere = &atmosphere;
+		debugUi.shading = &settings.shading;
+		debugUi.lights = &settings.lights;
+		debugUi.atmosphere = &settings.atmosphere;
+		debugUi.post = &settings.post;
+		debugUi.resetSettings = &resetRequested;
 		debugUi.startBenchmark = &startBenchmarkRequested;
-		debugUi.showTestProps = &showTestProps;
-		debugUi.modelIndex = &modelIndex;
+		debugUi.showTestProps = &settings.showTestProps;
+		debugUi.modelIndex = &settings.modelIndex;
 		debugUi.modelNames = modelNames;
 		debugUi.modelCount = modelCount;
 		debugUi.regenerateTerrain = &regenerateRequested;
@@ -230,7 +241,7 @@ namespace solar
 			return loadError;
 		}
 
-		appliedModelIndex = modelIndex;
+		appliedModelIndex = settings.modelIndex;
 
 		return LoadTerrain(inout_renderer, inout_terrain);
 	}
@@ -313,7 +324,7 @@ namespace solar
 			const char* path;
 			float voxelSize;
 		} sources[SCENE_MODEL_COUNT] = {
-			{ modelPaths[modelIndex], testModelVoxelSize },
+			{ modelPaths[settings.modelIndex], testModelVoxelSize },
 			{ characterPath, characterVoxelSize },
 			{ mengerPath, mengerVoxelSize },
 			{ blockOutlinePath, blockOutlineVoxelSize },
@@ -361,7 +372,7 @@ namespace solar
 
 		sceneInstanceCount = 0;
 
-		if (showTestProps)
+		if (settings.showTestProps)
 		{
 			// The car park's test model, and a figure stood off the end of it for scale
 			sceneInstances[sceneInstanceCount++] = { .position = { 0.0f, 0.0f, 0.0f }, .yaw = glm::radians(5.0f), .model = TEST_MODEL };
@@ -369,17 +380,73 @@ namespace solar
 			sceneInstances[sceneInstanceCount++] = { .position = { 2.2f, 0.0f, -1.0f }, .model = MENGER };
 		}
 
-		appliedShowTestProps = showTestProps;
+		appliedShowTestProps = settings.showTestProps;
 
 		return Error::NONE;
 	}
 
 	void DebugClient::StartBenchmark(bool in_quitAfter)
 	{
+		settingsBeforeBenchmark = settings;
+		cameraBeforeBenchmark = camera;
+		followedBeforeBenchmark = followPlayer;
+
+		// The same scene and light every time, whatever the panel was left at, or two runs could not be compared
+		settings = DebugSettings{};
+
 		followPlayer = false;
 		quitAfterBenchmark = in_quitAfter;
 		camera = CameraPresets()[0].camera;
 		benchmark.Start();
+	}
+
+	void DebugClient::SaveSettings()
+	{
+		// They are the benchmark's own until it finishes
+		if (benchmark.IsRunning())
+		{
+			return;
+		}
+
+		const std::string text = WriteDebugSettings(settings);
+
+		if (text != savedSettings)
+		{
+			SaveDebugSettings(text);
+
+			// Recorded even if it could not be written, so a failure is reported once per change
+			savedSettings = text;
+		}
+	}
+
+	void DebugClient::UpdateSettings(float in_deltaTime)
+	{
+		if (resetRequested)
+		{
+			resetRequested = false;
+			settings = DebugSettings{};
+			SOLAR_LOG_INFO(CORE, "Every debug setting is back to its default");
+		}
+
+		sinceSettingsPoll += in_deltaTime;
+
+		if (sinceSettingsPoll < settingsPollInterval)
+		{
+			return;
+		}
+
+		sinceSettingsPoll = 0.0f;
+
+		// Saved once they have stopped changing, so a dragged slider or a turning camera is one write
+		// rather than a stream of them
+		const std::string text = WriteDebugSettings(settings);
+
+		if (text == lastSeenSettings)
+		{
+			SaveSettings();
+		}
+
+		lastSeenSettings = text;
 	}
 
 	bool DebugClient::ConsumeRegenerateRequest()
@@ -431,33 +498,33 @@ namespace solar
 
 		if (Pressed(input::Key::NUM_1, smoothNormalsKeyWasDown) && keyboardFree)
 		{
-			shading.smoothNormals = !shading.smoothNormals;
-			SOLAR_LOG_INFO(RENDER, "Smooth normals {}", shading.smoothNormals ? "on" : "off");
+			settings.shading.smoothNormals = !settings.shading.smoothNormals;
+			SOLAR_LOG_INFO(RENDER, "Smooth normals {}", settings.shading.smoothNormals ? "on" : "off");
 		}
 
 		if (Pressed(input::Key::NUM_2, shadowsKeyWasDown) && keyboardFree)
 		{
-			shading.shadows = !shading.shadows;
-			SOLAR_LOG_INFO(RENDER, "Shadow rays {}", shading.shadows ? "on" : "off");
+			settings.shading.shadows = !settings.shading.shadows;
+			SOLAR_LOG_INFO(RENDER, "Shadow rays {}", settings.shading.shadows ? "on" : "off");
 		}
 
 		if (Pressed(input::Key::NUM_3, occlusionKeyWasDown) && keyboardFree)
 		{
-			shading.ambientOcclusion = !shading.ambientOcclusion;
-			SOLAR_LOG_INFO(RENDER, "Ambient occlusion {}", shading.ambientOcclusion ? "on" : "off");
+			settings.shading.ambientOcclusion = !settings.shading.ambientOcclusion;
+			SOLAR_LOG_INFO(RENDER, "Ambient occlusion {}", settings.shading.ambientOcclusion ? "on" : "off");
 		}
 
 		if (Pressed(input::Key::NUM_4, heatmapKeyWasDown) && keyboardFree)
 		{
 			using Heatmap = ShadingSettings::Heatmap;
 
-			const int next = (static_cast<int>(shading.heatmap) + 1) % static_cast<int>(Heatmap::COUNT_);
-			shading.heatmap = static_cast<Heatmap>(next);
+			const int next = (static_cast<int>(settings.shading.heatmap) + 1) % static_cast<int>(Heatmap::COUNT_);
+			settings.shading.heatmap = static_cast<Heatmap>(next);
 
 			// clang-format off
 			SOLAR_LOG_INFO(RENDER, "Heatmap {}",
-				shading.heatmap == Heatmap::STEPS ? "of traversal steps"
-				: shading.heatmap == Heatmap::VOXEL_READS ? "of voxel reads"
+				settings.shading.heatmap == Heatmap::STEPS ? "of traversal steps"
+				: settings.shading.heatmap == Heatmap::VOXEL_READS ? "of voxel reads"
 				: "off");
 			// clang-format on
 		}
@@ -491,7 +558,14 @@ namespace solar
 
 		if (benchmark.IsRunning())
 		{
-			benchmark.Update(in_deltaTime, shading);
+			benchmark.Update(in_deltaTime, settings.shading);
+
+			if (benchmark.IsRunning() == false)
+			{
+				settings = settingsBeforeBenchmark;
+				camera = cameraBeforeBenchmark;
+				followPlayer = followedBeforeBenchmark;
+			}
 		}
 		else if (followPlayer && player::GetControlled().IsValid())
 		{
@@ -502,15 +576,22 @@ namespace solar
 			UpdateFlyCamera(isLookingNow ? mouseDelta : Vec2(0.0f), in_deltaTime);
 		}
 
+		// After the benchmark has had its turn, so its last frame cannot be mistaken for a change
+		if (benchmark.IsRunning() == false)
+		{
+			UpdateSettings(in_deltaTime);
+		}
+
 		UpdateCursor(inout_window, in_terrain);
 		UpdateSelection(inout_renderer);
 		UpdateHotReload(inout_renderer, in_deltaTime);
 		BuildInstances(in_entities, in_alpha);
 		UpdateReadouts(in_entities, in_terrain, in_modules);
 
-		inout_renderer.SetShadingSettings(shading);
-		inout_renderer.SetLightSettings(lights);
-		inout_renderer.SetAtmosphereSettings(atmosphere);
+		inout_renderer.SetShadingSettings(settings.shading);
+		inout_renderer.SetLightSettings(settings.lights);
+		inout_renderer.SetAtmosphereSettings(settings.atmosphere);
+		inout_renderer.SetPostSettings(settings.post);
 	}
 
 	void DebugClient::BuildInstances(const world::EntityStore& in_entities, float in_alpha)
@@ -584,17 +665,17 @@ namespace solar
 
 		if (wantsOrbit)
 		{
-			follow.yawDegrees += glm::degrees(in_mouseDelta.x * lookSensitivity);
-			follow.pitchDegrees -= glm::degrees(in_mouseDelta.y * lookSensitivity);
+			settings.follow.yawDegrees += glm::degrees(in_mouseDelta.x * lookSensitivity);
+			settings.follow.pitchDegrees -= glm::degrees(in_mouseDelta.y * lookSensitivity);
 
 			// Followed exactly while dragging, so the view stays under the hand
-			shownYaw = follow.yawDegrees;
-			shownPitch = follow.pitchDegrees;
+			shownYaw = settings.follow.yawDegrees;
+			shownPitch = settings.follow.pitchDegrees;
 		}
 
 		isOrbiting = wantsOrbit;
 
-		const float step = follow.turnStepDegrees > 0.0f ? follow.turnStepDegrees : 45.0f;
+		const float step = settings.follow.turnStepDegrees > 0.0f ? settings.follow.turnStepDegrees : 45.0f;
 
 		// Counted whether or not the keyboard is free, so a press typed into a panel is not saved up. The
 		// arrows are only ever looked at while held
@@ -614,7 +695,7 @@ namespace solar
 			// right of the player, which is a smaller yaw
 			if (turnsRight != turnsLeft)
 			{
-				follow.yawDegrees = SnapAngle(follow.yawDegrees + step * static_cast<float>(turnsLeft - turnsRight), step, follow.turnOffsetDegrees);
+				settings.follow.yawDegrees = SnapAngle(settings.follow.yawDegrees + step * static_cast<float>(turnsLeft - turnsRight), step, settings.follow.turnOffsetDegrees);
 			}
 
 			// Right swings the camera round to the right of the player, which turns the view left, and up
@@ -624,8 +705,8 @@ namespace solar
 
 			const float zoom = std::exp(zoomPerSecond * in_deltaTime);
 
-			if (input::IsKeyDown(input::Key::Z)) { follow.extent /= zoom; }
-			if (input::IsKeyDown(input::Key::X)) { follow.extent *= zoom; }
+			if (input::IsKeyDown(input::Key::Z)) { settings.follow.extent /= zoom; }
+			if (input::IsKeyDown(input::Key::X)) { settings.follow.extent *= zoom; }
 		}
 
 		// The arrows move the view directly, both the angle asked for and the one shown, so there is no
@@ -634,9 +715,9 @@ namespace solar
 		keyTurnRate += (turn * keyTurnSpeed - keyTurnRate) * response;
 		keyTiltRate += (tilt * keyTiltSpeed - keyTiltRate) * response;
 
-		follow.yawDegrees += keyTurnRate * in_deltaTime;
+		settings.follow.yawDegrees += keyTurnRate * in_deltaTime;
 		shownYaw += keyTurnRate * in_deltaTime;
-		follow.pitchDegrees += keyTiltRate * in_deltaTime;
+		settings.follow.pitchDegrees += keyTiltRate * in_deltaTime;
 		shownPitch += keyTiltRate * in_deltaTime;
 
 		// Read every frame so scrolling over a panel is not saved up for when the cursor leaves it
@@ -645,11 +726,11 @@ namespace solar
 
 		if (mouseFree)
 		{
-			follow.extent *= std::exp(-scroll.y * zoomPerNotch);
+			settings.follow.extent *= std::exp(-scroll.y * zoomPerNotch);
 
 			if (pinch > 0.0f)
 			{
-				follow.extent /= pinch;
+				settings.follow.extent /= pinch;
 			}
 
 			// A trackpad swipe sideways builds up until it is enough for one turn, so a little drift in a
@@ -659,26 +740,26 @@ namespace solar
 
 			if (std::fabs(sidewaysScroll) >= scrollPerTurn)
 			{
-				follow.yawDegrees = SnapAngle(follow.yawDegrees + std::copysign(step, sidewaysScroll), step, follow.turnOffsetDegrees);
+				settings.follow.yawDegrees = SnapAngle(settings.follow.yawDegrees + std::copysign(step, sidewaysScroll), step, settings.follow.turnOffsetDegrees);
 				sidewaysScroll = 0.0f;
 			}
 		}
 
-		follow.extent = glm::clamp(follow.extent, minFollowExtent, maxFollowExtent);
-		follow.pitchDegrees = glm::clamp(follow.pitchDegrees, minFollowPitch, maxFollowPitch);
+		settings.follow.extent = glm::clamp(settings.follow.extent, minFollowExtent, maxFollowExtent);
+		settings.follow.pitchDegrees = glm::clamp(settings.follow.pitchDegrees, minFollowPitch, maxFollowPitch);
 		shownPitch = glm::clamp(shownPitch, minFollowPitch, maxFollowPitch);
-		follow.fovYDegrees = glm::clamp(follow.fovYDegrees, 1.0f, 90.0f);
+		settings.follow.fovYDegrees = glm::clamp(settings.follow.fovYDegrees, 1.0f, 90.0f);
 
 		// Kept within a turn of zero, moving the shown yaw with it so nothing visibly jumps
-		const float wrapped = std::remainder(follow.yawDegrees, 360.0f);
-		shownYaw += wrapped - follow.yawDegrees;
-		follow.yawDegrees = wrapped;
+		const float wrapped = std::remainder(settings.follow.yawDegrees, 360.0f);
+		shownYaw += wrapped - settings.follow.yawDegrees;
+		settings.follow.yawDegrees = wrapped;
 
 		// A step from Q, E or a swipe glides there, by the same fraction per second at any frame rate, the
 		// short way round
 		const float easing = 1.0f - std::exp(-turnRate * in_deltaTime);
-		shownYaw += std::remainder(follow.yawDegrees - shownYaw, 360.0f) * easing;
-		shownPitch += (follow.pitchDegrees - shownPitch) * easing;
+		shownYaw += std::remainder(settings.follow.yawDegrees - shownYaw, 360.0f) * easing;
+		shownPitch += (settings.follow.pitchDegrees - shownPitch) * easing;
 
 		world::Transform followed;
 
@@ -703,9 +784,9 @@ namespace solar
 			static_cast<float>(position.z),
 		};
 
-		const float distance = OrbitDistanceForExtent(follow.extent, glm::radians(follow.fovYDegrees));
+		const float distance = OrbitDistanceForExtent(settings.follow.extent, glm::radians(settings.follow.fovYDegrees));
 
-		camera = MakeOrbitCamera(target, shownYaw, shownPitch, distance, follow.fovYDegrees);
+		camera = MakeOrbitCamera(target, shownYaw, shownPitch, distance, settings.follow.fovYDegrees);
 	}
 
 	void DebugClient::UpdateFlyCamera(const Vec2& in_look, float in_deltaTime)
@@ -890,10 +971,10 @@ namespace solar
 
 	void DebugClient::UpdateSelection(Renderer& inout_renderer)
 	{
-		modelIndex = glm::clamp(modelIndex, 0, modelCount - 1);
+		settings.modelIndex = glm::clamp(settings.modelIndex, 0, modelCount - 1);
 
-		const bool modelChanged = modelIndex != appliedModelIndex;
-		const bool shownChanged = showTestProps != appliedShowTestProps;
+		const bool modelChanged = settings.modelIndex != appliedModelIndex;
+		const bool shownChanged = settings.showTestProps != appliedShowTestProps;
 
 		if (modelChanged == false && shownChanged == false)
 		{
@@ -902,12 +983,12 @@ namespace solar
 
 		if (LoadScene(inout_renderer) == Error::NONE)
 		{
-			appliedModelIndex = modelIndex;
+			appliedModelIndex = settings.modelIndex;
 		}
 		else
 		{
-			modelIndex = appliedModelIndex;
-			showTestProps = appliedShowTestProps;
+			settings.modelIndex = appliedModelIndex;
+			settings.showTestProps = appliedShowTestProps;
 		}
 	}
 }

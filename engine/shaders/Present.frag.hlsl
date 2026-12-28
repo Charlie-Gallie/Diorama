@@ -1,7 +1,7 @@
 cbuffer PresentData : register(b0, space3)
 {
 	float4 sceneSize; // xy scene texture size in texels, z exposure, w 1 when the scene is a debug view to show as it is
-	float4 outputSize; // xy window size in pixels
+	float4 outputSize; // xy window size in pixels, z vignette strength
 };
 
 Texture2D sceneTexture : register(t0, space2);
@@ -72,7 +72,17 @@ float3 MappedTexel(int2 in_texel)
 	const int2 size = (int2)sceneSize.xy;
 	const float3 scene = sceneTexture.Load(int3(clamp(in_texel, int2(0, 0), size - 1), 0)).rgb;
 
-	return sceneSize.w > 0.5f ? saturate(scene) : TonemapAces(scene * sceneSize.z);
+	if (sceneSize.w > 0.5f)
+	{
+		return saturate(scene);
+	}
+
+	// Darkens the light before the curve, as a lens would, so the corners keep their colour. Full
+	// strength is only reached in the very corners, whatever the window's shape
+	const float2 fromMiddle = ((float2)in_texel + 0.5f) / sceneSize.xy * 2.0f - 1.0f;
+	const float vignette = 1.0f - outputSize.z * smoothstep(0.3f, 1.0f, dot(fromMiddle, fromMiddle) * 0.5f);
+
+	return TonemapAces(scene * sceneSize.z * vignette);
 }
 
 float4 main(PSInput in_input) : SV_Target
