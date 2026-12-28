@@ -150,6 +150,9 @@ namespace
 
 		// Clears the ridge where the ridge meets the chimney's wall, and only the slope beside it otherwise
 		int ChimneyTop() const { return WallTop() - eaves + (roofShape == RoofShape::GABLE_SIDES ? RoofRise() : 8) + 4; }
+
+		// The highest block of any of it, which on a tall roof is the ridge rather than the chimney
+		int Top() const { return std::max(ChimneyTop(), WallTop() - eaves + RoofRise()); }
 	};
 
 	// The nth choice a building makes, from 0 up to but not including in_count
@@ -931,7 +934,7 @@ void village::Place(const world::ChunkCoord& in_chunk, uint64_t in_seed, std::sp
 
 		for (int64_t z = std::max(minZ, lowZ); z < std::min(minZ + size, highZ); ++z)
 		{
-			for (int64_t y = std::max<int64_t>(minY, -1); y < std::min<int64_t>(minY + size, plan.ChimneyTop() + 1); ++y)
+			for (int64_t y = std::max<int64_t>(minY, -1); y < std::min<int64_t>(minY + size, plan.Top() + 1); ++y)
 			{
 				for (int64_t x = std::max(minX, lowX); x < std::min(minX + size, highX); ++x)
 				{
