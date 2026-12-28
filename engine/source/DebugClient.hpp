@@ -83,7 +83,11 @@ namespace solar
 
 		void UpdateSettings(float in_deltaTime);
 		void UpdateFlyCamera(const Vec2& in_look, float in_deltaTime);
-		void UpdateFollowCamera(const Vec2& in_mouseDelta, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha);
+		void UpdateFollowCamera(const Window& in_window, const Vec2& in_mouseDelta, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha);
+
+		// How far to slide the follow camera's view, right and up the screen, as a fraction of the height in view
+		Vec2 UpdateSlide(const Window& in_window, const DVec3& in_velocity, float in_deltaTime);
+
 		void UpdateCursor(Window& inout_window, const world::Terrain& in_terrain);
 		void UpdateSelection(Renderer& inout_renderer);
 		void UpdateHotReload(Renderer& inout_renderer, float in_deltaTime);
@@ -166,6 +170,22 @@ namespace solar
 		// the whole view
 		double followHeight = 0.0;
 		bool hasFollowHeight = false;
+
+		// A slide of the view easing towards where it is wanted, starting and stopping gently. Both are
+		// kept along the screen rather than the world, so the player holds still on it while the camera turns
+		struct Slide
+		{
+			Vec2 offset = { 0.0f, 0.0f };
+			Vec2 speed = { 0.0f, 0.0f };
+
+			void MoveTowards(const Vec2& in_target, float in_rate, float in_deltaTime);
+		};
+
+		Slide lookAhead;
+		Slide cursorLean;
+
+		// Where the cursor last asked the view to lean, kept while it is over a panel or hidden for turning
+		Vec2 cursorLeanTarget = { 0.0f, 0.0f };
 
 		// The block face under the cursor this frame, handed to the player each tick
 		bool cursorOnBlock = false;

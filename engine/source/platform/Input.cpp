@@ -193,4 +193,9 @@ namespace solar::input
 
 		return { x, y };
 	}
+
+	bool IsCursorInWindow()
+	{
+		return SDL_GetMouseFocus() != nullptr;
+	}
 }

@@ -94,6 +94,13 @@ namespace solar
 		// which reads as unnatural, so those steps sit this far off them. Diagonals stay exact
 		float turnOffsetDegrees = 3.0f;
 
+		// Slides the view, never turning it, so what a key means on screen stays the same. Both strengths
+		// are how far the player ends up from the middle, as a fraction of the height in view: ahead of
+		// where they are walking at a full run, and towards a cursor at the top or bottom edge
+		bool lookAhead = true;
+		float lookAheadStrength = 0.15f;
+		bool cursorLean = true;
+		float cursorLeanStrength = 0.15f;
 	};
 
 	struct CameraPreset

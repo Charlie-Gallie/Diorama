@@ -57,6 +57,22 @@ namespace solar
 		constexpr float turnRate = 14.0f;
 		constexpr float followHeightRate = 10.0f;
 
+		// How quickly the view slides, per second. Ahead of the player it is slow, so a few steps to one side
+		// barely move it, and towards the cursor quick enough to feel attached to the hand
+		constexpr float lookAheadRate = 3.0f;
+		constexpr float cursorLeanRate = 9.0f;
+
+		// The speed in metres per second that slides the view all the way ahead, between a walk and a sprint
+		constexpr float fullLookAheadSpeed = 6.0f;
+
+		// The cursor moves freely this far from the middle before the view leans, where 1 is the top or
+		// bottom edge
+		constexpr float cursorLeanDeadZone = 0.25f;
+
+		// The furthest both slides together can take the player from the middle, as a fraction of the height
+		// in view, where half would be the edge
+		constexpr float maxSlide = 0.35f;
+
 		// The arrow keys turn and tilt the camera at these speeds in degrees per second while held, and it
 		// stays where they are let go. The speed reaches what the keys ask for at this rate per second, so a
 		// turn starts and stops in about a tenth of a second rather than with a jolt
@@ -625,7 +641,7 @@ namespace solar
 		}
 		else if (followPlayer && player::GetControlled().IsValid())
 		{
-			UpdateFollowCamera(mouseDelta, in_entities, in_deltaTime, in_alpha);
+			UpdateFollowCamera(inout_window, mouseDelta, in_entities, in_deltaTime, in_alpha);
 		}
 		else
 		{
@@ -709,7 +725,69 @@ namespace solar
 		return isLooking;
 	}
 
-	void DebugClient::UpdateFollowCamera(const Vec2& in_mouseDelta, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha)
+	// A critically damped spring, which is the quickest way there without overshooting. Worked out exactly
+	// for the time passed, so it moves the same at any frame rate and cannot blow up on a long frame
+	void DebugClient::Slide::MoveTowards(const Vec2& in_target, float in_rate, float in_deltaTime)
+	{
+		const Vec2 away = offset - in_target;
+		const Vec2 change = (speed + away * in_rate) * in_deltaTime;
+		const float decay = std::exp(-in_rate * in_deltaTime);
+
+		speed = (speed - change * in_rate) * decay;
+		offset = in_target + (away + change) * decay;
+	}
+
+	Vec2 DebugClient::UpdateSlide(const Window& in_window, const DVec3& in_velocity, float in_deltaTime)
+	{
+		Vec2 ahead = { 0.0f, 0.0f };
+
+		if (settings.follow.lookAhead)
+		{
+			const float yaw = glm::radians(shownYaw);
+			const float x = static_cast<float>(in_velocity.x);
+			const float z = static_cast<float>(in_velocity.z);
+
+			ahead = Vec2(x * glm::cos(yaw) + z * glm::sin(yaw), x * glm::sin(yaw) - z * glm::cos(yaw)) / fullLookAheadSpeed;
+			ahead *= settings.follow.lookAheadStrength / std::max(glm::length(ahead), 1.0f);
+		}
+
+		lookAhead.MoveTowards(ahead, lookAheadRate, in_deltaTime);
+
+		int width = 0;
+		int height = 0;
+		in_window.GetSize(width, height);
+
+		if (settings.follow.cursorLean == false || width <= 0 || height <= 0)
+		{
+			cursorLeanTarget = { 0.0f, 0.0f };
+		}
+		else if (isOrbiting == false && input::IsUiCapturingMouse() == false)
+		{
+			cursorLeanTarget = { 0.0f, 0.0f };
+
+			if (input::IsCursorInWindow())
+			{
+				// From the middle, right and up, in halves of the window's height both ways
+				const Vec2 cursor = input::GetCursorPosition();
+				const Vec2 fromMiddle = Vec2(2.0f * cursor.x - static_cast<float>(width), static_cast<float>(height) - 2.0f * cursor.y) / static_cast<float>(height);
+				const float reach = glm::length(fromMiddle);
+
+				if (reach > cursorLeanDeadZone)
+				{
+					const float amount = std::min((reach - cursorLeanDeadZone) / (1.0f - cursorLeanDeadZone), 1.0f);
+					cursorLeanTarget = fromMiddle * (amount * settings.follow.cursorLeanStrength / reach);
+				}
+			}
+		}
+
+		cursorLean.MoveTowards(cursorLeanTarget, cursorLeanRate, in_deltaTime);
+
+		const Vec2 slide = lookAhead.offset + cursorLean.offset;
+
+		return slide * (maxSlide / std::max(glm::length(slide), maxSlide));
+	}
+
+	void DebugClient::UpdateFollowCamera(const Window& in_window, const Vec2& in_mouseDelta, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha)
 	{
 		const bool mouseFree = input::IsUiCapturingMouse() == false;
 		const bool keyboardFree = input::IsUiCapturingKeyboard() == false;
@@ -834,11 +912,20 @@ namespace solar
 
 		followHeight += (position.y - followHeight) * (1.0 - std::exp(-followHeightRate * in_deltaTime));
 
-		const Vec3 target = {
+		Vec3 target = {
 			static_cast<float>(position.x),
 			static_cast<float>(followHeight) + followTargetHeight,
 			static_cast<float>(position.z),
 		};
+
+		// Slid along the ground. Seen at a slant, a metre away from the camera covers less of the screen than
+		// a metre across it, so it goes further that way to look the same, up to twice as far
+		const Vec2 slide = UpdateSlide(in_window, in_entities.GetCharacterState(player::GetControlled()).velocity, in_deltaTime) * settings.follow.extent;
+		const float yaw = glm::radians(shownYaw);
+		const float along = slide.y / std::max(glm::sin(glm::radians(-shownPitch)), 0.5f);
+
+		target.x += glm::cos(yaw) * slide.x + glm::sin(yaw) * along;
+		target.z += glm::sin(yaw) * slide.x - glm::cos(yaw) * along;
 
 		const float distance = OrbitDistanceForExtent(settings.follow.extent, glm::radians(settings.follow.fovYDegrees));
 

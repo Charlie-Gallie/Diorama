@@ -173,6 +173,25 @@ namespace solar::devtools
 			OfferReset(inout_follow.fovYDegrees, defaults.fovYDegrees);
 			Hint("A narrow field of view from further back is the near-orthographic look.");
 
+			ImGui::SeparatorText("Sliding the view");
+
+			const auto drawSlide = [](const char* in_label, bool& inout_enabled, bool in_defaultEnabled, float& inout_strength, float in_defaultStrength)
+			{
+				ImGui::PushID(in_label);
+				ImGui::Checkbox(in_label, &inout_enabled);
+				OfferReset(inout_enabled, in_defaultEnabled);
+
+				ImGui::BeginDisabled(inout_enabled == false);
+				ImGui::SliderFloat("Strength", &inout_strength, 0.0f, 0.35f, "%.2f");
+				OfferReset(inout_strength, in_defaultStrength);
+				ImGui::EndDisabled();
+				ImGui::PopID();
+			};
+
+			drawSlide("Look ahead", inout_follow.lookAhead, defaults.lookAhead, inout_follow.lookAheadStrength, defaults.lookAheadStrength);
+			drawSlide("Lean to cursor", inout_follow.cursorLean, defaults.cursorLean, inout_follow.cursorLeanStrength, defaults.cursorLeanStrength);
+			Hint("Ahead of where you walk, and towards the mouse. Strength is a fraction of the height in view.");
+
 			DrawResetButton("Reset camera", inout_follow);
 		}
 

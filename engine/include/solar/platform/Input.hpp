@@ -75,6 +75,9 @@ namespace solar::input
 	// window in, which are not always pixels
 	Vec2 GetCursorPosition();
 
+	// Whether the cursor is over the window. Once it leaves, its position stays wherever it was last seen
+	bool IsCursorInWindow();
+
 	// Whether a UI is currently taking input, so typing into a debug field does not also drive
 	// the game. Recorded here rather than queried from the UI directly, because input is a
 	// platform concern and must not know which UI happens to be on top.
