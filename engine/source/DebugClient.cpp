@@ -122,10 +122,57 @@ namespace solar
 		// immediate, rarely enough that the cost of asking the OS never matters
 		constexpr float hotReloadInterval = 0.25f;
 
-		// The block types the ground uses, each drawn from the four variants generate_blocks.py
-		// writes into game/base/assets/blocks. A stand-in for the base package registering its own blocks
-		constexpr const char* testBlockNames[] = { "grass", "dirt", "stone", "path", "wood", "leaf", "rock" };
-		constexpr int testBlockVariants = 4;
+		// The block types generate_blocks.py writes into game/base/assets/blocks, and how many variants it
+		// writes of each. A stand-in for the base package registering its own blocks
+		struct BlockSource
+		{
+			const char* name;
+			int variants;
+		};
+
+		constexpr BlockSource blockSources[] = {
+			{ "grass", 4 },
+			{ "grass_lush", 4 },
+			{ "grass_dry", 4 },
+			{ "grass_moss", 4 },
+			{ "grass_flowers", 4 },
+			{ "dirt", 4 },
+			{ "gravel", 4 },
+			{ "rock", 4 },
+			{ "rock_pale", 4 },
+			{ "rock_dark", 4 },
+			{ "rock_moss", 4 },
+			{ "stone", 4 },
+			{ "path", 4 },
+			{ "wood", 4 },
+			{ "leaf", 4 },
+			{ "brick", 4 },
+			{ "plaster", 4 },
+			{ "plaster_warm", 4 },
+			{ "plaster_cool", 4 },
+			{ "timber", 4 },
+			{ "planks", 4 },
+			{ "tile_slope", 4 },
+			{ "tile_corner", 1 },
+			{ "slate_slope", 4 },
+			{ "slate_corner", 1 },
+			{ "thatch_slope", 4 },
+			{ "thatch_corner", 1 },
+			{ "awning_red", 1 },
+			{ "awning_green", 1 },
+			{ "awning_blue", 1 },
+			{ "awning_cream", 1 },
+			{ "shutter_red", 1 },
+			{ "shutter_green", 1 },
+			{ "shutter_blue", 1 },
+			{ "window", 1 },
+			{ "flowers", 4 },
+			{ "crate", 1 },
+			{ "lantern", 1 },
+			{ "shelf", 4 },
+			{ "fence", 1 },
+			{ "rug", 1 },
+		};
 
 		constexpr int cameraPresetCount = 6;
 		constexpr int modelCount = 2;
@@ -248,22 +295,31 @@ namespace solar
 
 	Error DebugClient::LoadTerrain(Renderer& inout_renderer, world::Terrain& inout_terrain)
 	{
-		constexpr int typeCount = static_cast<int>(std::size(testBlockNames));
-		constexpr int patternCount = typeCount * testBlockVariants;
+		constexpr int typeCount = static_cast<int>(std::size(blockSources));
+
+		int patternCount = 0;
+
+		for (const BlockSource& source : blockSources)
+		{
+			patternCount += source.variants;
+		}
 
 		std::vector<voxel::VoxelGrid> grids(patternCount);
 		std::vector<voxel::Palette> palettes(patternCount);
 		std::vector<BlockPattern> patterns(patternCount);
 		std::vector<world::BlockType> types(typeCount);
+		std::vector<BlockLook> typeLooks(typeCount);
+
+		int index = 0;
 
 		for (int type = 0; type < typeCount; ++type)
 		{
-			types[type] = inout_terrain.RegisterBlockType(std::string("base:") + testBlockNames[type]);
+			types[type] = inout_terrain.RegisterBlockType(std::string("base:") + blockSources[type].name);
+			typeLooks[type] = { index, blockSources[type].variants };
 
-			for (int variant = 0; variant < testBlockVariants; ++variant)
+			for (int variant = 0; variant < blockSources[type].variants; ++variant, ++index)
 			{
-				const int index = type * testBlockVariants + variant;
-				const std::string path = std::string("game/base/assets/blocks/") + testBlockNames[type] + "_" + std::to_string(variant) + ".vox";
+				const std::string path = std::string("game/base/assets/blocks/") + blockSources[type].name + "_" + std::to_string(variant) + ".vox";
 
 				if (voxel::ImportVoxFile(path.c_str(), grids[index], palettes[index]) != Error::NONE)
 				{
@@ -281,7 +337,7 @@ namespace solar
 
 		for (int type = 0; type < typeCount; ++type)
 		{
-			looks[types[type]] = { type * testBlockVariants, testBlockVariants };
+			looks[types[type]] = typeLooks[type];
 		}
 
 		const Error patternError = inout_renderer.SetBlockPatterns(patterns.data(), patternCount, looks.data(), static_cast<int>(looks.size()));

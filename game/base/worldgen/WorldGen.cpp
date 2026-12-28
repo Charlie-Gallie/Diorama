@@ -1,3 +1,5 @@
+#include "Hash.hpp"
+#include "Village.hpp"
 #include "solar/Module.hpp"
 #include "solar/world/World.hpp"
 
@@ -8,13 +10,21 @@
 
 using namespace solar;
 
-// The terrain only: its shape and what it is made of. Anything standing on it - plants, trees, paths,
-// buildings - is placed by later passes as blocks of its own, so none of it is decided here
+// The terrain: its shape and what it is made of. Anything standing on it is placed afterwards as blocks of
+// its own, by passes that know nothing of how the terrain came about. The village is the first of them
 namespace
 {
 	world::BlockType grass = world::airBlock;
+	world::BlockType grassLush = world::airBlock;
+	world::BlockType grassDry = world::airBlock;
+	world::BlockType grassMoss = world::airBlock;
+	world::BlockType grassFlowers = world::airBlock;
 	world::BlockType dirt = world::airBlock;
+	world::BlockType gravel = world::airBlock;
 	world::BlockType rock = world::airBlock;
+	world::BlockType rockPale = world::airBlock;
+	world::BlockType rockDark = world::airBlock;
+	world::BlockType rockMoss = world::airBlock;
 
 	constexpr int blocksPerMetre = world::voxelsPerMetre / world::blockVoxels;
 
@@ -30,22 +40,6 @@ namespace
 
 	// --- Noise. Integers in, so the same place gets the same answer however far it is from the origin.
 	// Only the position inside a lattice cell is ever a float, and that is small wherever the cell is ---
-
-	uint64_t Hash(int64_t in_x, int64_t in_y, int64_t in_z, uint64_t in_seed)
-	{
-		uint64_t hash = in_seed;
-		hash ^= static_cast<uint64_t>(in_x) * 0x9E3779B97F4A7C15ull;
-		hash ^= static_cast<uint64_t>(in_y) * 0xC2B2AE3D27D4EB4Full;
-		hash ^= static_cast<uint64_t>(in_z) * 0x165667B19E3779F9ull;
-
-		hash ^= hash >> 31;
-		hash *= 0xBF58476D1CE4E5B9ull;
-		hash ^= hash >> 29;
-		hash *= 0x94D049BB133111EBull;
-		hash ^= hash >> 32;
-
-		return hash;
-	}
 
 	// Rounds towards negative infinity, so -1 is in cell -1 rather than cell 0
 	int64_t FloorDivide(int64_t in_value, int64_t in_divisor)
@@ -146,7 +140,60 @@ namespace
 		// Blocks below this are solid, so the surface is at this many blocks
 		int64_t top = 0;
 		bool rocky = false;
+
+		// What the ground wears here, and what rock lies under it
+		world::BlockType turf = world::airBlock;
+		world::BlockType stone = world::airBlock;
+
+		// Damp enough for moss to grow over bare rock
+		bool damp = false;
 	};
+
+	// How a place is dressed. Everything comes from a few broad patches a few metres to tens of metres
+	// across, so the ground changes as you walk rather than from one block to the next. Each block shifts
+	// the thresholds a little, which frays the edge between two patches instead of drawing a line
+	void Dress(Column& inout_column, const Point& in_point, float in_outcrop, uint64_t in_seed)
+	{
+		const uint64_t hash = Hash(in_point.x, 0, in_point.z, in_seed + 20);
+		const float fray = (static_cast<float>(hash & 0xFFu) / 255.0f - 0.5f) * 0.12f;
+
+		const float moisture = Fractal(in_point, Blocks(30.0f), 2, in_seed + 21) + fray;
+		const float patch = Perlin(in_point, Blocks(7.0f), in_seed + 22) + fray;
+		const float strata = Perlin(in_point, Blocks(90.0f), in_seed + 23) + fray * 0.5f;
+
+		inout_column.damp = moisture > 0.05f;
+		inout_column.stone = strata > 0.16f ? rockPale : (strata < -0.16f ? rockDark : rock);
+
+		if (moisture > 0.34f && patch > 0.0f)
+		{
+			inout_column.turf = grassMoss;
+		}
+		else if (moisture > 0.14f)
+		{
+			inout_column.turf = grassLush;
+		}
+		else if (moisture < -0.2f)
+		{
+			// The driest ground wears through in places
+			inout_column.turf = patch > 0.34f ? dirt : grassDry;
+		}
+		else
+		{
+			inout_column.turf = grass;
+		}
+
+		// Meadow flowers in drifts, thinning out rather than stopping
+		if (inout_column.turf != dirt && patch < -0.24f && (hash >> 8) % 3 == 0)
+		{
+			inout_column.turf = grassFlowers;
+		}
+
+		// Loose stones lie around the foot of an outcrop
+		if (in_outcrop > 0.08f && patch + in_outcrop > 0.2f)
+		{
+			inout_column.turf = gravel;
+		}
+	}
 
 	Column Shape(int64_t in_x, int64_t in_z, uint64_t in_seed)
 	{
@@ -172,14 +219,17 @@ namespace
 			height += outcrop * (ridged * ridged * 1.6f + 0.3f);
 		}
 
-		// Flat where the debug client stands its props and the player starts
+		// Flat where the village stands and the player starts
 		const float distance = static_cast<float>(std::max(std::abs(in_x), std::abs(in_z))) / blocksPerMetre;
-		const float wildness = SmoothStep(10.0f, 30.0f, distance);
+		const float wildness = SmoothStep(village::flatRadius, village::flatRadius + 22.0f, distance);
 
-		return {
-			.top = static_cast<int64_t>(std::floor(height * wildness * blocksPerMetre + 0.5f)),
-			.rocky = outcrop * wildness > 0.5f,
-		};
+		Column column;
+		column.top = static_cast<int64_t>(std::floor(height * wildness * blocksPerMetre + 0.5f));
+		column.rocky = outcrop * wildness > 0.5f;
+
+		Dress(column, point, outcrop * wildness, in_seed);
+
+		return column;
 	}
 
 	// The columns of one chunk and a ring of their neighbours, so a column can see how far the ground
@@ -220,8 +270,18 @@ namespace
 void OnInit()
 {
 	grass = world::FindBlockType("base:grass");
+	grassLush = world::FindBlockType("base:grass_lush");
+	grassDry = world::FindBlockType("base:grass_dry");
+	grassMoss = world::FindBlockType("base:grass_moss");
+	grassFlowers = world::FindBlockType("base:grass_flowers");
 	dirt = world::FindBlockType("base:dirt");
+	gravel = world::FindBlockType("base:gravel");
 	rock = world::FindBlockType("base:rock");
+	rockPale = world::FindBlockType("base:rock_pale");
+	rockDark = world::FindBlockType("base:rock_dark");
+	rockMoss = world::FindBlockType("base:rock_moss");
+
+	village::Initialize();
 
 	// A rebuilt generator may come with a new seed or new rules
 	haveColumns = false;
@@ -256,11 +316,11 @@ void OnGenerateChunk(int64_t in_x, int64_t in_y, int64_t in_z)
 				{
 					if (bare || depth >= soilDepth)
 					{
-						type = rock;
+						type = depth == 0 && column.damp ? rockMoss : column.stone;
 					}
 					else
 					{
-						type = depth == 0 ? grass : dirt;
+						type = depth == 0 ? column.turf : dirt;
 					}
 				}
 
@@ -271,6 +331,8 @@ void OnGenerateChunk(int64_t in_x, int64_t in_y, int64_t in_z)
 			}
 		}
 	}
+
+	village::Place({ in_x, in_y, in_z }, seed, blocks);
 
 	world::SetChunk({ in_x, in_y, in_z }, blocks);
 }
