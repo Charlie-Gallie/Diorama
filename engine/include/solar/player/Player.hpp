@@ -13,7 +13,7 @@ namespace solar::player
 	// What the player asked for this tick
 	struct Input
 	{
-		// From the movement keys, each between -1 and 1, relative to where the camera looks
+		// How much of full speed to walk forward and to the right with, each between -1 and 1
 		float forward = 0.0f;
 		float right = 0.0f;
 
@@ -21,9 +21,9 @@ namespace solar::player
 		bool jump = false;
 		bool sprint = false;
 
-		// Which way the camera faces about the vertical, in radians. Facing along (sin yaw, -cos yaw) in
-		// x and z, which is what turns forward and right into a direction in the world
-		float viewYaw = 0.0f;
+		// Which way forward is about the vertical, in radians, along (sin yaw, -cos yaw) in x and z. The engine has already
+		// worked the walk keys and the camera into it, so with those it is the way to walk and right is 0
+		float forwardYaw = 0.0f;
 
 		// The block face under the cursor, if the cursor is over the terrain. The point is where the
 		// cursor's ray met it and the normal is the face, a unit step along one axis

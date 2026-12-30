@@ -1,4 +1,6 @@
 #include "Hash.hpp"
+#include "TestHouse.hpp"
+#include "Underground.hpp"
 #include "Village.hpp"
 #include "solar/Module.hpp"
 #include "solar/world/World.hpp"
@@ -11,7 +13,8 @@
 using namespace solar;
 
 // The terrain: its shape and what it is made of. Anything standing on it is placed afterwards as blocks of
-// its own, by passes that know nothing of how the terrain came about. The village is the first of them
+// its own, by passes that know nothing of how the terrain came about. The village is the first of them,
+// and what is dug out below it the second
 namespace
 {
 	world::BlockType grass = world::airBlock;
@@ -282,6 +285,8 @@ void OnInit()
 	rockMoss = world::FindBlockType("base:rock_moss");
 
 	village::Initialize();
+	underground::Initialize();
+	testhouse::Initialize();
 
 	// A rebuilt generator may come with a new seed or new rules
 	haveColumns = false;
@@ -333,6 +338,8 @@ void OnGenerateChunk(int64_t in_x, int64_t in_y, int64_t in_z)
 	}
 
 	village::Place({ in_x, in_y, in_z }, seed, blocks);
+	underground::Place({ in_x, in_y, in_z }, seed, blocks);
+	testhouse::Place({ in_x, in_y, in_z }, blocks);
 
 	world::SetChunk({ in_x, in_y, in_z }, blocks);
 }

@@ -59,6 +59,10 @@ namespace solar::input
 	void Initialize();
 	void Shutdown();
 
+	// While ignored, nothing is ever held, pressed or moved, whatever is done to the window. For when something other than
+	// whoever is at the keyboard is playing
+	void SetIgnored(bool in_isIgnored);
+
 	// Motion accumulated since the previous call (in pixels) so exactly one caller per frame.
 	Vec2 ConsumeMouseDelta();
 

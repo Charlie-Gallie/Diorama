@@ -6,11 +6,13 @@
 #include "solar/platform/Input.hpp"
 #include "solar/platform/Window.hpp"
 #include "solar/render/Renderer.hpp"
+#include "solar/text/Format.hpp"
 #include "solar/voxel/VoxImport.hpp"
 #include "world/EntityStore.hpp"
 #include "world/Terrain.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 #include <string>
@@ -31,54 +33,11 @@ namespace solar
 		constexpr float flySpeed = 4.0f;
 		constexpr float fastFlySpeed = 16.0f;
 
-		// Roughly chest height on a person, which is what the presets and the follow camera look at
+		// Roughly chest height on a person, which is what the presets look at
 		constexpr Vec3 sceneTarget = { 0.0f, 0.9f, 0.0f };
-		constexpr float followTargetHeight = 0.9f;
 
-		// The follow camera's limits: metres of height in view, and pitch, so it never lays the view flat or
-		// looks straight down
-		constexpr float minFollowExtent = 3.0f;
-		constexpr float maxFollowExtent = 48.0f;
-		constexpr float minFollowPitch = -75.0f;
-		constexpr float maxFollowPitch = -15.0f;
-
-		// How much one notch of a mouse wheel zooms, and Z and X per second. A trackpad sends fractions of
-		// a notch, so it zooms smoothly by the same rule
-		constexpr float zoomPerNotch = 0.12f;
-		constexpr float zoomPerSecond = 1.5f;
-
-		// Sideways scrolling, from a trackpad swipe or a tilting wheel, that makes one turn, and how long
-		// it may pause before what is left over is forgotten
-		constexpr float scrollPerTurn = 2.5f;
-		constexpr float sidewaysScrollTimeout = 0.35f;
-
-		// How quickly the shown yaw catches up with the turn asked for, and the camera's height with the
-		// player's, per second. Fast enough to keep up with a jump, slow enough to turn a step into a glide
-		constexpr float turnRate = 14.0f;
-		constexpr float followHeightRate = 10.0f;
-
-		// How quickly the view slides, per second. Ahead of the player it is slow, so a few steps to one side
-		// barely move it, and towards the cursor quick enough to feel attached to the hand
-		constexpr float lookAheadRate = 3.0f;
-		constexpr float cursorLeanRate = 9.0f;
-
-		// The speed in metres per second that slides the view all the way ahead, between a walk and a sprint
-		constexpr float fullLookAheadSpeed = 6.0f;
-
-		// The cursor moves freely this far from the middle before the view leans, where 1 is the top or
-		// bottom edge
-		constexpr float cursorLeanDeadZone = 0.25f;
-
-		// The furthest both slides together can take the player from the middle, as a fraction of the height
-		// in view, where half would be the edge
-		constexpr float maxSlide = 0.35f;
-
-		// The arrow keys turn and tilt the camera at these speeds in degrees per second while held, and it
-		// stays where they are let go. The speed reaches what the keys ask for at this rate per second, so a
-		// turn starts and stops in about a tenth of a second rather than with a jolt
-		constexpr float keyTurnSpeed = 120.0f;
-		constexpr float keyTiltSpeed = 45.0f;
-		constexpr float keyResponse = 20.0f;
+		// What hides a room is judged from at least this steep, as from lower down everything hides everything
+		constexpr float shallowestSight = -15.0f;
 
 		// How far the cursor looks for a block
 		constexpr double cursorReach = 200.0;
@@ -230,22 +189,6 @@ namespace solar
 			return pressed;
 		}
 
-		// The nearest multiple of in_step, or the angle itself when turning is free
-		// The nearest step, nudged by the offset when that step looks straight along the grid. Diagonals
-		// are left exact because they already cut across it
-		float SnapAngle(float in_degrees, float in_step, float in_offset)
-		{
-			if (in_step <= 0.0f)
-			{
-				return in_degrees;
-			}
-
-			const float snapped = std::round(in_degrees / in_step) * in_step;
-			const bool alongGrid = std::fabs(std::remainder(snapped, 90.0f)) < 0.01f;
-
-			return alongGrid ? snapped + in_offset : snapped;
-		}
-
 		// Built on first use rather than at namespace scope, because the angles go through sin and
 		// cos so they cannot be a constant expression
 		const CameraPreset* CameraPresets()
@@ -275,7 +218,8 @@ namespace solar
 
 		camera = CameraPresets()[0].camera;
 		shownYaw = settings.follow.yawDegrees;
-		shownPitch = settings.follow.pitchDegrees;
+		steering.SetView(shownYaw);
+		followCamera.Reset(settings.follow);
 
 		debugUi.isPanelVisible = &isPanelVisible;
 		debugUi.camera = &camera;
@@ -472,10 +416,58 @@ namespace solar
 		benchmark.Start();
 	}
 
+	Error DebugClient::StartScript(std::string_view in_path)
+	{
+		const Error error = script.Start(in_path);
+
+		if (error == Error::NONE)
+		{
+			settings = DebugSettings{};
+
+			// Only the script turns the camera, unless it asks for this
+			settings.follow.swingsBehind = false;
+			isPanelVisible = false;
+			input::SetIgnored(true);
+		}
+
+		return error;
+	}
+
+	void DebugClient::UpdateScript(Renderer& inout_renderer, const world::EntityStore& in_entities)
+	{
+		const world::Entity controlled = player::GetControlled();
+
+		if (script.IsRunning() == false || in_entities.IsAlive(controlled) == false)
+		{
+			return;
+		}
+
+		const DevScript::Frame frame = script.Update(
+			{
+				.position = in_entities.GetTransform(controlled).position,
+				.isOnGround = in_entities.GetCharacterState(controlled).onGround,
+				.isTerrainLoaded = streamingStatus.size.x > 0 && streamingStatus.pending == 0,
+			},
+			settings
+		);
+
+		if (frame.snapsCamera)
+		{
+			steering.SetView(settings.follow.yawDegrees);
+			followCamera.Reset(settings.follow);
+			shownYaw = settings.follow.yawDegrees;
+		}
+
+		if (frame.picture.empty() == false)
+		{
+			inout_renderer.SaveNextFrame(frame.picture);
+		}
+	}
+
 	void DebugClient::SaveSettings()
 	{
-		// They are the benchmark's own until it finishes
-		if (benchmark.IsRunning())
+		// They are the benchmark's or the script's own until it finishes
+		if (benchmark.IsRunning() || script.IsRunning() || script.IsFinished())
 		{
 			return;
 		}
@@ -529,13 +521,46 @@ namespace solar
 		return requested;
 	}
 
-	player::Input DebugClient::SamplePlayerInput()
+	player::Input DebugClient::SamplePlayerInput(const world::EntityStore& in_entities)
 	{
-		// Counted whether or not it is used, so a press made while flying does not jump on return
-		const bool jumpPressed = input::ConsumePresses(input::Key::SPACE) > 0;
+		const world::Entity controlled = player::GetControlled();
+		const bool isListening = script.IsRunning() == false && followPlayer && benchmark.IsRunning() == false && input::IsUiCapturingKeyboard() == false;
 
+		player::Controls::Walk walk = controls.SampleWalk(isListening);
 		player::Input sampled;
-		sampled.viewYaw = glm::radians(shownYaw);
+
+		if (script.IsRunning())
+		{
+			sampled = script.GetInput(in_entities.GetTransform(controlled).position);
+			walk = { .keys = script.GetWalkKeys(), .isJumping = sampled.jump, .isSprinting = sampled.sprint };
+		}
+
+		// Really stopped, as going from one key to another often leaves a moment with neither pressed
+		const DVec3 velocity = in_entities.GetCharacterState(controlled).velocity;
+		const bool isStopped = steering.IsMoving() == false && std::hypot(velocity.x, velocity.z) < 0.1;
+
+		if (isStopped && player::ChooseWay(walk.keys, { 0, 0 }) != IVec2(0, 0))
+		{
+			followCamera.SetOff(steering, settings.follow);
+		}
+
+		steering.Tick(walk.keys, in_entities.GetCharacterState(controlled), settings.follow);
+
+		if (steering.HasChanged())
+		{
+			followCamera.EndLook(steering);
+		}
+
+		// A script walking to somewhere has a way of its own
+		if (script.IsWalking() == false)
+		{
+			sampled.forward = steering.IsMoving() ? 1.0f : 0.0f;
+			sampled.right = 0.0f;
+			sampled.forwardYaw = glm::radians(steering.GetHeading());
+			sampled.jump = walk.isJumping;
+			sampled.sprint = walk.isSprinting;
+		}
+
 		sampled.cursorOnBlock = cursorOnBlock;
 
 		if (cursorOnBlock)
@@ -543,19 +568,6 @@ namespace solar
 			sampled.cursorPoint = cursorHit.point;
 			sampled.cursorNormal = { static_cast<double>(cursorHit.normal[0]), static_cast<double>(cursorHit.normal[1]), static_cast<double>(cursorHit.normal[2]) };
 		}
-
-		if (followPlayer == false || benchmark.IsRunning() || input::IsUiCapturingKeyboard())
-		{
-			return sampled;
-		}
-
-		if (input::IsKeyDown(input::Key::W)) { sampled.forward += 1.0f; }
-		if (input::IsKeyDown(input::Key::S)) { sampled.forward -= 1.0f; }
-		if (input::IsKeyDown(input::Key::D)) { sampled.right += 1.0f; }
-		if (input::IsKeyDown(input::Key::A)) { sampled.right -= 1.0f; }
-
-		sampled.jump = jumpPressed || input::IsKeyDown(input::Key::SPACE);
-		sampled.sprint = input::IsKeyDown(input::Key::LEFT_SHIFT);
 
 		return sampled;
 	}
@@ -622,6 +634,7 @@ namespace solar
 		}
 
 		UpdateDebugKeys();
+		UpdateScript(inout_renderer, in_entities);
 
 		// Consumed every frame whoever uses it, so motion from before a drag or a look does not arrive as
 		// a jump when one starts. It is reported with the cursor visible as well
@@ -630,6 +643,9 @@ namespace solar
 
 		if (benchmark.IsRunning())
 		{
+			// Or whatever was pressed meanwhile would all turn the camera once it is over
+			controls.IgnoreCamera();
+
 			benchmark.Update(in_deltaTime, settings.shading);
 
 			if (benchmark.IsRunning() == false)
@@ -654,7 +670,7 @@ namespace solar
 			UpdateSettings(in_deltaTime);
 		}
 
-		UpdateSeeThrough(in_entities, in_terrain, in_deltaTime, in_alpha);
+		UpdateCutaway(in_entities, in_terrain, in_deltaTime, in_alpha);
 		UpdateCursor(inout_window, in_terrain);
 		UpdateSelection(inout_renderer);
 		UpdateHotReload(inout_renderer, in_deltaTime);
@@ -663,16 +679,35 @@ namespace solar
 
 		inout_renderer.SetShadingSettings(settings.shading);
 		inout_renderer.SetLightSettings(settings.lights);
-		inout_renderer.SetAtmosphereSettings(settings.atmosphere);
+
+		// The air starts at the player rather than at the camera, which goes further back the narrower its field of view
+		AtmosphereSettings atmosphere = settings.atmosphere;
+		atmosphere.fogStart = followPlayer && benchmark.IsRunning() == false ? OrbitDistanceForExtent(settings.follow.extent, camera.fovY) : 0.0f;
+		inout_renderer.SetAtmosphereSettings(atmosphere);
 		inout_renderer.SetPostSettings(settings.post);
-		inout_renderer.SetSeeThrough(seeThrough.GetView());
+		inout_renderer.SetCutaway(cutaway.GetView());
 	}
 
 	void DebugClient::BuildInstances(const world::EntityStore& in_entities, float in_alpha)
 	{
 		instances.assign(sceneInstances, sceneInstances + sceneInstanceCount);
 
-		in_entities.ForEachDrawn(in_alpha, [&](const world::Transform& in_transform, world::ModelId in_model)
+		const auto hide = [&](VoxelInstance& inout_instance, const DVec3& in_position)
+		{
+			inout_instance.isShown = cutaway.IsDrawn(in_position, true);
+			inout_instance.wasShown = cutaway.IsDrawn(in_position, false);
+			inout_instance.isInRoom = cutaway.IsWithPlayer(in_position);
+			inout_instance.fade = cutaway.GetFade(in_position);
+		};
+
+		for (VoxelInstance& instance : instances)
+		{
+			hide(instance, { instance.position.x, instance.position.y, instance.position.z });
+		}
+
+		const world::Entity controlled = player::GetControlled();
+
+		in_entities.ForEachDrawn(in_alpha, [&](world::Entity in_entity, const world::Transform& in_transform, world::ModelId in_model)
 		{
 			const std::string_view name = in_entities.GetModelName(in_model);
 			const auto named = std::find_if(std::begin(namedModels), std::end(namedModels), [&](const NamedModel& in_named)
@@ -691,6 +726,8 @@ namespace solar
 				return;
 			}
 
+			const bool isPlayer = followPlayer && in_entity == controlled;
+
 			// The renderer is still float and yaw only. Positions become relative to the camera once
 			// the world is large enough for that to matter, which is where the doubles pay off
 			instances.push_back({
@@ -702,7 +739,14 @@ namespace solar
 				.yaw = in_transform.rotation.GetYaw(),
 				.scale = in_transform.scale,
 				.model = named->model,
+				.isInRoom = isPlayer,
+				.showsThrough = isPlayer,
 			});
+
+			if (isPlayer == false)
+			{
+				hide(instances.back(), in_transform.position);
+			}
 		});
 	}
 
@@ -727,224 +771,43 @@ namespace solar
 		return isLooking;
 	}
 
-	// A critically damped spring, which is the quickest way there without overshooting. Worked out exactly
-	// for the time passed, so it moves the same at any frame rate and cannot blow up on a long frame
-	void DebugClient::Slide::MoveTowards(const Vec2& in_target, float in_rate, float in_deltaTime)
-	{
-		const Vec2 away = offset - in_target;
-		const Vec2 change = (speed + away * in_rate) * in_deltaTime;
-		const float decay = std::exp(-in_rate * in_deltaTime);
-
-		speed = (speed - change * in_rate) * decay;
-		offset = in_target + (away + change) * decay;
-	}
-
-	Vec2 DebugClient::UpdateSlide(const Window& in_window, const DVec3& in_velocity, float in_deltaTime)
-	{
-		Vec2 ahead = { 0.0f, 0.0f };
-
-		if (settings.follow.lookAhead)
-		{
-			const float yaw = glm::radians(shownYaw);
-			const float x = static_cast<float>(in_velocity.x);
-			const float z = static_cast<float>(in_velocity.z);
-
-			ahead = Vec2(x * glm::cos(yaw) + z * glm::sin(yaw), x * glm::sin(yaw) - z * glm::cos(yaw)) / fullLookAheadSpeed;
-			ahead *= settings.follow.lookAheadStrength / std::max(glm::length(ahead), 1.0f);
-		}
-
-		lookAhead.MoveTowards(ahead, lookAheadRate, in_deltaTime);
-
-		int width = 0;
-		int height = 0;
-		in_window.GetSize(width, height);
-
-		if (settings.follow.cursorLean == false || width <= 0 || height <= 0)
-		{
-			cursorLeanTarget = { 0.0f, 0.0f };
-		}
-		else if (isOrbiting == false && input::IsUiCapturingMouse() == false)
-		{
-			cursorLeanTarget = { 0.0f, 0.0f };
-
-			if (input::IsCursorInWindow())
-			{
-				// From the middle, right and up, in halves of the window's height both ways
-				const Vec2 cursor = input::GetCursorPosition();
-				const Vec2 fromMiddle = Vec2(2.0f * cursor.x - static_cast<float>(width), static_cast<float>(height) - 2.0f * cursor.y) / static_cast<float>(height);
-				const float reach = glm::length(fromMiddle);
-
-				if (reach > cursorLeanDeadZone)
-				{
-					const float amount = std::min((reach - cursorLeanDeadZone) / (1.0f - cursorLeanDeadZone), 1.0f);
-					cursorLeanTarget = fromMiddle * (amount * settings.follow.cursorLeanStrength / reach);
-				}
-			}
-		}
-
-		cursorLean.MoveTowards(cursorLeanTarget, cursorLeanRate, in_deltaTime);
-
-		const Vec2 slide = lookAhead.offset + cursorLean.offset;
-
-		return slide * (maxSlide / std::max(glm::length(slide), maxSlide));
-	}
-
 	void DebugClient::UpdateFollowCamera(const Window& in_window, const Vec2& in_mouseDelta, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha)
 	{
-		const bool mouseFree = input::IsUiCapturingMouse() == false;
-		const bool keyboardFree = input::IsUiCapturingKeyboard() == false;
-
-		// Holding Alt turns the camera by moving the mouse or a finger on a trackpad, with the cursor hidden
-		// (see UpdateLook). A middle drag does the same with the cursor showing
-		const bool middleDrag = input::IsMouseButtonDown(input::MouseButton::MIDDLE) && (isOrbiting || mouseFree);
-		const bool wantsOrbit = isLooking || middleDrag;
-
-		if (wantsOrbit)
-		{
-			settings.follow.yawDegrees += glm::degrees(in_mouseDelta.x * lookSensitivity);
-			settings.follow.pitchDegrees -= glm::degrees(in_mouseDelta.y * lookSensitivity);
-
-			// Followed exactly while dragging, so the view stays under the hand
-			shownYaw = settings.follow.yawDegrees;
-			shownPitch = settings.follow.pitchDegrees;
-		}
-
-		isOrbiting = wantsOrbit;
-
-		const float step = settings.follow.turnStepDegrees > 0.0f ? settings.follow.turnStepDegrees : 45.0f;
-
-		// Counted whether or not the keyboard is free, so a press typed into a panel is not saved up. The
-		// arrows are only ever looked at while held
-		const int turnsRight = input::ConsumePresses(input::Key::E);
-		const int turnsLeft = input::ConsumePresses(input::Key::Q);
-		(void)input::ConsumePresses(input::Key::LEFT);
-		(void)input::ConsumePresses(input::Key::RIGHT);
-		(void)input::ConsumePresses(input::Key::UP);
-		(void)input::ConsumePresses(input::Key::DOWN);
-
-		float turn = 0.0f;
-		float tilt = 0.0f;
-
-		if (keyboardFree)
-		{
-			// Q and E jump a whole step, gliding there. Like the arrows, E swings the camera round to the
-			// right of the player, which is a smaller yaw
-			if (turnsRight != turnsLeft)
-			{
-				settings.follow.yawDegrees = SnapAngle(settings.follow.yawDegrees + step * static_cast<float>(turnsLeft - turnsRight), step, settings.follow.turnOffsetDegrees);
-			}
-
-			// Right swings the camera round to the right of the player, which turns the view left, and up
-			// lifts the camera higher, so it looks down more steeply
-			turn = (input::IsKeyDown(input::Key::LEFT) ? 1.0f : 0.0f) - (input::IsKeyDown(input::Key::RIGHT) ? 1.0f : 0.0f);
-			tilt = (input::IsKeyDown(input::Key::DOWN) ? 1.0f : 0.0f) - (input::IsKeyDown(input::Key::UP) ? 1.0f : 0.0f);
-
-			const float zoom = std::exp(zoomPerSecond * in_deltaTime);
-
-			if (input::IsKeyDown(input::Key::Z)) { settings.follow.extent /= zoom; }
-			if (input::IsKeyDown(input::Key::X)) { settings.follow.extent *= zoom; }
-		}
-
-		// The arrows move the view directly, both the angle asked for and the one shown, so there is no
-		// easing to wait for and it stops exactly where they are let go
-		const float response = 1.0f - std::exp(-keyResponse * in_deltaTime);
-		keyTurnRate += (turn * keyTurnSpeed - keyTurnRate) * response;
-		keyTiltRate += (tilt * keyTiltSpeed - keyTiltRate) * response;
-
-		settings.follow.yawDegrees += keyTurnRate * in_deltaTime;
-		shownYaw += keyTurnRate * in_deltaTime;
-		settings.follow.pitchDegrees += keyTiltRate * in_deltaTime;
-		shownPitch += keyTiltRate * in_deltaTime;
-
-		// Read every frame so scrolling over a panel is not saved up for when the cursor leaves it
-		const Vec2 scroll = input::ConsumeScroll();
-		const float pinch = input::ConsumePinch();
-
-		if (mouseFree)
-		{
-			settings.follow.extent *= std::exp(-scroll.y * zoomPerNotch);
-
-			if (pinch > 0.0f)
-			{
-				settings.follow.extent /= pinch;
-			}
-
-			// A trackpad swipe sideways builds up until it is enough for one turn, so a little drift in a
-			// vertical scroll never turns the camera
-			sinceSidewaysScroll = scroll.x != 0.0f ? 0.0f : sinceSidewaysScroll + in_deltaTime;
-			sidewaysScroll = sinceSidewaysScroll > sidewaysScrollTimeout ? 0.0f : sidewaysScroll + scroll.x;
-
-			if (std::fabs(sidewaysScroll) >= scrollPerTurn)
-			{
-				settings.follow.yawDegrees = SnapAngle(settings.follow.yawDegrees + std::copysign(step, sidewaysScroll), step, settings.follow.turnOffsetDegrees);
-				sidewaysScroll = 0.0f;
-			}
-		}
-
-		settings.follow.extent = glm::clamp(settings.follow.extent, minFollowExtent, maxFollowExtent);
-		settings.follow.pitchDegrees = glm::clamp(settings.follow.pitchDegrees, minFollowPitch, maxFollowPitch);
-		shownPitch = glm::clamp(shownPitch, minFollowPitch, maxFollowPitch);
-		settings.follow.fovYDegrees = glm::clamp(settings.follow.fovYDegrees, 1.0f, 90.0f);
-
-		// Kept within a turn of zero, moving the shown yaw with it so nothing visibly jumps
-		const float wrapped = std::remainder(settings.follow.yawDegrees, 360.0f);
-		shownYaw += wrapped - settings.follow.yawDegrees;
-		settings.follow.yawDegrees = wrapped;
-
-		// A step from Q, E or a swipe glides there, by the same fraction per second at any frame rate, the
-		// short way round
-		const float easing = 1.0f - std::exp(-turnRate * in_deltaTime);
-		shownYaw += std::remainder(settings.follow.yawDegrees - shownYaw, 360.0f) * easing;
-		shownPitch += (settings.follow.pitchDegrees - shownPitch) * easing;
-
+		const world::Entity controlled = player::GetControlled();
 		world::Transform followed;
 
-		if (in_entities.GetDrawnTransform(player::GetControlled(), in_alpha, followed) == false)
+		if (in_entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
 		{
 			return;
 		}
 
-		const DVec3& position = followed.position;
-
-		if (hasFollowHeight == false)
+		// The panel, a script or a reset has turned it since the last frame
+		if (settings.follow.yawDegrees != shownYaw)
 		{
-			followHeight = position.y;
-			hasFollowHeight = true;
+			steering.GlideTo(settings.follow.yawDegrees);
 		}
 
-		followHeight += (position.y - followHeight) * (1.0 - std::exp(-followHeightRate * in_deltaTime));
+		player::CameraInput asked = controls.SampleCamera(in_window, in_mouseDelta, isLooking, in_deltaTime);
 
-		Vec3 target = {
-			static_cast<float>(position.x),
-			static_cast<float>(followHeight) + followTargetHeight,
-			static_cast<float>(position.z),
-		};
+		if (script.IsRunning())
+		{
+			const Vec2 drag = script.GetDrag() * glm::degrees(lookSensitivity);
 
-		// Slid along the ground. Seen at a slant, a metre away from the camera covers less of the screen than
-		// a metre across it, so it goes further that way to look the same, up to twice as far
-		const Vec2 slide = UpdateSlide(in_window, in_entities.GetCharacterState(player::GetControlled()).velocity, in_deltaTime) * settings.follow.extent;
-		const float yaw = glm::radians(shownYaw);
-		const float along = slide.y / std::max(glm::sin(glm::radians(-shownPitch)), 0.5f);
+			asked.isDragging = drag != Vec2(0.0f, 0.0f);
+			asked.drag = { drag.x, -drag.y };
+			asked.turn = -script.GetArrows();
+		}
 
-		target.x += glm::cos(yaw) * slide.x + glm::sin(yaw) * along;
-		target.z += glm::sin(yaw) * slide.x - glm::cos(yaw) * along;
+		followCamera.Update(asked, { .position = followed.position, .character = in_entities.GetCharacterState(controlled) }, steering, settings.follow, in_deltaTime, in_alpha);
+		camera = followCamera.GetCamera();
 
-		const float distance = OrbitDistanceForExtent(settings.follow.extent, glm::radians(settings.follow.fovYDegrees));
-
-		camera = MakeOrbitCamera(target, shownYaw, shownPitch, distance, settings.follow.fovYDegrees);
+		settings.follow.yawDegrees = std::remainder(steering.GetRest(), 360.0f);
+		shownYaw = settings.follow.yawDegrees;
 	}
 
 	void DebugClient::UpdateFlyCamera(const Vec2& in_look, float in_deltaTime)
 	{
-		// Read so nothing builds up while flying to arrive when following again
-		(void)input::ConsumeScroll();
-		(void)input::ConsumePinch();
-		(void)input::ConsumePresses(input::Key::Q);
-		(void)input::ConsumePresses(input::Key::E);
-		(void)input::ConsumePresses(input::Key::LEFT);
-		(void)input::ConsumePresses(input::Key::RIGHT);
-		(void)input::ConsumePresses(input::Key::UP);
-		(void)input::ConsumePresses(input::Key::DOWN);
+		controls.IgnoreCamera();
 
 		camera.yaw += in_look.x * lookSensitivity;
 		camera.pitch -= in_look.y * lookSensitivity;
@@ -977,21 +840,40 @@ namespace solar
 		}
 	}
 
-	void DebugClient::UpdateSeeThrough(const world::EntityStore& in_entities, const world::Terrain& in_terrain, float in_deltaTime, float in_alpha)
+	void DebugClient::UpdateCutaway(const world::EntityStore& in_entities, const world::Terrain& in_terrain, float in_deltaTime, float in_alpha)
 	{
+		const world::Entity controlled = player::GetControlled();
 		world::Transform followed;
 
 		// Flying and the benchmark show the world as it is
-		if (settings.follow.seeThrough == false || followPlayer == false || benchmark.IsRunning()
-			|| in_entities.GetDrawnTransform(player::GetControlled(), in_alpha, followed) == false)
+		if (settings.follow.seeThrough == false || followPlayer == false || benchmark.IsRunning() || in_entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
 		{
-			seeThrough.Reset();
+			cutaway.Reset();
 			return;
 		}
 
-		const DVec3 position = { camera.position.x, camera.position.y, camera.position.z };
+		Camera sight = followCamera.GetSettled();
+		sight.pitch = std::min(sight.pitch, glm::radians(shallowestSight));
+		const Vec3 facing = GetCameraBasis(sight).forward;
 
-		seeThrough.Update(in_terrain, followed.position, position, GetCameraBasis(camera), settings.follow.seeThroughOpacity, in_deltaTime);
+		const Cutaway::Look from = {
+			.camera = { followCamera.GetSettled().position.x, followCamera.GetSettled().position.y, followCamera.GetSettled().position.z },
+			.forward = { facing.x, facing.y, facing.z },
+			.passes = followCamera.GetPasses(),
+		};
+
+		const Cutaway::Settings look = {
+			.edgeHeight = settings.follow.wallEdge,
+			.seeAhead = settings.follow.seeAhead,
+			.outline = settings.follow.roomOutline,
+		};
+
+		cutaway.Update(in_terrain, followed.position, in_entities.GetCharacterState(controlled).onGround, from, look, in_deltaTime);
+
+		if (script.IsRunning())
+		{
+			script.Describe(text::Format("{} heading {:.1f} resting {:.1f} at {:.2f} {:.2f} {:.2f} looking {:.1f} {:.1f}", cutaway.Describe(), steering.GetHeading(), steering.GetRest(), followed.position.x, followed.position.y, followed.position.z, glm::degrees(camera.yaw), glm::degrees(camera.pitch)));
+		}
 	}
 
 	void DebugClient::UpdateCursor(Window& inout_window, const world::Terrain& in_terrain)
@@ -1003,7 +885,7 @@ namespace solar
 		inout_window.GetSize(width, height);
 
 		// Nothing under a panel, or under a cursor that is hidden for looking
-		if (width <= 0 || height <= 0 || isLooking || input::IsUiCapturingMouse())
+		if (width <= 0 || height <= 0 || isLooking || input::IsUiCapturingMouse() || script.IsRunning())
 		{
 			return;
 		}
@@ -1022,7 +904,7 @@ namespace solar
 
 		const DVec3 origin = { camera.position.x, camera.position.y, camera.position.z };
 
-		cursorOnBlock = seeThrough.Raycast(in_terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, cursorHit);
+		cursorOnBlock = cutaway.Raycast(in_terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, cursorHit);
 	}
 
 	void DebugClient::UpdateReadouts(const world::EntityStore& in_entities, const world::Terrain& in_terrain, const ModuleRuntime& in_modules)

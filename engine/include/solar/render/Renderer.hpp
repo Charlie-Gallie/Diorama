@@ -4,9 +4,10 @@
 #include "solar/core/Error.hpp"
 #include "solar/core/Math.hpp"
 #include "solar/render/AtmosphereSettings.hpp"
+#include "solar/render/Camera.hpp"
+#include "solar/render/CutawayView.hpp"
 #include "solar/render/LightSettings.hpp"
 #include "solar/render/PostSettings.hpp"
-#include "solar/render/SeeThroughView.hpp"
 #include "solar/render/ShadingSettings.hpp"
 #include "solar/render/TerrainRendering.hpp"
 #include "solar/render/VoxelModel.hpp"
@@ -14,13 +15,15 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace solar
 {
+	class FrameCapture;
 	struct GpuResources;
 	class Window;
-	struct Camera;
 
 	class Renderer
 	{
@@ -54,8 +57,12 @@ namespace solar
 
 		void SetPostSettings(const PostSettings& in_settings) { post = in_settings; }
 
-		// What the camera sees through. The cells are read during Render, so they have to last until then
-		void SetSeeThrough(const SeeThroughView& in_view) { seeThrough = in_view; }
+		// What is cut away around the player. The maps are read during Render, so they have to last until then
+		void SetCutaway(const CutawayView& in_view) { cutaway = in_view; }
+
+		// Saves the next frame drawn as a PNG, without the UI, at a path beside the executable. That frame waits for the
+		// GPU, so it is only for a DevScript
+		void SaveNextFrame(std::string_view in_path) { savedFramePath = in_path; }
 
 		// Uploads the set of models a scene may instance, replacing whatever was there. The
 		// renderer never loads files, it just gets handed data that something else worked out
@@ -105,15 +112,24 @@ namespace solar
 		// Private to the renderer so no SDL type reaches this header. Null until Initialize
 		std::unique_ptr<GpuResources> gpu;
 
+		// Made the first time a frame is saved. Declared after what it was made from, so it goes first
+		std::unique_ptr<FrameCapture> frameCapture;
+		std::string savedFramePath;
+
 		ShadingSettings shading;
 		LightSettings lights;
 		AtmosphereSettings atmosphere;
 		PostSettings post;
-		SeeThroughView seeThrough;
+		CutawayView cutaway;
 		Vec3 terrainFadeCentre = { 0.0f, 0.0f, 0.0f };
 		float terrainFadeRadius = 1000.0f;
 		int sceneWidth = 0;
 		int sceneHeight = 0;
+
+		// What blending carries from one frame to the next
+		Camera lastCamera;
+		int blendedFrames = 0;
+		int stillFrames = 0;
 
 		// Laid out exactly as the shader's float4[256], so it uploads directly.
 		voxel::Palette voxelPalette;

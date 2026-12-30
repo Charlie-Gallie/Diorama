@@ -12,8 +12,9 @@ namespace solar::world
 	class Terrain;
 
 	// Moves a character through the terrain by one tick, as MoveCharacter describes. The position is the
-	// centre of the base of its box, like an entity's
-	void StepCharacter(const Terrain& in_terrain, const CharacterSettings& in_settings, const CharacterMove& in_move, double in_deltaTime, DVec3& inout_position, CharacterState& inout_state);
+	// centre of the base of its box, like an entity's. Returns how far it stepped up, or down if
+	// negative, in metres
+	double StepCharacter(const Terrain& in_terrain, const CharacterSettings& in_settings, const CharacterMove& in_move, double in_deltaTime, DVec3& inout_position, CharacterState& inout_state);
 
 	// Whether the box at this position overlaps a solid block
 	bool CharacterOverlaps(const Terrain& in_terrain, const CharacterSettings& in_settings, const DVec3& in_position);

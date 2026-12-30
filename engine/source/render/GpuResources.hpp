@@ -3,6 +3,7 @@
 #include "ImGuiLayer.hpp"
 #include "SceneShared.hlsli"
 #include "solar/core/Math.hpp"
+#include "solar/render/CutawayView.hpp"
 #include "solar/render/TerrainRendering.hpp"
 
 #include <SDL3/SDL.h>
@@ -196,6 +197,8 @@ namespace solar
 		// To the nearest point on the bounding sphere, so a large instance whose centre is far away
 		// still sorts by the part of it the camera can actually reach first
 		float distance = 0.0f;
+
+		bool showsThrough = false;
 	};
 
 	// Everything the renderer holds on the GPU. Members are destroyed in reverse order, so the
@@ -205,19 +208,16 @@ namespace solar
 	{
 		GpuDevice device;
 
-		GpuHandle<SDL_GPUGraphicsPipeline> graphicsPipeline;
-
-		// Used instead while something around the player has faded: what is behind that, then the faded
-		// surfaces over it
-		GpuHandle<SDL_GPUGraphicsPipeline> sceneBehindPipeline;
-		GpuHandle<SDL_GPUGraphicsPipeline> fadedSurfacesPipeline;
-
+		GpuHandle<SDL_GPUGraphicsPipeline> scenePipeline;
+		GpuHandle<SDL_GPUGraphicsPipeline> blendPipeline;
 		GpuHandle<SDL_GPUGraphicsPipeline> presentPipeline;
 
-		// The scene renders here at a fixed internal height, then is upscaled by a whole number
-		// of pixels so voxel edges stay crisp
+		// The scene renders here at a fixed internal height, then is upscaled to the window by the present pass
 		GpuHandle<SDL_GPUTexture> sceneTexture;
-		GpuHandle<SDL_GPUSampler> nearestSampler;
+		GpuHandle<SDL_GPUSampler> sceneSampler;
+
+		// The scene blended with the frames before. Each frame reads one and writes the other
+		std::array<GpuHandle<SDL_GPUTexture>, 2> blendedTextures;
 
 		// Every model shares one 3D texture, so a scene draws from a single binding. The coarse
 		// texture is the same thing one cell per block of voxels, for skipping empty space
@@ -239,10 +239,20 @@ namespace solar
 		// The resident terrain: one block entry per texel, in slots of a chunk each
 		GpuHandle<SDL_GPUTexture> terrainBlockTexture;
 
-		// What the camera sees through around the player, uploaded only when it changes
-		GpuHandle<SDL_GPUTexture> seeThroughTexture;
-		GpuHandle<SDL_GPUTransferBuffer> seeThroughTransfer;
-		uint64_t seeThroughRevision = 0;
+		// How far that terrain has faded, as was last applied to it, and the pass that does so with whichever blocks are not how
+		// they should be
+		BlockFades fades;
+		GpuHandle<SDL_GPUBuffer> fadeBuffer;
+		GpuHandle<SDL_GPUTransferBuffer> fadeTransfer;
+		GpuHandle<SDL_GPUComputePipeline> fadePipeline;
+
+		// The room the player is in and how light everything is, as two maps one above the other. Each is uploaded only when it
+		// changes
+		GpuHandle<SDL_GPUTexture> cutawayTexture;
+		GpuHandle<SDL_GPUTransferBuffer> cutawayTransfer;
+		GpuHandle<SDL_GPUTexture> roomLightTexture;
+		GpuHandle<SDL_GPUTransferBuffer> roomLightTransfer;
+		std::array<uint64_t, 2> cutawayRevisions{};
 
 		// The three passes that work out each air block's distance to the nearest solid one, after the
 		// block texture has changed, and the two volumes they hand their working between
@@ -254,8 +264,8 @@ namespace solar
 		GpuHandle<SDL_GPUTransferBuffer> terrainTransfer;
 		size_t terrainTransferBytes = 0;
 
-		// Whether each slot holds any solid block, so the scene knows if there is terrain to draw at all
-		std::vector<uint8_t> chunkOccupancy;
+		// How many rows of blocks up from its bottom each slot has anything in, so rays can pass over the air above
+		std::vector<uint8_t> chunkTops;
 		IVec3 terrainMin = { 0, 0, 0 };
 
 		// Refilled every frame. Grown when a frame has more instances than fit and never shrunk.

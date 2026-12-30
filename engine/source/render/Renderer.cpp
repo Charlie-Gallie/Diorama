@@ -1,7 +1,9 @@
 #include "solar/render/Renderer.hpp"
 
 #include "CameraData.hpp"
+#include "CutawayData.hpp"
 #include "EnvironmentData.hpp"
+#include "FrameCapture.hpp"
 #include "GpuResources.hpp"
 #include "SceneShared.hlsli"
 #include "solar/core/Assert.hpp"
@@ -13,10 +15,13 @@
 #include "solar/world/Block.hpp"
 
 #include <SDL3/SDL.h>
+#include <glm/gtc/constants.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -52,7 +57,110 @@ namespace solar
 			"SceneShared.hlsli and solar/world/Block.hpp disagree on the size of a block or a chunk"
 		);
 
-		static_assert(sizeof(shader::SceneConstants) == 96, "SceneConstants must be laid out in whole 16 byte rows, as in HLSL");
+		static_assert(sizeof(shader::SceneConstants) == 16 * (4 + 2 * (1 + 2 * shader::cutawayCutLayers) + 1 + 2 + 2 + 6 + 8 + 2), "SceneConstants must be laid out in whole 16 byte rows, as in HLSL");
+
+		// Every layer of one of the two maps
+		constexpr size_t cutawayMapBytes = sizeof(uint32_t) * shader::cutawaySize * shader::cutawaySize * shader::cutawayLayers;
+
+		// The light of one of the two
+		constexpr size_t roomLightBytes = static_cast<size_t>(shader::roomLightHeight) * shader::cutawaySize * shader::cutawaySize;
+
+		// Room for how far every block that can fade has, with some to spare as the columns of a box start at a number of their own
+		constexpr size_t fadeBytes = static_cast<size_t>(BlockFades::columnCount) * (BlockFades::height + 32);
+
+		// The other two runs of a pattern's colours, as SceneShared.hlsli describes. Worked out from the voxels
+		// that have a face to the air, or the hidden middle of a block would count
+		void AverageSurfaces(const voxel::VoxelGrid& in_grid, const voxel::Palette& in_palette, Vec4* out_averages, Vec4* out_facings)
+		{
+			// Wide enough to take in a stone or a course of tiles with the joint around it
+			constexpr int reach = 2;
+
+			const IVec3& size = in_grid.size;
+
+			const auto materialAt = [&](const IVec3& in_voxel)
+			{
+				const bool isInside = glm::all(glm::greaterThanEqual(in_voxel, IVec3(0))) && glm::all(glm::lessThan(in_voxel, size));
+				return isInside ? in_grid.materials[voxel::VoxelIndex(size, in_voxel.x, in_voxel.y, in_voxel.z)] : uint8_t{ 0 };
+			};
+
+			constexpr std::array<IVec3, 6> sides = { IVec3(1, 0, 0), IVec3(-1, 0, 0), IVec3(0, 1, 0), IVec3(0, -1, 0), IVec3(0, 0, 1), IVec3(0, 0, -1) };
+
+			// Only faces inside the block's own space, since the ones on its outside usually have a neighbour
+			std::vector<Vec4> surface(in_grid.materials.size(), Vec4(0.0f));
+			const auto forEachVoxel = [](const IVec3& in_min, const IVec3& in_max, const auto& in_visit)
+			{
+				for (int z = in_min.z; z < in_max.z; ++z)
+				{
+					for (int y = in_min.y; y < in_max.y; ++y)
+					{
+						for (int x = in_min.x; x < in_max.x; ++x)
+						{
+							in_visit(IVec3(x, y, z));
+						}
+					}
+				}
+			};
+
+			forEachVoxel(IVec3(0), size, [&](const IVec3& in_voxel)
+			{
+				if (materialAt(in_voxel) == 0)
+				{
+					return;
+				}
+
+				Vec4& faces = surface[voxel::VoxelIndex(size, in_voxel.x, in_voxel.y, in_voxel.z)];
+
+				for (const IVec3& side : sides)
+				{
+					const IVec3 beside = in_voxel + side;
+					const bool isInside = glm::all(glm::greaterThanEqual(beside, IVec3(0))) && glm::all(glm::lessThan(beside, size));
+
+					if (materialAt(beside) == 0)
+					{
+						faces += Vec4(isInside ? Vec3(side) : Vec3(0.0f), 1.0f);
+					}
+				}
+			});
+
+			std::array<Vec4, shader::patternColours> colourSums{};
+			std::array<Vec3, shader::patternColours> facingSums{};
+
+			forEachVoxel(IVec3(0), size, [&](const IVec3& in_voxel)
+			{
+				if (surface[voxel::VoxelIndex(size, in_voxel.x, in_voxel.y, in_voxel.z)].w <= 0.0f)
+				{
+					return;
+				}
+
+				const size_t material = materialAt(in_voxel);
+
+				forEachVoxel(glm::max(in_voxel - reach, IVec3(0)), glm::min(in_voxel + reach + 1, size), [&](const IVec3& in_near)
+				{
+					const Vec4& faces = surface[voxel::VoxelIndex(size, in_near.x, in_near.y, in_near.z)];
+
+					if (faces.w > 0.0f)
+					{
+						colourSums[material] += Vec4(Vec3(in_palette.colours[materialAt(in_near)]), 1.0f);
+						facingSums[material] += Vec3(faces);
+					}
+				});
+			});
+
+			for (size_t material = 0; material < colourSums.size(); ++material)
+			{
+				const float count = colourSums[material].w;
+				const float length = glm::length(facingSums[material]);
+
+				out_averages[material] = count > 0.0f ? colourSums[material] / count : in_palette.colours[material];
+
+				// Only a slope faces a way that none of its voxels do. Anything flatter keeps the face that was hit
+				const Vec3 facing = length > 0.0f ? facingSums[material] / length : Vec3(0.0f);
+				const Vec3 along = glm::abs(facing);
+				const bool isSlope = count > 0.0f && length / count > 0.3f && glm::max(along.x, glm::max(along.y, along.z)) < 0.9f;
+
+				out_facings[material] = Vec4(facing, isSlope ? 1.0f : 0.0f);
+			}
+		}
 
 		// A block's variant is picked from its world position, so a field of one type does not repeat
 		// and the same block is always drawn the same way
@@ -107,23 +215,15 @@ namespace solar
 		// be solid, so it claims nothing about them and a ray steps through it a block at a time
 		constexpr uint32_t unknownAir = uint32_t{ 1 } << shader::gpuBlockDistanceShift;
 
-		// The scratch volumes the distance passes write between them hold a chunk plus the limit on
-		// every side, rounded up
-		constexpr int distanceScratchSize = 96;
+		// The scratch volumes the distance passes write between them, and the most blocks along each side they can do at once,
+		// as they look the limit further on every side of a box that already goes that far around what has changed
+		constexpr int distanceScratchSize = 128;
+		constexpr int distanceBoxSize = distanceScratchSize - 4 * blockDistanceLimit - 2;
 
-		static_assert(world::chunkBlocks + 4 * blockDistanceLimit <= distanceScratchSize, "A chunk and the limit either side of its neighbourhood must fit in the scratch volumes");
+		static_assert(world::chunkBlocks <= distanceBoxSize, "A chunk has to fit in the scratch volumes with the limit either side of its neighbourhood");
 
-		// The uniforms of one distance pass, as TerrainDistance.hlsli lays them out
-		struct DistancePassData
-		{
-			shader::int4 residentMin;
-			shader::int4 dispatchMin;
-			shader::int4 dispatchSize;
-			shader::int4 scratchMin;
-		};
-
-		// The distance passes run in groups of 4 cubed threads
-		constexpr int distanceGroupSize = 4;
+		// The compute passes over the terrain run in groups of 4 cubed threads
+		constexpr int terrainGroupSize = 4;
 
 		// Instances the buffer starts with, before any frame has asked for more
 		constexpr int initialInstanceCapacity = 64;
@@ -319,10 +419,10 @@ namespace solar
 			return transferBuffer;
 		}
 
-		GpuHandle<SDL_GPUBuffer> CreateStorageBuffer(SDL_GPUDevice* in_gpuDevice, size_t in_bytes)
+		GpuHandle<SDL_GPUBuffer> CreateStorageBuffer(SDL_GPUDevice* in_gpuDevice, size_t in_bytes, SDL_GPUBufferUsageFlags in_usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ)
 		{
 			SDL_GPUBufferCreateInfo info{};
-			info.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+			info.usage = in_usage;
 			info.size = static_cast<Uint32>(in_bytes);
 
 			return GpuHandle<SDL_GPUBuffer>(in_gpuDevice, SDL_CreateGPUBuffer(in_gpuDevice, &info));
@@ -407,15 +507,18 @@ namespace solar
 				const Vec3 sphereCentre = position + Vec3(0.0f, extent.y * 0.5f, 0.0f);
 				const float sphereRadius = 0.5f * glm::length(extent);
 
+				const int flags = (instance.isShown ? shader::instanceInCurrent : 0) | (instance.wasShown ? shader::instanceInLast : 0) | (instance.isInRoom ? shader::instanceInRoom : 0) | (instance.fade << shader::instanceFadeShift);
+
 				SortedInstance entry;
 				entry.data.transform = Vec4(position, static_cast<float>(model));
 
 				// Taken once here rather than per pixel, which is the only reason the yaw is not
 				// simply handed over as an angle
-				entry.data.rotation = Vec4(glm::sin(instance.yaw), glm::cos(instance.yaw), scale, 0.0f);
+				entry.data.rotation = Vec4(glm::sin(instance.yaw), glm::cos(instance.yaw), scale, static_cast<float>(flags));
 
 				entry.data.sphere = Vec4(sphereCentre, sphereRadius);
 				entry.distance = glm::length(sphereCentre - in_cameraPosition) - sphereRadius;
+				entry.showsThrough = instance.showsThrough;
 
 				sorted.push_back(entry);
 			}
@@ -431,6 +534,167 @@ namespace solar
 			});
 
 			return static_cast<int>(sorted.size());
+		}
+
+		// Marks the tiles of the screen, and of the plane facing the sun, that the instances' spheres cover, so
+		// a ray that is nowhere near one never looks for it
+		void MarkInstanceTiles(
+			const GpuResources& in_gpu,
+			const Camera& in_camera,
+			float in_aspect,
+			const Vec3& in_sunDirection,
+			int in_count,
+			shader::SceneConstants& out_scene
+		)
+		{
+			constexpr int viewTileCount = shader::viewTilesX * shader::viewTilesY;
+
+			// A row of tiles each
+			std::array<uint32_t, shader::viewTilesY> viewRows{};
+			std::array<uint32_t, shader::sunTiles> sunRows{};
+
+			const CameraBasis basis = GetCameraBasis(in_camera);
+			const float scale = glm::tan(in_camera.fovY * 0.5f);
+
+			const auto directionAt = [&](float in_x, float in_y)
+			{
+				const float x = (in_x / shader::viewTilesX) * 2.0f - 1.0f;
+				const float y = 1.0f - (in_y / shader::viewTilesY) * 2.0f;
+
+				return glm::normalize(basis.forward + basis.right * (x * scale * in_aspect) + basis.up * (y * scale));
+			};
+
+			// A cone around each tile, from its middle out to its furthest corner
+			std::array<Vec3, viewTileCount> tileDirections;
+			float tileAngle = 0.0f;
+
+			for (int y = 0; y < shader::viewTilesY; ++y)
+			{
+				for (int x = 0; x < shader::viewTilesX; ++x)
+				{
+					const float left = static_cast<float>(x);
+					const float top = static_cast<float>(y);
+					const Vec3 middle = directionAt(left + 0.5f, top + 0.5f);
+
+					for (const Vec2& corner : { Vec2(0.0f, 0.0f), Vec2(1.0f, 0.0f), Vec2(0.0f, 1.0f), Vec2(1.0f, 1.0f) })
+					{
+						// The angle by the distance between the two, which stays exact where a cosine does not
+						const float chord = glm::length(directionAt(left + corner.x, top + corner.y) - middle);
+						tileAngle = std::max(tileAngle, 2.0f * glm::asin(glm::min(chord * 0.5f, 1.0f)));
+					}
+
+					tileDirections[static_cast<size_t>(y * shader::viewTilesX + x)] = middle;
+				}
+			}
+
+			// Any two directions square to the sun and to each other will do
+			const Vec3 aside = std::abs(in_sunDirection.y) > 0.9f ? Vec3(1.0f, 0.0f, 0.0f) : Vec3(0.0f, 1.0f, 0.0f);
+			const Vec3 sunX = glm::normalize(glm::cross(aside, in_sunDirection));
+			const Vec3 sunY = glm::cross(in_sunDirection, sunX);
+
+			// Only as wide as the instances reach, so the tiles are as small as they can be
+			Vec2 sunMin(std::numeric_limits<float>::max());
+			Vec2 sunMax(std::numeric_limits<float>::lowest());
+
+			const auto onSunPlane = [&](const Vec4& in_sphere)
+			{
+				return Vec2(glm::dot(Vec3(in_sphere), sunX), glm::dot(Vec3(in_sphere), sunY));
+			};
+
+			for (int index = 0; index < in_count; ++index)
+			{
+				const Vec4& sphere = in_gpu.sortedInstances[static_cast<size_t>(index)].data.sphere;
+
+				sunMin = glm::min(sunMin, onSunPlane(sphere) - sphere.w);
+				sunMax = glm::max(sunMax, onSunPlane(sphere) + sphere.w);
+			}
+
+			const Vec2 sunScale = in_count > 0 ? Vec2(static_cast<float>(shader::sunTiles)) / glm::max(sunMax - sunMin, Vec2(0.01f)) : Vec2(0.0f);
+
+			// A little to spare for rounding, here and in the shader
+			constexpr float margin = 0.01f;
+
+			for (int index = 0; index < in_count; ++index)
+			{
+				const Vec4& sphere = in_gpu.sortedInstances[static_cast<size_t>(index)].data.sphere;
+				const float radius = sphere.w + margin;
+
+				const Vec3 toCentre = Vec3(sphere) - in_camera.position;
+				const float distance = glm::length(toCentre);
+
+				// Everything within reach of the cone, or everywhere once the camera is inside the sphere
+				const float reach = distance > radius ? glm::asin(radius / distance) + tileAngle + 0.001f : glm::pi<float>();
+				const float furthest = reach < glm::pi<float>() ? glm::cos(reach) : -2.0f;
+
+				for (int tile = 0; tile < viewTileCount; ++tile)
+				{
+					if (glm::dot(tileDirections[static_cast<size_t>(tile)], toCentre) >= furthest * distance)
+					{
+						viewRows[static_cast<size_t>(tile / shader::viewTilesX)] |= 1u << (tile % shader::viewTilesX);
+					}
+				}
+
+				const glm::ivec2 low = glm::clamp(glm::ivec2(glm::floor((onSunPlane(sphere) - radius - sunMin) * sunScale)), 0, shader::sunTiles - 1);
+				const glm::ivec2 high = glm::clamp(glm::ivec2(glm::floor((onSunPlane(sphere) + radius - sunMin) * sunScale)), 0, shader::sunTiles - 1);
+
+				for (int y = low.y; y <= high.y; ++y)
+				{
+					for (int x = low.x; x <= high.x; ++x)
+					{
+						sunRows[static_cast<size_t>(y)] |= 1u << x;
+					}
+				}
+			}
+
+			static_assert(sizeof(viewRows) == sizeof(out_scene.viewInstances) && sizeof(sunRows) == sizeof(out_scene.sunInstances), "Four rows to an entry");
+
+			std::memcpy(out_scene.viewInstances, viewRows.data(), sizeof(viewRows));
+			std::memcpy(out_scene.sunInstances, sunRows.data(), sizeof(sunRows));
+
+			out_scene.sunTileX = Vec4(sunX * sunScale.x, -sunMin.x * sunScale.x);
+			out_scene.sunTileY = Vec4(sunY * sunScale.y, -sunMin.y * sunScale.y);
+
+			if (in_count == 0)
+			{
+				out_scene.sunTileX = Vec4(0.0f);
+				out_scene.sunTileY = Vec4(0.0f);
+			}
+		}
+
+		// The place in the sorted instances of the one whose outline shows through what hides it, or negative
+		int FindInstanceShowingThrough(const GpuResources& in_gpu, int in_count)
+		{
+			for (int index = 0; index < in_count; ++index)
+			{
+				if (in_gpu.sortedInstances[static_cast<size_t>(index)].showsThrough)
+				{
+					return index;
+				}
+			}
+
+			return -1;
+		}
+
+		// The world block that all the resident terrain is below, or nothing if there is none
+		std::optional<int> FindTerrainTop(const GpuResources& in_gpu)
+		{
+			std::optional<int> top;
+
+			for (size_t slot = 0; slot < in_gpu.chunkTops.size(); ++slot)
+			{
+				if (in_gpu.chunkTops[slot] == 0)
+				{
+					continue;
+				}
+
+				// The chunk of the resident area that the slot holds
+				const int slotY = static_cast<int>(slot / terrainSlots.x) % terrainSlots.y;
+				const int chunkY = in_gpu.terrainMin.y + WrapSlot(slotY - in_gpu.terrainMin.y, terrainSlots.y);
+
+				top = std::max(top.value_or(std::numeric_limits<int>::lowest()), chunkY * world::chunkBlocks + in_gpu.chunkTops[slot]);
+			}
+
+			return top;
 		}
 
 		// Through a copy pass, so this has to happen outside any render pass
@@ -482,94 +746,66 @@ namespace solar
 			return true;
 		}
 
-		// The part of the view the faded cells can cover. False if that is none of it
-		bool GetFadedArea(const SeeThroughView& in_view, const Camera& in_camera, int in_width, int in_height, SDL_Rect& out_area)
+		// Sends some slices of a volume through a transfer buffer that is kept. The rest of the volume stays as it is
+		[[nodiscard]] bool UploadSlices(SDL_GPUDevice* in_gpuDevice, SDL_GPUCopyPass* in_copyPass, SDL_GPUTransferBuffer* in_transfer, SDL_GPUTexture* in_texture, const void* in_data, size_t in_bytes, int in_firstSlice, const IVec3& in_size)
 		{
-			if (glm::any(glm::greaterThanEqual(in_view.fadedMin, in_view.fadedMax)))
-			{
-				return false;
-			}
-
-			constexpr double blockMetres = static_cast<double>(world::blockVoxels) / world::voxelsPerMetre;
-
-			const CameraBasis basis = GetCameraBasis(in_camera);
-			const float scale = 0.5f * static_cast<float>(in_height) / glm::tan(in_camera.fovY * 0.5f);
-			const Vec2 middle = Vec2(static_cast<float>(in_width), static_cast<float>(in_height)) * 0.5f;
-
-			Vec2 lowest(static_cast<float>(in_width), static_cast<float>(in_height));
-			Vec2 highest(0.0f);
-
-			for (int corner = 0; corner < 8; ++corner)
-			{
-				const IVec3 cell(
-					(corner & 1) != 0 ? in_view.fadedMax.x : in_view.fadedMin.x,
-					(corner & 2) != 0 ? in_view.fadedMax.y : in_view.fadedMin.y,
-					(corner & 4) != 0 ? in_view.fadedMax.z : in_view.fadedMin.z
-				);
-
-				const Vec3 from = Vec3(glm::dvec3(in_view.minBlock + glm::i64vec3(cell)) * blockMetres - glm::dvec3(in_camera.position));
-				const float depth = glm::dot(from, basis.forward);
-
-				// Beside or behind the camera, where it has no place in the view, so all of it might be covered
-				if (depth < 0.1f)
-				{
-					lowest = Vec2(0.0f);
-					highest = middle * 2.0f;
-					break;
-				}
-
-				const Vec2 point = middle + Vec2(glm::dot(from, basis.right), -glm::dot(from, basis.up)) * (scale / depth);
-				lowest = glm::min(lowest, point);
-				highest = glm::max(highest, point);
-			}
-
-			const glm::ivec2 from = glm::max(glm::ivec2(glm::floor(lowest)) - 1, glm::ivec2(0));
-			const glm::ivec2 to = glm::min(glm::ivec2(glm::ceil(highest)) + 1, glm::ivec2(in_width, in_height));
-
-			out_area = { from.x, from.y, to.x - from.x, to.y - from.y };
-
-			return out_area.w > 0 && out_area.h > 0;
-		}
-
-		// Only when the cells have changed since the last upload
-		[[nodiscard]] bool UploadSeeThrough(GpuResources& inout_gpu, SDL_GPUCommandBuffer* in_commandBuffer, const SeeThroughView& in_view)
-		{
-			if (in_view.cells == nullptr || in_view.revision == inout_gpu.seeThroughRevision)
-			{
-				return true;
-			}
-
-			SDL_GPUDevice* const gpuDevice = inout_gpu.device.Get();
-			constexpr size_t bytes = static_cast<size_t>(shader::seeThroughSizeX) * shader::seeThroughSizeY * shader::seeThroughSizeZ;
-
-			void* const mapped = SDL_MapGPUTransferBuffer(gpuDevice, inout_gpu.seeThroughTransfer.Get(), true);
+			void* const mapped = SDL_MapGPUTransferBuffer(in_gpuDevice, in_transfer, true);
 
 			if (mapped == nullptr)
 			{
-				SOLAR_LOG_ERR(RENDER, "Failed to map the see-through transfer buffer: {}", SDL_GetError());
+				SOLAR_LOG_ERR(RENDER, "Failed to map a transfer buffer for the cutaway: {}", SDL_GetError());
 				return false;
 			}
 
-			std::memcpy(mapped, in_view.cells, bytes);
-			SDL_UnmapGPUTransferBuffer(gpuDevice, inout_gpu.seeThroughTransfer.Get());
+			std::memcpy(mapped, in_data, in_bytes);
+			SDL_UnmapGPUTransferBuffer(in_gpuDevice, in_transfer);
 
 			SDL_GPUTextureTransferInfo source{};
-			source.transfer_buffer = inout_gpu.seeThroughTransfer.Get();
+			source.transfer_buffer = in_transfer;
 
 			SDL_GPUTextureRegion destination{};
-			destination.texture = inout_gpu.seeThroughTexture.Get();
-			destination.w = shader::seeThroughSizeX;
-			destination.h = shader::seeThroughSizeY;
-			destination.d = shader::seeThroughSizeZ;
+			destination.texture = in_texture;
+			destination.z = static_cast<Uint32>(in_firstSlice);
+			destination.w = static_cast<Uint32>(in_size.x);
+			destination.h = static_cast<Uint32>(in_size.y);
+			destination.d = static_cast<Uint32>(in_size.z);
 
-			// Cycled because all of it is replaced, so a frame still being drawn keeps the old one
-			SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(in_commandBuffer);
-			SDL_UploadToGPUTexture(copyPass, &source, &destination, true);
-			SDL_EndGPUCopyPass(copyPass);
-
-			inout_gpu.seeThroughRevision = in_view.revision;
+			SDL_UploadToGPUTexture(in_copyPass, &source, &destination, false);
 
 			return true;
+		}
+
+		// Whichever of the two maps have changed since they were last uploaded
+		[[nodiscard]] bool UploadCutaway(GpuResources& inout_gpu, SDL_GPUCommandBuffer* in_commandBuffer, const CutawayView& in_view)
+		{
+			SDL_GPUDevice* const gpuDevice = inout_gpu.device.Get();
+			bool succeeded = true;
+
+			for (size_t slot = 0; slot < in_view.maps.size(); ++slot)
+			{
+				const CutawayMap* const map = in_view.maps[slot];
+
+				if (map == nullptr || map->lights.empty() || map->revision == inout_gpu.cutawayRevisions[slot])
+				{
+					continue;
+				}
+
+				SOLAR_ASSERT(map->columns.size() * sizeof(uint32_t) == cutawayMapBytes && map->lights.size() == roomLightBytes, "A cutaway map has {} columns and {} lights", map->columns.size(), map->lights.size());
+
+				const int place = static_cast<int>(slot);
+				SDL_GPUCopyPass* const copyPass = SDL_BeginGPUCopyPass(in_commandBuffer);
+
+				const bool isSent =
+					UploadSlices(gpuDevice, copyPass, inout_gpu.cutawayTransfer.Get(), inout_gpu.cutawayTexture.Get(), map->columns.data(), cutawayMapBytes, place * shader::cutawayLayers, { shader::cutawaySize, shader::cutawaySize, shader::cutawayLayers }) &&
+					UploadSlices(gpuDevice, copyPass, inout_gpu.roomLightTransfer.Get(), inout_gpu.roomLightTexture.Get(), map->lights.data(), roomLightBytes, place * shader::cutawaySize, { shader::roomLightHeight, shader::cutawaySize, shader::cutawaySize });
+
+				SDL_EndGPUCopyPass(copyPass);
+
+				inout_gpu.cutawayRevisions[slot] = isSent ? map->revision : inout_gpu.cutawayRevisions[slot];
+				succeeded = succeeded && isSent;
+			}
+
+			return succeeded;
 		}
 
 		GpuHandle<SDL_GPUShader> LoadShader(SDL_GPUDevice* in_gpuDevice, const char* in_path, SDL_GPUShaderStage in_shaderStage, Uint32 in_numUniformBuffers, Uint32 in_numStorageTextures, Uint32 in_numSamplers, Uint32 in_numStorageBuffers)
@@ -609,8 +845,8 @@ namespace solar
 			return gpuShader;
 		}
 
-		// One pass of the terrain distance field, which reads one storage texture and writes another
-		GpuHandle<SDL_GPUComputePipeline> LoadDistancePipeline(SDL_GPUDevice* in_gpuDevice, const char* in_path)
+		// One pass over the resident terrain, which reads either a storage texture or a storage buffer and writes a storage texture
+		GpuHandle<SDL_GPUComputePipeline> LoadTerrainPipeline(SDL_GPUDevice* in_gpuDevice, const char* in_path, bool in_readsBuffer)
 		{
 			filesystem::Buffer buffer;
 
@@ -625,12 +861,13 @@ namespace solar
 			info.code_size = buffer.bytes;
 			info.entrypoint = "main";
 			info.format = SDL_GPU_SHADERFORMAT_SPIRV;
-			info.num_readonly_storage_textures = 1;
+			info.num_readonly_storage_textures = in_readsBuffer ? 0 : 1;
+			info.num_readonly_storage_buffers = in_readsBuffer ? 1 : 0;
 			info.num_readwrite_storage_textures = 1;
 			info.num_uniform_buffers = 1;
-			info.threadcount_x = distanceGroupSize;
-			info.threadcount_y = distanceGroupSize;
-			info.threadcount_z = distanceGroupSize;
+			info.threadcount_x = terrainGroupSize;
+			info.threadcount_y = terrainGroupSize;
+			info.threadcount_z = terrainGroupSize;
 
 			GpuHandle<SDL_GPUComputePipeline> pipeline(in_gpuDevice, SDL_CreateGPUComputePipeline(in_gpuDevice, &info));
 
@@ -640,6 +877,343 @@ namespace solar
 			}
 
 			return pipeline;
+		}
+
+		// A box of the resident terrain, in blocks from its corner, up to but not including the high one
+		struct TerrainBox
+		{
+			IVec3 low = { terrainBlocksX, terrainBlocksY, terrainBlocksZ };
+			IVec3 high = { 0, 0, 0 };
+
+			bool IsEmpty() const { return glm::any(glm::greaterThanEqual(low, high)); }
+
+			void Add(const IVec3& in_low, const IVec3& in_high)
+			{
+				low = glm::min(low, in_low);
+				high = glm::max(high, in_high);
+			}
+
+			// The part of it that is resident
+			TerrainBox Clamped() const
+			{
+				return { glm::max(low, IVec3(0)), glm::min(high, IVec3(terrainBlocksX, terrainBlocksY, terrainBlocksZ)) };
+			}
+		};
+
+		shader::TerrainPassConstants MakeTerrainPass(const GpuResources& in_gpu)
+		{
+			shader::TerrainPassConstants data{};
+			data.residentMin = shader::int4(in_gpu.terrainMin * world::chunkBlocks, 0);
+
+			return data;
+		}
+
+		// Runs one pass over a box, which reads one of the two
+		void DispatchTerrainPass(
+			SDL_GPUCommandBuffer* in_commandBuffer,
+			SDL_GPUComputePipeline* in_pipeline,
+			SDL_GPUTexture* in_readTexture,
+			SDL_GPUBuffer* in_readBuffer,
+			SDL_GPUTexture* in_write,
+			const TerrainBox& in_box,
+			shader::TerrainPassConstants& inout_data
+		)
+		{
+			const TerrainBox box = in_box.Clamped();
+
+			if (box.IsEmpty())
+			{
+				return;
+			}
+
+			const IVec3 size = box.high - box.low;
+			const IVec3 groups = (size + terrainGroupSize - 1) / terrainGroupSize;
+
+			inout_data.dispatchMin = shader::int4(box.low, 0);
+			inout_data.dispatchSize = shader::int4(size, 0);
+
+			SDL_GPUStorageTextureReadWriteBinding written{};
+			written.texture = in_write;
+
+			SDL_GPUComputePass* const pass = SDL_BeginGPUComputePass(in_commandBuffer, &written, 1, nullptr, 0);
+
+			SDL_BindGPUComputePipeline(pass, in_pipeline);
+
+			if (in_readTexture != nullptr)
+			{
+				SDL_BindGPUComputeStorageTextures(pass, 0, &in_readTexture, 1);
+			}
+
+			if (in_readBuffer != nullptr)
+			{
+				SDL_BindGPUComputeStorageBuffers(pass, 0, &in_readBuffer, 1);
+			}
+
+			SDL_PushGPUComputeUniformData(in_commandBuffer, 0, &inout_data, sizeof(inout_data));
+			SDL_DispatchGPUCompute(pass, static_cast<Uint32>(groups.x), static_cast<Uint32>(groups.y), static_cast<Uint32>(groups.z));
+			SDL_EndGPUComputePass(pass);
+		}
+
+		// Writes how far the blocks of some boxes have faded into them. Boxes that are whole as they are need nothing where
+		// nothing fades
+		[[nodiscard]] bool FadeTerrain(GpuResources& inout_gpu, SDL_GPUCommandBuffer* in_commandBuffer, const std::vector<TerrainBox>& in_boxes, bool in_areWhole)
+		{
+			struct Part
+			{
+				TerrainBox box;
+				shader::int4 fadeMin;
+				shader::int4 fadeSize;
+			};
+
+			const BlockFades& fades = inout_gpu.fades;
+
+			if (fades.values.empty())
+			{
+				return true;
+			}
+
+			// What can fade, up to the top of the terrain
+			const IVec3 corner = IVec3(fades.minBlock - glm::i64vec3(inout_gpu.terrainMin * world::chunkBlocks));
+			const IVec3 end = { corner.x + BlockFades::width, terrainBlocksY, corner.z + BlockFades::width };
+
+			std::vector<Part> parts;
+			int used = 0;
+
+			for (const TerrainBox& whole : in_boxes)
+			{
+				const TerrainBox box = whole.Clamped();
+				const TerrainBox fading = { glm::max(box.low, corner), glm::min(box.high, end) };
+
+				if (box.IsEmpty() || (in_areWhole && fading.IsEmpty()))
+				{
+					continue;
+				}
+
+				if (fading.IsEmpty())
+				{
+					parts.push_back({ box, shader::int4(0), shader::int4(0) });
+					continue;
+				}
+
+				const int low = glm::min(fading.low.y - corner.y, BlockFades::height - 1);
+				const int high = glm::clamp(fading.high.y - corner.y, low + 1, BlockFades::height);
+				const IVec3 size = { fading.high.x - fading.low.x, high - low, fading.high.z - fading.low.z };
+				const int stride = (size.y + 3) / 4;
+
+				parts.push_back({ box, shader::int4(fading.low.x, corner.y + low, fading.low.z, used), shader::int4(size, stride) });
+				used += size.x * size.z * stride;
+			}
+
+			if (parts.empty())
+			{
+				return true;
+			}
+
+			// There is always something to bind
+			const size_t bytes = static_cast<size_t>(std::max(used, 1)) * sizeof(uint32_t);
+			SDL_GPUDevice* const gpuDevice = inout_gpu.device.Get();
+			uint8_t* const mapped = bytes <= fadeBytes ? static_cast<uint8_t*>(SDL_MapGPUTransferBuffer(gpuDevice, inout_gpu.fadeTransfer.Get(), true)) : nullptr;
+
+			if (mapped == nullptr)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to send how far {} bytes of terrain have faded: {}", bytes, SDL_GetError());
+				return false;
+			}
+
+			for (const Part& part : parts)
+			{
+				uint8_t* to = mapped + static_cast<size_t>(part.fadeMin.w) * sizeof(uint32_t);
+
+				for (int z = 0; z < part.fadeSize.z; ++z)
+				{
+					for (int x = 0; x < part.fadeSize.x; ++x)
+					{
+						const IVec3 place = IVec3(part.fadeMin) - corner + IVec3(x, 0, z);
+						const size_t from = static_cast<size_t>((place.z * BlockFades::width + place.x) * BlockFades::height + place.y);
+
+						std::memcpy(to, fades.values.data() + from, static_cast<size_t>(part.fadeSize.y));
+						to += static_cast<size_t>(part.fadeSize.w) * sizeof(uint32_t);
+					}
+				}
+			}
+
+			SDL_UnmapGPUTransferBuffer(gpuDevice, inout_gpu.fadeTransfer.Get());
+
+			SDL_GPUTransferBufferLocation source{};
+			source.transfer_buffer = inout_gpu.fadeTransfer.Get();
+
+			SDL_GPUBufferRegion destination{};
+			destination.buffer = inout_gpu.fadeBuffer.Get();
+			destination.size = static_cast<Uint32>(bytes);
+
+			SDL_GPUCopyPass* const copyPass = SDL_BeginGPUCopyPass(in_commandBuffer);
+			SDL_UploadToGPUBuffer(copyPass, &source, &destination, true);
+			SDL_EndGPUCopyPass(copyPass);
+
+			for (const Part& part : parts)
+			{
+				shader::TerrainPassConstants data = MakeTerrainPass(inout_gpu);
+				data.fadeMin = part.fadeMin;
+				data.fadeSize = part.fadeSize;
+
+				DispatchTerrainPass(in_commandBuffer, inout_gpu.fadePipeline.Get(), nullptr, inout_gpu.fadeBuffer.Get(), inout_gpu.terrainBlockTexture.Get(), part.box, data);
+			}
+
+			return true;
+		}
+
+		// Works out the distances again in a box, and in_reach further each way
+		void FindTerrainDistances(const GpuResources& in_gpu, SDL_GPUCommandBuffer* in_commandBuffer, const TerrainBox& in_box, int in_reach)
+		{
+			const TerrainBox whole = in_box.Clamped();
+			const IVec3 limitYZ(0, blockDistanceLimit, blockDistanceLimit);
+			const IVec3 limitZ(0, 0, blockDistanceLimit);
+
+			// The last pass also looks at the blocks touching each one, so the others go a block further
+			const IVec3 touching(1, 1, 0);
+
+			shader::TerrainPassConstants data = MakeTerrainPass(in_gpu);
+
+			SDL_GPUTexture* const blocks = in_gpu.terrainBlockTexture.Get();
+			SDL_GPUTexture* const first = in_gpu.distanceScratch[0].Get();
+			SDL_GPUTexture* const second = in_gpu.distanceScratch[1].Get();
+
+			// No more at once than the scratch volumes have room for
+			for (int z = whole.low.z; z < whole.high.z; z += distanceBoxSize)
+			{
+				for (int y = whole.low.y; y < whole.high.y; y += distanceBoxSize)
+				{
+					for (int x = whole.low.x; x < whole.high.x; x += distanceBoxSize)
+					{
+						const IVec3 low = IVec3(x, y, z) - in_reach;
+						const IVec3 high = glm::min(IVec3(x, y, z) + distanceBoxSize, whole.high) + in_reach;
+
+						data.scratchMin = shader::int4(IVec3(x, y, z) - 2 * blockDistanceLimit - 1, 0);
+
+						// The z pass writes the box, the y pass covers the limit further along z for it to read, and the x pass the
+						// limit further along y and z
+						DispatchTerrainPass(in_commandBuffer, in_gpu.distancePipelines[0].Get(), blocks, nullptr, first, { low - limitYZ - touching, high + limitYZ + touching }, data);
+						DispatchTerrainPass(in_commandBuffer, in_gpu.distancePipelines[1].Get(), first, nullptr, second, { low - limitZ - touching, high + limitZ + touching }, data);
+						DispatchTerrainPass(in_commandBuffer, in_gpu.distancePipelines[2].Get(), second, nullptr, blocks, { low, high }, data);
+					}
+				}
+			}
+		}
+
+		// Fades the terrain as it is told to, wherever that is not how it is
+		[[nodiscard]] bool UpdateFades(GpuResources& inout_gpu, SDL_GPUCommandBuffer* in_commandBuffer, const BlockFades* in_fades, int in_terrainTop)
+		{
+			constexpr size_t rowBytes = BlockFades::height;
+			static constexpr std::array<uint8_t, BlockFades::height> whole{};
+
+			const uint64_t revision = in_fades != nullptr ? in_fades->revision : 0;
+
+			if (revision == inout_gpu.fades.revision)
+			{
+				return true;
+			}
+
+			BlockFades next;
+			next.revision = revision;
+			next.minBlock = in_fades != nullptr ? in_fades->minBlock : inout_gpu.fades.minBlock;
+			next.values = in_fades != nullptr ? in_fades->values : std::vector<uint8_t>{};
+
+			SOLAR_ASSERT(next.values.empty() || next.values.size() == BlockFades::columnCount * rowBytes, "There are fades for {} blocks", next.values.size());
+
+			const BlockFades last = std::exchange(inout_gpu.fades, std::move(next));
+			const BlockFades& now = inout_gpu.fades;
+
+			const auto rowOf = [&](const BlockFades& in_from, int64_t in_x, int64_t in_z)
+			{
+				const int64_t x = in_x - in_from.minBlock.x;
+				const int64_t z = in_z - in_from.minBlock.z;
+				const bool isInside = in_from.values.empty() == false && x >= 0 && z >= 0 && x < BlockFades::width && z < BlockFades::width;
+
+				return isInside ? in_from.values.data() + static_cast<size_t>(z * BlockFades::width + x) * rowBytes : whole.data();
+			};
+
+			const glm::i64vec3 corner = glm::i64vec3(inout_gpu.terrainMin) * static_cast<int64_t>(world::chunkBlocks);
+			TerrainBox changed;
+			TerrainBox cleared;
+
+			// By where they are in the world, over everything that either has
+			const auto compare = [&](const BlockFades& in_over)
+			{
+				for (int64_t z = in_over.minBlock.z; z < in_over.minBlock.z + BlockFades::width; ++z)
+				{
+					for (int64_t x = in_over.minBlock.x; x < in_over.minBlock.x + BlockFades::width; ++x)
+					{
+						const uint8_t* const before = rowOf(last, x, z);
+						const uint8_t* const after = rowOf(now, x, z);
+						const bool isLevel = last.minBlock.y == now.minBlock.y;
+
+						if ((isLevel && std::memcmp(before, after, rowBytes) == 0) || (std::memcmp(before, whole.data(), rowBytes) == 0 && std::memcmp(after, whole.data(), rowBytes) == 0))
+						{
+							continue;
+						}
+
+						const auto valueAt = [](const uint8_t* in_row, int64_t in_up)
+						{
+							return in_up < 0 ? BlockFades::whole : in_row[std::min<int64_t>(in_up, BlockFades::height - 1)];
+						};
+
+						const int64_t low = std::min(last.minBlock.y, now.minBlock.y);
+						const int64_t high = std::max(last.minBlock.y, now.minBlock.y) + BlockFades::height;
+
+						for (int64_t y = low; y < high; ++y)
+						{
+							const uint8_t was = valueAt(before, y - last.minBlock.y);
+							const uint8_t is = valueAt(after, y - now.minBlock.y);
+
+							if (was == is)
+							{
+								continue;
+							}
+
+							// The last of them stands for everything over it
+							const IVec3 block = IVec3(glm::i64vec3(x, y, z) - corner);
+							const IVec3 end = { block.x + 1, y == high - 1 ? std::max(in_terrainTop - static_cast<int>(corner.y), block.y + 1) : block.y + 1, block.z + 1 };
+
+							changed.Add(block, end);
+
+							if ((was == BlockFades::clear) != (is == BlockFades::clear))
+							{
+								cleared.Add(block, end);
+							}
+						}
+					}
+				}
+			};
+
+			compare(now);
+
+			if (last.minBlock != now.minBlock)
+			{
+				compare(last);
+			}
+
+			if (changed.IsEmpty())
+			{
+				return true;
+			}
+
+			// Without any it is all whole, which has to be written too
+			if (inout_gpu.fades.values.empty())
+			{
+				inout_gpu.fades.values.assign(BlockFades::columnCount * rowBytes, BlockFades::whole);
+			}
+
+			if (FadeTerrain(inout_gpu, in_commandBuffer, { changed }, false) == false)
+			{
+				return false;
+			}
+
+			if (cleared.IsEmpty() == false)
+			{
+				FindTerrainDistances(inout_gpu, in_commandBuffer, cleared, blockDistanceLimit);
+			}
+
+			return true;
 		}
 
 		// The terrain volumes are a fixed size, so they are made once and start as all air. A texture
@@ -675,20 +1249,14 @@ namespace solar
 				}
 			}
 
-			const char* const distancePaths[] = {
-				"shaders/TerrainDistanceX.comp.spv",
-				"shaders/TerrainDistanceY.comp.spv",
-				"shaders/TerrainDistanceZ.comp.spv",
-			};
+			inout_gpu.distancePipelines[0] = LoadTerrainPipeline(gpuDevice, "shaders/TerrainDistanceX.comp.spv", false);
+			inout_gpu.distancePipelines[1] = LoadTerrainPipeline(gpuDevice, "shaders/TerrainDistanceY.comp.spv", false);
+			inout_gpu.distancePipelines[2] = LoadTerrainPipeline(gpuDevice, "shaders/TerrainDistanceZ.comp.spv", false);
+			inout_gpu.fadePipeline = LoadTerrainPipeline(gpuDevice, "shaders/TerrainFade.comp.spv", true);
 
-			for (size_t pass = 0; pass < inout_gpu.distancePipelines.size(); ++pass)
+			if (inout_gpu.distancePipelines[0].Get() == nullptr || inout_gpu.distancePipelines[1].Get() == nullptr || inout_gpu.distancePipelines[2].Get() == nullptr || inout_gpu.fadePipeline.Get() == nullptr)
 			{
-				inout_gpu.distancePipelines[pass] = LoadDistancePipeline(gpuDevice, distancePaths[pass]);
-
-				if (inout_gpu.distancePipelines[pass].Get() == nullptr)
-				{
-					return false;
-				}
+				return false;
 			}
 
 			inout_gpu.patternTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, IVec3(world::blockVoxels)));
@@ -700,22 +1268,43 @@ namespace solar
 				return false;
 			}
 
-			const IVec3 seeThroughSize(shader::seeThroughSizeX, shader::seeThroughSizeY, shader::seeThroughSizeZ);
+			SDL_GPUTransferBufferCreateInfo fadeInfo{};
+			fadeInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+			fadeInfo.size = static_cast<Uint32>(fadeBytes);
 
-			SDL_GPUTransferBufferCreateInfo seeThroughInfo{};
-			seeThroughInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-			seeThroughInfo.size = static_cast<Uint32>(seeThroughSize.x * seeThroughSize.y * seeThroughSize.z);
+			inout_gpu.fadeBuffer = CreateStorageBuffer(gpuDevice, fadeBytes, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ);
+			inout_gpu.fadeTransfer = GpuHandle<SDL_GPUTransferBuffer>(gpuDevice, SDL_CreateGPUTransferBuffer(gpuDevice, &fadeInfo));
 
-			inout_gpu.seeThroughTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, seeThroughSize));
-			inout_gpu.seeThroughTransfer = GpuHandle<SDL_GPUTransferBuffer>(gpuDevice, SDL_CreateGPUTransferBuffer(gpuDevice, &seeThroughInfo));
-
-			if (inout_gpu.seeThroughTexture.Get() == nullptr || inout_gpu.seeThroughTransfer.Get() == nullptr)
+			if (inout_gpu.fadeBuffer.Get() == nullptr || inout_gpu.fadeTransfer.Get() == nullptr)
 			{
-				SOLAR_LOG_ERR(RENDER, "Failed to create the see-through volume: {}", SDL_GetError());
+				SOLAR_LOG_ERR(RENDER, "Failed to create the buffer for what has faded: {}", SDL_GetError());
 				return false;
 			}
 
-			inout_gpu.chunkOccupancy.assign(static_cast<size_t>(terrainSlots.x) * terrainSlots.y * terrainSlots.z, 0);
+			SDL_GPUTransferBufferCreateInfo cutawayInfo{};
+			cutawayInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+			cutawayInfo.size = static_cast<Uint32>(cutawayMapBytes);
+
+			const IVec3 cutawayVolume(shader::cutawaySize, shader::cutawaySize, 2 * shader::cutawayLayers);
+
+			inout_gpu.cutawayTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, cutawayVolume, SDL_GPU_TEXTUREFORMAT_R32_UINT));
+			inout_gpu.cutawayTransfer = GpuHandle<SDL_GPUTransferBuffer>(gpuDevice, SDL_CreateGPUTransferBuffer(gpuDevice, &cutawayInfo));
+
+			SDL_GPUTransferBufferCreateInfo lightInfo = cutawayInfo;
+			lightInfo.size = static_cast<Uint32>(roomLightBytes);
+
+			const IVec3 lightVolume(shader::roomLightHeight, shader::cutawaySize, 2 * shader::cutawaySize);
+
+			inout_gpu.roomLightTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, lightVolume));
+			inout_gpu.roomLightTransfer = GpuHandle<SDL_GPUTransferBuffer>(gpuDevice, SDL_CreateGPUTransferBuffer(gpuDevice, &lightInfo));
+
+			if (inout_gpu.cutawayTexture.Get() == nullptr || inout_gpu.cutawayTransfer.Get() == nullptr || inout_gpu.roomLightTexture.Get() == nullptr || inout_gpu.roomLightTransfer.Get() == nullptr)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to create the cutaway volumes: {}", SDL_GetError());
+				return false;
+			}
+
+			inout_gpu.chunkTops.assign(static_cast<size_t>(terrainSlots.x) * terrainSlots.y * terrainSlots.z, 0);
 			inout_gpu.patternCount = 0;
 
 			SDL_GPUCommandBuffer* commandBuffer = SDL_AcquireGPUCommandBuffer(gpuDevice);
@@ -880,63 +1469,64 @@ namespace solar
 
 		// Four uniform buffers: camera, palette, environment, scene. This has to match the number
 		// of cbuffers the shader declares or the bindings silently slide along by one, and four
-		// is also as many as SDL_GPU allows per stage. Five storage textures: the model atlas and its
-		// skip volume, the block patterns, the terrain's blocks and what is seen through. Three storage buffers: models,
-		// instances and block colours
-		//
-		// All three ways of drawing the scene are the same shader compiled differently, so they share this
-		const auto createScenePipeline = [&](const char* in_path, bool in_blends)
+		// is also as many as SDL_GPU allows per stage. Six storage textures: the model atlas and its
+		// skip volume, the block patterns, the terrain's blocks, what is cut away and how light its rooms are. Three
+		// storage buffers: models, instances and block colours
+		const GpuHandle<SDL_GPUShader> sceneShader = LoadShader(gpuDevice, "shaders/Scene.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 6, 0, 3);
+
+		if (sceneShader.Get() == nullptr)
 		{
-			const GpuHandle<SDL_GPUShader> fragShader = LoadShader(gpuDevice, in_path, SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 5, 0, 3);
+			return Error::RENDERER_FAILURE;
+		}
 
-			if (fragShader.Get() == nullptr)
-			{
-				return GpuHandle<SDL_GPUGraphicsPipeline>();
-			}
+		// This targets the offscreen texture, so the colour format is that texture's and not the
+		// swapchain's
+		SDL_GPUColorTargetDescription sceneTarget{};
+		sceneTarget.format = sceneFormat;
 
-			// These target the offscreen texture, so the colour format is that texture's and not the
-			// swapchain's
-			SDL_GPUColorTargetDescription sceneTarget{};
-			sceneTarget.format = sceneFormat;
+		SDL_GPUGraphicsPipelineCreateInfo sceneInfo{};
+		sceneInfo.vertex_shader = vertShader.Get();
+		sceneInfo.fragment_shader = sceneShader.Get();
+		sceneInfo.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
 
-			if (in_blends)
-			{
-				sceneTarget.blend_state.enable_blend = true;
-				sceneTarget.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
-				sceneTarget.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-				sceneTarget.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-				sceneTarget.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
-				sceneTarget.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
-				sceneTarget.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-			}
+		sceneInfo.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+		sceneInfo.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
 
-			SDL_GPUGraphicsPipelineCreateInfo info{};
-			info.vertex_shader = vertShader.Get();
-			info.fragment_shader = fragShader.Get();
-			info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+		sceneInfo.target_info.color_target_descriptions = &sceneTarget;
+		sceneInfo.target_info.num_color_targets = 1;
 
-			info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
-			info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+		gpu->scenePipeline = GpuHandle<SDL_GPUGraphicsPipeline>(gpuDevice, SDL_CreateGPUGraphicsPipeline(gpuDevice, &sceneInfo));
 
-			info.target_info.color_target_descriptions = &sceneTarget;
-			info.target_info.num_color_targets = 1;
-
-			GpuHandle<SDL_GPUGraphicsPipeline> pipeline(gpuDevice, SDL_CreateGPUGraphicsPipeline(gpuDevice, &info));
-
-			if (pipeline.Get() == nullptr)
-			{
-				SOLAR_LOG_ERR(RENDER, "Failed to create the pipeline for {}: {}", in_path, SDL_GetError());
-			}
-
-			return pipeline;
-		};
-
-		gpu->graphicsPipeline = createScenePipeline("shaders/Fullscreen.frag.spv", false);
-		gpu->sceneBehindPipeline = createScenePipeline("shaders/SceneBehind.frag.spv", false);
-		gpu->fadedSurfacesPipeline = createScenePipeline("shaders/FadedSurfaces.frag.spv", true);
-
-		if (gpu->graphicsPipeline.Get() == nullptr || gpu->sceneBehindPipeline.Get() == nullptr || gpu->fadedSurfacesPipeline.Get() == nullptr)
+		if (gpu->scenePipeline.Get() == nullptr)
 		{
+			SOLAR_LOG_ERR(RENDER, "Failed to create the scene pipeline: {}", SDL_GetError());
+			return Error::RENDERER_FAILURE;
+		}
+
+		const GpuHandle<SDL_GPUShader> blendShader = LoadShader(gpuDevice, "shaders/FrameBlend.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 0, 2, 0);
+
+		if (blendShader.Get() == nullptr)
+		{
+			return Error::RENDERER_FAILURE;
+		}
+
+		SDL_GPUColorTargetDescription blendTarget{};
+		blendTarget.format = sceneFormat;
+
+		SDL_GPUGraphicsPipelineCreateInfo blendInfo{};
+		blendInfo.vertex_shader = vertShader.Get();
+		blendInfo.fragment_shader = blendShader.Get();
+		blendInfo.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+		blendInfo.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+		blendInfo.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+		blendInfo.target_info.color_target_descriptions = &blendTarget;
+		blendInfo.target_info.num_color_targets = 1;
+
+		gpu->blendPipeline = GpuHandle<SDL_GPUGraphicsPipeline>(gpuDevice, SDL_CreateGPUGraphicsPipeline(gpuDevice, &blendInfo));
+
+		if (gpu->blendPipeline.Get() == nullptr)
+		{
+			SOLAR_LOG_ERR(RENDER, "Failed to create the frame blending pipeline: {}", SDL_GetError());
 			return Error::RENDERER_FAILURE;
 		}
 
@@ -980,19 +1570,19 @@ namespace solar
 			return Error::RENDERER_FAILURE;
 		}
 
-		// NEAREST is the whole point: linear filtering would blur the voxel edges
-		// the low internal resolution exists to keep crisp.
+		// The present pass only samples between two texels where a window pixel really covers both, so voxel edges stay as crisp
+		// as with nearest while an upscale that is not a whole number stays even
 		SDL_GPUSamplerCreateInfo samplerInfo{};
-		samplerInfo.min_filter = SDL_GPU_FILTER_NEAREST;
-		samplerInfo.mag_filter = SDL_GPU_FILTER_NEAREST;
+		samplerInfo.min_filter = SDL_GPU_FILTER_LINEAR;
+		samplerInfo.mag_filter = SDL_GPU_FILTER_LINEAR;
 		samplerInfo.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
 		samplerInfo.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
 		samplerInfo.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
 		samplerInfo.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
 
-		gpu->nearestSampler = GpuHandle<SDL_GPUSampler>(gpuDevice, SDL_CreateGPUSampler(gpuDevice, &samplerInfo));
+		gpu->sceneSampler = GpuHandle<SDL_GPUSampler>(gpuDevice, SDL_CreateGPUSampler(gpuDevice, &samplerInfo));
 
-		if (gpu->nearestSampler.Get() == nullptr)
+		if (gpu->sceneSampler.Get() == nullptr)
 		{
 			SOLAR_LOG_ERR(RENDER, "Failed to create sampler: {}", SDL_GetError());
 			return Error::RENDERER_FAILURE;
@@ -1294,14 +1884,15 @@ namespace solar
 
 		const IVec3 librarySize = IVec3(tilesX, tilesY, tilesZ) * world::blockVoxels;
 
-		std::vector<Vec4> colours(static_cast<size_t>(in_patternCount) * shader::patternColours);
+		std::vector<Vec4> colours(static_cast<size_t>(in_patternCount) * shader::patternColours * shader::patternRuns);
 
 		for (int index = 0; index < in_patternCount; ++index)
 		{
-			for (int entry = 0; entry < shader::patternColours; ++entry)
-			{
-				colours[static_cast<size_t>(index) * shader::patternColours + entry] = in_patterns[index].palette->colours[entry];
-			}
+			const BlockPattern& pattern = in_patterns[index];
+			Vec4* const run = &colours[static_cast<size_t>(index) * shader::patternColours * shader::patternRuns];
+
+			std::copy(pattern.palette->colours.begin(), pattern.palette->colours.end(), run);
+			AverageSurfaces(*pattern.grid, *pattern.palette, run + shader::patternColours, run + 2 * shader::patternColours);
 		}
 
 		// Built beside the old ones and swapped in only once the upload is under way, as models are
@@ -1444,7 +2035,7 @@ namespace solar
 		for (const IVec3& coord : in_chunks)
 		{
 			const IVec3 slot(WrapSlot(coord.x, terrainSlots.x), WrapSlot(coord.y, terrainSlots.y), WrapSlot(coord.z, terrainSlots.z));
-			gpu->chunkOccupancy[static_cast<size_t>((slot.z * terrainSlots.y + slot.y) * terrainSlots.x + slot.x)] = 0;
+			gpu->chunkTops[static_cast<size_t>((slot.z * terrainSlots.y + slot.y) * terrainSlots.x + slot.x)] = 0;
 		}
 
 		SDL_GPUDevice* const gpuDevice = gpu->device.Get();
@@ -1554,7 +2145,7 @@ namespace solar
 			// out. A type with no look, or one registered after the patterns were sent, is drawn as air.
 			// Air is written as zero and the distance passes give it its distance
 			uint32_t* const out = mapped + changed.size() * world::chunkBlockCount;
-			bool occupied = false;
+			int top = 0;
 
 			const int64_t cornerX = static_cast<int64_t>(chunk.coord.x) * world::chunkBlocks;
 			const int64_t cornerY = static_cast<int64_t>(chunk.coord.y) * world::chunkBlocks;
@@ -1582,7 +2173,7 @@ namespace solar
 						const uint32_t pattern = static_cast<uint32_t>(look.firstPattern) + variant;
 
 						out[blockIndex] = (pattern + 1) | (world::BlockOrientationOf(entry) << shader::gpuBlockOrientationShift);
-						occupied = true;
+						top = std::max(top, y + 1);
 					}
 				}
 			}
@@ -1593,10 +2184,10 @@ namespace solar
 				WrapSlot(chunk.coord.z, terrainSlots.z)
 			);
 
-			uint8_t& slotOccupied = gpu->chunkOccupancy[static_cast<size_t>((slot.z * terrainSlots.y + slot.y) * terrainSlots.x + slot.x)];
+			uint8_t& slotTop = gpu->chunkTops[static_cast<size_t>((slot.z * terrainSlots.y + slot.y) * terrainSlots.x + slot.x)];
 
-			changed.push_back({ .chunk = fromMin, .reachesNeighbours = occupied || slotOccupied != 0 });
-			slotOccupied = occupied ? 1 : 0;
+			changed.push_back({ .chunk = fromMin, .reachesNeighbours = top > 0 || slotTop != 0 });
+			slotTop = static_cast<uint8_t>(top);
 		}
 
 		SDL_UnmapGPUTransferBuffer(gpuDevice, gpu->terrainTransfer.Get());
@@ -1651,58 +2242,26 @@ namespace solar
 
 		SDL_EndGPUCopyPass(copyPass);
 
-		// A block's distance can change as far away as the limit, so it is redone that far around each
-		// chunk that changed. The z pass writes that box, the y pass covers the limit further along z for
-		// it to read, and the x pass the limit further along y and z
-		const IVec3 resident(terrainBlocksX, terrainBlocksY, terrainBlocksZ);
-		const IVec3 limitYZ(0, blockDistanceLimit, blockDistanceLimit);
-		const IVec3 limitZ(0, 0, blockDistanceLimit);
+		const auto getBox = [](const ChangedChunk& in_changed)
+		{
+			const IVec3 low = in_changed.chunk * world::chunkBlocks;
+			return TerrainBox{ low, low + world::chunkBlocks };
+		};
 
-		DistancePassData data{};
-		data.residentMin = shader::int4(gpu->terrainMin * world::chunkBlocks, 0);
+		// They arrive whole
+		std::vector<TerrainBox> boxes;
 
 		for (const ChangedChunk& changed : in_changedChunks)
 		{
-			const int reach = changed.reachesNeighbours ? blockDistanceLimit : 0;
-			const IVec3 chunkMin = changed.chunk * world::chunkBlocks;
-			const IVec3 redoneMin = chunkMin - reach;
-			const IVec3 redoneMax = chunkMin + world::chunkBlocks + reach;
+			boxes.push_back(getBox(changed));
+		}
 
-			data.scratchMin = shader::int4(chunkMin - 2 * blockDistanceLimit, 0);
+		(void)FadeTerrain(*gpu, commandBuffer, boxes, true);
 
-			const IVec3 passMin[3] = { redoneMin - limitYZ, redoneMin - limitZ, redoneMin };
-			const IVec3 passMax[3] = { redoneMax + limitYZ, redoneMax + limitZ, redoneMax };
-
-			// x writes the first scratch volume, y reads it and writes the second, z reads that and writes
-			// the blocks
-			SDL_GPUTexture* const reads[3] = { gpu->terrainBlockTexture.Get(), gpu->distanceScratch[0].Get(), gpu->distanceScratch[1].Get() };
-			SDL_GPUTexture* const writes[3] = { gpu->distanceScratch[0].Get(), gpu->distanceScratch[1].Get(), gpu->terrainBlockTexture.Get() };
-
-			for (int pass = 0; pass < 3; ++pass)
-			{
-				const IVec3 low = glm::max(passMin[pass], IVec3(0));
-				const IVec3 size = glm::min(passMax[pass], resident) - low;
-
-				data.dispatchMin = shader::int4(low, 0);
-				data.dispatchSize = shader::int4(size, 0);
-
-				SDL_GPUStorageTextureReadWriteBinding written{};
-				written.texture = writes[pass];
-
-				SDL_GPUComputePass* computePass = SDL_BeginGPUComputePass(commandBuffer, &written, 1, nullptr, 0);
-
-				SDL_BindGPUComputePipeline(computePass, gpu->distancePipelines[static_cast<size_t>(pass)].Get());
-				SDL_BindGPUComputeStorageTextures(computePass, 0, &reads[pass], 1);
-				SDL_PushGPUComputeUniformData(commandBuffer, 0, &data, sizeof(data));
-				SDL_DispatchGPUCompute(
-					computePass,
-					static_cast<Uint32>((size.x + distanceGroupSize - 1) / distanceGroupSize),
-					static_cast<Uint32>((size.y + distanceGroupSize - 1) / distanceGroupSize),
-					static_cast<Uint32>((size.z + distanceGroupSize - 1) / distanceGroupSize)
-				);
-
-				SDL_EndGPUComputePass(computePass);
-			}
+		// A block's distance can change as far away as the limit, so it is redone that far around each chunk
+		for (const ChangedChunk& changed : in_changedChunks)
+		{
+			FindTerrainDistances(*gpu, commandBuffer, getBox(changed), changed.reachesNeighbours ? blockDistanceLimit : 0);
 		}
 
 		SDL_SubmitGPUCommandBuffer(commandBuffer);
@@ -1718,6 +2277,7 @@ namespace solar
 		}
 
 		gpu->sceneTexture.Reset();
+		blendedFrames = 0;
 
 		SDL_GPUTextureCreateInfo info{};
 		info.type = SDL_GPU_TEXTURETYPE_2D;
@@ -1732,9 +2292,19 @@ namespace solar
 			gpu->device.Get(), SDL_CreateGPUTexture(gpu->device.Get(), &info)
 		);
 
-		if (gpu->sceneTexture.Get() == nullptr)
+		bool hasBlended = true;
+
+		for (GpuHandle<SDL_GPUTexture>& texture : gpu->blendedTextures)
+		{
+			texture.Reset();
+			texture = GpuHandle<SDL_GPUTexture>(gpu->device.Get(), SDL_CreateGPUTexture(gpu->device.Get(), &info));
+			hasBlended = hasBlended && texture.Get() != nullptr;
+		}
+
+		if (gpu->sceneTexture.Get() == nullptr || hasBlended == false)
 		{
 			SOLAR_LOG_ERR(RENDER, "Failed to create scene texture: {}", SDL_GetError());
+			gpu->sceneTexture.Reset();
 			sceneWidth = 0;
 			sceneHeight = 0;
 			return false;
@@ -1848,44 +2418,48 @@ namespace solar
 			instanceCount = 0;
 		}
 
-		const bool hasSeeThrough = seeThrough.cells != nullptr && UploadSeeThrough(*gpu, commandBuffer, seeThrough);
+		const std::optional<int> terrainTop = FindTerrainTop(*gpu);
 
-		// Pass 1: the scene, at internal resolution.
+		// Without either the world is drawn whole, or as it was
+		const bool hasCutaway = UploadCutaway(*gpu, commandBuffer, cutaway);
+		(void)UpdateFades(*gpu, commandBuffer, cutaway.fades, terrainTop.value_or(0));
+
+		// The heatmap is a count for each pixel rather than a picture, so it is shown as it is
+		const float frameBlending = glm::clamp(post.frameBlending, 0.0f, 0.95f);
+		const bool isBlending = frameBlending > 0.0f && shading.heatmap == ShadingSettings::Heatmap::OFF;
+
+		constexpr int framesUntilSteady = 10;
+
+		// Four places in the pixel in turn, no two in the same row or column. Each is across from the one before,
+		// so what is left of the difference between them changes too fast to notice
+		constexpr Vec2 aims[] = { { -0.125f, -0.375f }, { 0.125f, 0.375f }, { 0.375f, -0.125f }, { -0.375f, 0.125f } };
+		Vec2 rayOffset = { 0.0f, 0.0f };
+
+		if (isBlending)
 		{
-			SDL_GPUColorTargetInfo target{};
-			target.texture = gpu->sceneTexture.Get();
+			rayOffset = aims[blendedFrames % 4] * 2.0f / Vec2(static_cast<float>(sceneWidth), static_cast<float>(sceneHeight));
+		}
 
-			// The scene shader is a fullscreen triangle that returns a colour on every path, so
-			// every texel is written and there is nothing here worth clearing or preserving.
-			// If a pass is ever added that does not cover the target, this goes back to a clear -
-			// the symptom would be the previous frame showing through rather than a known colour
-			target.load_op = SDL_GPU_LOADOP_DONT_CARE;
-			target.store_op = SDL_GPU_STOREOP_STORE;
-
-			// Until a scene has uploaded there is no atlas to bind, so the target is cleared and
-			// nothing is drawn rather than handing the shader a null texture
-			const bool hasScene = gpu->voxelTexture.Get() != nullptr && gpu->coarseTexture.Get() != nullptr && gpu->modelBuffer.Get() != nullptr;
-
-			if (hasScene == false)
-			{
-				target.clear_color = { 0.0f, 0.0f, 0.0f, 1.0f };
-				target.load_op = SDL_GPU_LOADOP_CLEAR;
-			}
-
-			SDL_GPURenderPass* scenePass = SDL_BeginGPURenderPass(commandBuffer, &target, 1, nullptr);
-
+		// Pass 1: the scene, at internal resolution
+		{
 			// Aspect from the scene target, not the window: rounding to whole
 			// pixels means they differ slightly, and the rays must match what is
 			// actually being rendered into.
 			const float sceneAspect = static_cast<float>(sceneWidth) / static_cast<float>(sceneHeight);
-			const CameraData cameraData = MakeCameraData(relativeCamera, sceneAspect, sceneHeight, shading);
+			const CameraData cameraData = MakeCameraData(relativeCamera, sceneAspect, sceneHeight, shading, rayOffset);
 
 			const EnvironmentData environmentData = MakeEnvironmentData(lights, atmosphere);
 
 			shader::SceneConstants sceneData;
-			const bool hasTerrain = std::find(gpu->chunkOccupancy.begin(), gpu->chunkOccupancy.end(), uint8_t{ 1 }) != gpu->chunkOccupancy.end();
 
-			sceneData.counts = Vec4(static_cast<float>(instanceCount), hasTerrain ? 1.0f : 0.0f, 0.0f, 0.0f);
+			sceneData.counts = Vec4(
+				static_cast<float>(instanceCount),
+				terrainTop.has_value() ? 1.0f : 0.0f,
+				static_cast<float>(terrainTop.value_or(0) - originChunk.y * world::chunkBlocks),
+				static_cast<float>(FindInstanceShowingThrough(*gpu, instanceCount))
+			);
+
+			MarkInstanceTiles(*gpu, relativeCamera, sceneAspect, Vec3(environmentData.light.keyDirection), instanceCount, sceneData);
 			sceneData.originChunk = shader::int4(originChunk, 0);
 			sceneData.terrainMin = shader::int4(gpu->terrainMin, 0);
 
@@ -1894,8 +2468,27 @@ namespace solar
 			sceneData.terrainFade = Vec4(fadeCentre.x, fadeCentre.z, terrainFadeRadius * 0.7f, terrainFadeRadius);
 
 			const glm::i64vec3 originBlock = glm::i64vec3(originChunk) * static_cast<int64_t>(world::chunkBlocks);
-			sceneData.seeThroughMin = shader::int4(IVec3(seeThrough.minBlock - originBlock), hasSeeThrough ? 1 : 0);
-			sceneData.seeThrough = Vec4(seeThrough.opacity, seeThrough.ceiling - origin.y, 0.0f, 0.0f);
+
+			// The one shown now always comes first, whichever half of the texture it is in
+			for (size_t place = 0; place < cutaway.maps.size(); ++place)
+			{
+				const size_t slot = place == 0 ? static_cast<size_t>(cutaway.current) : 1 - static_cast<size_t>(cutaway.current);
+				const CutawayMap* const map = cutaway.maps[slot];
+
+				sceneData.cutaways[place] = shader::CutawayConstants{};
+				sceneData.litRooms[place] = shader::int4(0, 0, 0, -1);
+				sceneData.roomLights[place] = Vec4(0.0f, 0.0f, 1.0f, 0.0f);
+
+				if (hasCutaway && map != nullptr)
+				{
+					const int firstLayer = static_cast<int>(slot) * shader::cutawayLayers;
+					sceneData.cutaways[place] = MakeCutawayConstants(*map, originBlock, firstLayer);
+					sceneData.litRooms[place] = MakeLitRoom(*map, originBlock, static_cast<int>(slot));
+					sceneData.roomLights[place] = Vec4(map->sun, map->shadowReach, map->outside, 0.0f);
+				}
+			}
+
+			sceneData.cutaway = Vec4(cutaway.progress, cutaway.outline, 0.0f, 0.0f);
 
 			SDL_PushGPUFragmentUniformData(commandBuffer, 0, &cameraData, sizeof(cameraData));
 			SDL_PushGPUFragmentUniformData(
@@ -1905,49 +2498,120 @@ namespace solar
 			SDL_PushGPUFragmentUniformData(commandBuffer, 2, &environmentData, sizeof(environmentData));
 			SDL_PushGPUFragmentUniformData(commandBuffer, 3, &sceneData, sizeof(sceneData));
 
+			// Until a scene has uploaded there is no atlas to bind, so the target is cleared and
+			// nothing is drawn rather than handing the shader a null texture
+			const bool hasScene = gpu->voxelTexture.Get() != nullptr && gpu->coarseTexture.Get() != nullptr && gpu->modelBuffer.Get() != nullptr;
+
+			SDL_GPUTexture* const volumes[] = {
+				gpu->voxelTexture.Get(),
+				gpu->coarseTexture.Get(),
+				gpu->patternTexture.Get(),
+				gpu->terrainBlockTexture.Get(),
+				gpu->cutawayTexture.Get(),
+				gpu->roomLightTexture.Get(),
+			};
+
+			SDL_GPUBuffer* const buffers[] = {
+				gpu->modelBuffer.Get(),
+				gpu->instanceBuffer.Get(),
+				gpu->blockColourBuffer.Get(),
+			};
+
+			SDL_GPUColorTargetInfo target{};
+			target.texture = gpu->sceneTexture.Get();
+
+			// The fullscreen triangle writes a colour on every path, so every texel is
+			// written and there is nothing here worth clearing or preserving. If a pass is ever
+			// added that does not cover the target, this goes back to a clear - the symptom
+			// would be the previous frame showing through rather than a known colour
+			target.load_op = hasScene ? SDL_GPU_LOADOP_DONT_CARE : SDL_GPU_LOADOP_CLEAR;
+			target.store_op = SDL_GPU_STOREOP_STORE;
+			target.clear_color = { 0.0f, 0.0f, 0.0f, 1.0f };
+
+			SDL_GPURenderPass* scenePass = SDL_BeginGPURenderPass(commandBuffer, &target, 1, nullptr);
+
 			if (hasScene)
 			{
-				SDL_BindGPUGraphicsPipeline(scenePass, hasSeeThrough ? gpu->sceneBehindPipeline.Get() : gpu->graphicsPipeline.Get());
-				SDL_GPUTexture* const volumes[] = {
-					gpu->voxelTexture.Get(),
-					gpu->coarseTexture.Get(),
-					gpu->patternTexture.Get(),
-					gpu->terrainBlockTexture.Get(),
-					gpu->seeThroughTexture.Get(),
-				};
-
-				SDL_BindGPUFragmentStorageTextures(scenePass, 0, volumes, 5);
-
-				SDL_GPUBuffer* const buffers[] = {
-					gpu->modelBuffer.Get(),
-					gpu->instanceBuffer.Get(),
-					gpu->blockColourBuffer.Get(),
-				};
-
-				SDL_BindGPUFragmentStorageBuffers(scenePass, 0, buffers, 3);
+				SDL_BindGPUGraphicsPipeline(scenePass, gpu->scenePipeline.Get());
+				SDL_BindGPUFragmentStorageTextures(scenePass, 0, volumes, SDL_arraysize(volumes));
+				SDL_BindGPUFragmentStorageBuffers(scenePass, 0, buffers, SDL_arraysize(buffers));
 				SDL_DrawGPUPrimitives(scenePass, 3, 1, 0, 0);
-
-				SDL_Rect fadedArea{};
-
-				// The faded surfaces themselves, over only as much of the view as they can cover. Left out of
-				// the heatmap, which would be a blend of two counts
-				if (hasSeeThrough && shading.heatmap == ShadingSettings::Heatmap::OFF && GetFadedArea(seeThrough, in_camera, sceneWidth, sceneHeight, fadedArea))
-				{
-					SDL_BindGPUGraphicsPipeline(scenePass, gpu->fadedSurfacesPipeline.Get());
-					SDL_BindGPUFragmentStorageTextures(scenePass, 0, volumes, 5);
-					SDL_BindGPUFragmentStorageBuffers(scenePass, 0, buffers, 3);
-					SDL_SetGPUScissor(scenePass, &fadedArea);
-					SDL_DrawGPUPrimitives(scenePass, 3, 1, 0, 0);
-				}
 			}
 
 			SDL_EndGPURenderPass(scenePass);
 		}
 
-		// Pass 2: upscale to the swapchain, then the UI on top at full resolution.
+		SDL_GPUTexture* finishedTexture = gpu->sceneTexture.Get();
+
+		// Pass 2: blend it with the frames before
+		if (isBlending)
+		{
+			SDL_GPUTexture* const blended = gpu->blendedTextures[static_cast<size_t>(blendedFrames % 2)].Get();
+			SDL_GPUTexture* const history = gpu->blendedTextures[static_cast<size_t>((blendedFrames + 1) % 2)].Get();
+
+			SDL_GPUColorTargetInfo target{};
+			target.texture = blended;
+			target.load_op = SDL_GPU_LOADOP_DONT_CARE;
+			target.store_op = SDL_GPU_STOREOP_STORE;
+
+			SDL_GPURenderPass* blendPass = SDL_BeginGPURenderPass(commandBuffer, &target, 1, nullptr);
+
+			const SDL_GPUTextureSamplerBinding bindings[] = {
+				{ gpu->sceneTexture.Get(), gpu->sceneSampler.Get() },
+				{ history, gpu->sceneSampler.Get() },
+			};
+
+			const float aspect = static_cast<float>(sceneWidth) / static_cast<float>(sceneHeight);
+			const float scale = glm::tan(relativeCamera.fovY * 0.5f);
+			const float lastScale = glm::tan(lastCamera.fovY * 0.5f);
+			const CameraBasis basis = GetCameraBasis(relativeCamera);
+			const CameraBasis lastBasis = GetCameraBasis(lastCamera);
+
+			// Until there have been a few frames, each counts for as much as the others
+			const float kept = glm::min(static_cast<float>(blendedFrames) / static_cast<float>(blendedFrames + 1), frameBlending);
+
+			// Once the camera has been still for long enough that nothing soft is left from moving, more is kept.
+			// Any sooner and the picture could be seen sharpening after each stop
+			const bool hasMoved = glm::distance(in_camera.position, lastCamera.position) > 0.0005f || glm::dot(basis.forward, lastBasis.forward) < 0.9999999f || in_camera.fovY != lastCamera.fovY;
+			stillFrames = hasMoved ? 0 : glm::min(stillFrames + 1, framesUntilSteady);
+
+			const bool isStill = stillFrames >= framesUntilSteady;
+			const float steadyKept = 1.0f - (1.0f - kept) * 0.25f;
+
+			const Vec4 blendData[] = {
+				{ static_cast<float>(sceneWidth), static_cast<float>(sceneHeight), kept, isStill ? steadyKept : kept },
+				Vec4(relativeCamera.position, 0.0f),
+				Vec4(basis.right * scale * aspect, 0.0f),
+				Vec4(basis.up * scale, 0.0f),
+				Vec4(basis.forward, 0.0f),
+				Vec4(lastCamera.position - origin, 0.0f),
+				Vec4(lastBasis.right, lastScale * aspect),
+				Vec4(lastBasis.up, lastScale),
+				Vec4(lastBasis.forward, 0.0f),
+			};
+
+			SDL_PushGPUFragmentUniformData(commandBuffer, 0, &blendData, sizeof(blendData));
+			SDL_BindGPUGraphicsPipeline(blendPass, gpu->blendPipeline.Get());
+			SDL_BindGPUFragmentSamplers(blendPass, 0, bindings, 2);
+			SDL_DrawGPUPrimitives(blendPass, 3, 1, 0, 0);
+			SDL_EndGPURenderPass(blendPass);
+
+			finishedTexture = blended;
+			lastCamera = in_camera;
+
+			// Wraps well before it could overflow, to a multiple of both the two textures and the four aims
+			blendedFrames = blendedFrames >= 1 << 20 ? 1 << 10 : blendedFrames + 1;
+		}
+		else
+		{
+			blendedFrames = 0;
+		}
+
+		// Pass 3: upscale to the swapchain, then the UI on top at full resolution.
+		const auto present = [&](SDL_GPUTexture* in_target, bool in_hasUi)
 		{
 			SDL_GPUColorTargetInfo target{};
-			target.texture = swapchainTexture;
+			target.texture = in_target;
 			target.clear_color = { 0.0f, 0.0f, 0.0f, 1.0f };
 			target.load_op = SDL_GPU_LOADOP_CLEAR;
 			target.store_op = SDL_GPU_STOREOP_STORE;
@@ -1963,8 +2627,8 @@ namespace solar
 			SDL_SetGPUViewport(presentPass, &viewport);
 
 			SDL_GPUTextureSamplerBinding binding{};
-			binding.texture = gpu->sceneTexture.Get();
-			binding.sampler = gpu->nearestSampler.Get();
+			binding.texture = finishedTexture;
+			binding.sampler = gpu->sceneSampler.Get();
 
 			const Vec4 presentData[] = {
 				{
@@ -1988,19 +2652,39 @@ namespace solar
 			SDL_DrawGPUPrimitives(presentPass, 3, 1, 0, 0);
 
 			// The UI is not part of the upscale, so it draws over the whole window.
-			SDL_GPUViewport fullViewport{};
-			fullViewport.w = static_cast<float>(swapchainWidth);
-			fullViewport.h = static_cast<float>(swapchainHeight);
-			fullViewport.min_depth = 0.0f;
-			fullViewport.max_depth = 1.0f;
-
-			SDL_SetGPUViewport(presentPass, &fullViewport);
-
-			gpu->imGuiLayer.Draw(commandBuffer, presentPass);
+			if (in_hasUi)
+			{
+				gpu->imGuiLayer.Draw(commandBuffer, presentPass);
+			}
 
 			SDL_EndGPURenderPass(presentPass);
+		};
+
+		present(swapchainTexture, true);
+
+		if (savedFramePath.empty())
+		{
+			SDL_SubmitGPUCommandBuffer(commandBuffer);
+			return;
 		}
 
-		SDL_SubmitGPUCommandBuffer(commandBuffer);
+		if (frameCapture == nullptr)
+		{
+			frameCapture = std::make_unique<FrameCapture>();
+		}
+
+		SDL_GPUTexture* const saved = frameCapture->GetTarget(gpuDevice, SDL_GetGPUSwapchainTextureFormat(gpuDevice, sdlWindow), static_cast<int>(swapchainWidth), static_cast<int>(swapchainHeight));
+
+		if (saved != nullptr)
+		{
+			present(saved, false);
+			frameCapture->SubmitAndSave(gpuDevice, commandBuffer, std::move(savedFramePath));
+		}
+		else
+		{
+			SDL_SubmitGPUCommandBuffer(commandBuffer);
+		}
+
+		savedFramePath.clear();
 	}
 }

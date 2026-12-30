@@ -30,8 +30,8 @@ namespace solar
 	std::string WriteDebugSettings(const DebugSettings& in_settings);
 
 	// Reads what WriteDebugSettings wrote over the top of inout_settings. A line that makes no sense is
-	// reported and skipped, and a name that no longer exists is skipped, so an old file still loads
-	void ReadDebugSettings(const std::string& in_text, DebugSettings& inout_settings);
+	// reported and skipped, and a name that no longer exists is skipped, so an old file still loads. Returns how many settings it read
+	int ReadDebugSettings(const std::string& in_text, DebugSettings& inout_settings);
 
 	// The same, to and from the settings file beside the executable. No file yet is not a failure
 	void LoadDebugSettings(DebugSettings& inout_settings);

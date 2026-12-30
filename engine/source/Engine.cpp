@@ -14,6 +14,7 @@
 #include "world/Terrain.hpp"
 #include "world/TerrainStreamer.hpp"
 
+#include <charconv>
 #include <chrono>
 #include <cstdint>
 #include <string_view>
@@ -43,8 +44,34 @@ namespace solar
 		// The module that decides what the terrain is, by answering OnGenerateChunk
 		constexpr const char* worldGenerator = "base/worldgen";
 
-		// Fixed until worlds can be created and saved
+		constexpr std::string_view windowedArgument = "--windowed";
+		constexpr std::string_view scriptArgument = "--script=";
+		constexpr std::string_view seedArgument = "--seed=";
+
+		// Until worlds can be created and saved, the one there is unless --seed says otherwise
 		constexpr uint64_t worldSeed = 20261220;
+
+		// Reads the =640x360 of --windowed=640x360. Leaves the size alone if there is none that makes sense
+		void ReadWindowSize(std::string_view in_text, int32_t& inout_width, int32_t& inout_height)
+		{
+			const size_t middle = in_text.find('x');
+
+			if (in_text.starts_with('=') == false || middle == std::string_view::npos)
+			{
+				return;
+			}
+
+			int32_t width = 0;
+			int32_t height = 0;
+			std::from_chars(in_text.data() + 1, in_text.data() + middle, width);
+			std::from_chars(in_text.data() + middle + 1, in_text.data() + in_text.size(), height);
+
+			if (width > 0 && height > 0)
+			{
+				inout_width = width;
+				inout_height = height;
+			}
+		}
 
 		// RAII so the early failure returns below cannot skip Shutdown.
 		struct LogScope
@@ -99,11 +126,28 @@ namespace solar
 
 		InputScope inputScope;
 
+		// Looked for ahead of the rest, as the window comes first
+		bool isMaximised = in_config.startsMaximised;
+		int32_t windowWidth = in_config.windowWidth;
+		int32_t windowHeight = in_config.windowHeight;
+
+		for (int index = 1; index < in_config.argumentCount; ++index)
+		{
+			const std::string_view argument = in_config.arguments[index];
+
+			if (argument.starts_with(windowedArgument))
+			{
+				isMaximised = false;
+				ReadWindowSize(argument.substr(windowedArgument.size()), windowWidth, windowHeight);
+			}
+		}
+
 		Window window;
 		if (window.Construct(
 				in_config.windowTitle,
-				in_config.windowWidth,
-				in_config.windowHeight
+				windowWidth,
+				windowHeight,
+				isMaximised
 			) != Error::NONE)
 		{
 			SOLAR_LOG_FATAL(PLATFORM, "Failed to initialize window");
@@ -144,7 +188,22 @@ namespace solar
 			{
 				debugClient.StartBenchmark(true);
 			}
-			else
+			else if (argument.starts_with(seedArgument))
+			{
+				uint64_t seed = worldSeed;
+				std::from_chars(argument.data() + seedArgument.size(), argument.data() + argument.size(), seed);
+				terrain.SetSeed(seed);
+			}
+#if SOLAR_DEV_SCRIPT_ENABLED
+			else if (argument.starts_with(scriptArgument))
+			{
+				if (debugClient.StartScript(argument.substr(scriptArgument.size())) != Error::NONE)
+				{
+					return 1;
+				}
+			}
+#endif
+			else if (argument.starts_with(windowedArgument) == false)
 			{
 				SOLAR_LOG_WARN(CORE, "Ignoring unknown argument {}", argument);
 			}
@@ -191,6 +250,13 @@ namespace solar
 				frameTime = maxFrameTime;
 			}
 
+			// One tick to a frame however long each takes, so a script plays the same every time
+			if (debugClient.IsScripted())
+			{
+				frameTime = fixedDeltaTime;
+				accumulator = 0.0;
+			}
+
 			accumulator += frameTime;
 
 			isRunning = UpdateEvents();
@@ -198,7 +264,7 @@ namespace solar
 			while (accumulator >= fixedDeltaTime)
 			{
 				entities.BeginTick();
-				player::SetInput(debugClient.SamplePlayerInput());
+				player::SetInput(debugClient.SamplePlayerInput(entities));
 				modules.Tick();
 				entities.EndTick();
 				accumulator -= fixedDeltaTime;

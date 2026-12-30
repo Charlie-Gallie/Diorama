@@ -35,5 +35,19 @@ namespace solar
 		float scale = 1.0f;
 
 		int model = 0;
+
+		// Whether it is drawn with what is cut away now, and with what was cut away before while the one changes into the
+		// other. It is drawn whole or not at all
+		bool isShown = true;
+		bool wasShown = true;
+
+		// How far it has faded away, as BlockFades has it
+		uint8_t fade = 0;
+
+		// As light as the room the player is in, wherever it stands
+		bool isInRoom = false;
+
+		// Its outline shows through whatever hides it. Only one instance can have this
+		bool showsThrough = false;
 	};
 }

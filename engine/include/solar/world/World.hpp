@@ -81,6 +81,20 @@ namespace solar::world
 
 		// High enough to clear two blocks, since one is climbed by stepping
 		float jumpHeight = 1.15f;
+
+		// How quickly it speeds up, and slows down or turns, on the ground and in the air, in metres per second each second.
+		// These decide how far a tap of a key goes, which should be about a block
+		float acceleration = 30.0f;
+		float deceleration = 45.0f;
+		float airAcceleration = 12.0f;
+
+		// A jump asked for this long after walking off an edge, or this long before landing, still counts, in seconds. People
+		// press a little early or late and never know that they did
+		float lateJump = 0.1f;
+		float earlyJump = 0.12f;
+
+		// Walking straight into something that only catches this much of its width slides it round the corner, in metres
+		float cornerSlip = 0.15f;
 	};
 
 	// What a character is asked to do for one tick. The direction is horizontal in the world, and one
@@ -97,11 +111,22 @@ namespace solar::world
 	{
 		DVec3 velocity;
 		bool onGround = false;
+
+		// From a jump until it lands
+		bool isJumping = false;
+
+		// Seconds since it last stood on something, and since a jump was last asked for
+		float airTime = 0.0f;
+		float sinceJumpWanted = 1000.0f;
+
+		// The wall it walked into this tick, as the way the wall faces along each axis, or zero. Both in a corner
+		float wallX = 0.0f;
+		float wallZ = 0.0f;
 	};
 
-	// Moves an entity as a character for one tick: walking, gravity, jumping, and stepping up onto a
-	// ledge one block high without jumping. It collides with whole blocks rather than voxels, so the
-	// relief inside a block never catches a foot, and with nothing else yet.
+	// Moves an entity as a character for one tick: walking, gravity, jumping, and stepping up or down a
+	// ledge one block high without jumping or falling, which is drawn as a glide. It collides with whole blocks rather than
+	// voxels, so the relief inside a block never catches a foot, and with nothing else yet.
 	//
 	// Kinematic rather than simulated, so it goes exactly where the move and the blocks let it. The
 	// engine keeps its velocity between ticks, so a module reloading does not stop it mid jump, and a

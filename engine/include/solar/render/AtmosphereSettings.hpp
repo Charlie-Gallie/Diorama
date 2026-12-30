@@ -15,7 +15,11 @@ namespace solar
 
 		// Distance fades towards the sky in the ray's own direction rather than towards a single
 		// fog colour. That is what makes ground meet the horizon instead of ending at it
-		float fogDensity = 0.001f;
+		float fogDensity = 0.004f;
+
+		// How far away it starts, in metres. The follow camera sets it to where the player is, so the air they stand in is
+		// clear however far back the camera is for its field of view
+		float fogStart = 0.0f;
 
 		bool groundEnabled = false;
 

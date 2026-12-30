@@ -29,6 +29,11 @@ namespace solar::world
 		// standing on a chunk's edge would move the box back and forth every step
 		constexpr double hysteresis = 0.5;
 
+		// How much of the box there always is under and over the focus, in chunks. There is far less of it that way, so it is
+		// not kept in the middle but where all of a tall house is there with someone on its ground floor or in its cellar
+		constexpr double leastBelow = 1.0;
+		constexpr double leastAbove = 1.5;
+
 		int DistanceSquared(const IVec3& in_a, const IVec3& in_b)
 		{
 			const IVec3 difference = in_a - in_b;
@@ -47,23 +52,29 @@ namespace solar::world
 			static_cast<int>(std::floor(inChunks[2]))
 		);
 
-		if (hasBox == false)
+		size = Renderer::GetTerrainRegionSize();
+
+		// Where the focus belongs in the box, and how far from there it may be before the box follows
+		const double places[3] = { size.x / 2 + 0.5, (leastBelow + size.y - leastAbove) / 2.0, size.z / 2 + 0.5 };
+		const double slack[3] = { 0.5 + hysteresis, (size.y - leastAbove - leastBelow) / 2.0, 0.5 + hysteresis };
+
+		bool isOutside = hasBox == false;
+
+		for (int axis = 0; axis < 3; ++axis)
 		{
-			size = Renderer::GetTerrainRegionSize();
-			MoveTo(focusChunk, inout_terrain, inout_renderer);
+			isOutside = isOutside || std::abs(inChunks[axis] - min[axis] - places[axis]) > slack[axis];
 		}
-		else
+
+		if (isOutside)
 		{
-			const IVec3 centre = min + size / 2;
+			IVec3 newMin;
 
 			for (int axis = 0; axis < 3; ++axis)
 			{
-				if (inChunks[axis] < centre[axis] - hysteresis || inChunks[axis] >= centre[axis] + 1.0 + hysteresis)
-				{
-					MoveTo(focusChunk, inout_terrain, inout_renderer);
-					break;
-				}
+				newMin[axis] = static_cast<int>(std::floor(inChunks[axis] - places[axis] + 0.5));
 			}
+
+			MoveTo(newMin, inout_terrain, inout_renderer);
 		}
 
 		if (regenerateRequested)
@@ -130,23 +141,22 @@ namespace solar::world
 		}
 	}
 
-	void TerrainStreamer::MoveTo(const IVec3& in_centre, Terrain& inout_terrain, Renderer& inout_renderer)
+	void TerrainStreamer::MoveTo(const IVec3& in_min, Terrain& inout_terrain, Renderer& inout_renderer)
 	{
-		const IVec3 newMin = in_centre - size / 2;
 		const IVec3 oldMin = min;
 		const bool hadBox = hasBox;
 
-		min = newMin;
+		min = in_min;
 		hasBox = true;
 
-		if (inout_renderer.SetTerrainRegion(newMin) != Error::NONE)
+		if (inout_renderer.SetTerrainRegion(min) != Error::NONE)
 		{
 			SOLAR_LOG_ERR(WORLD, "Failed to move the terrain the renderer holds");
 		}
 
 		if (hadBox == false)
 		{
-			QueueBox(newMin, size);
+			QueueBox(min, size);
 			return;
 		}
 
@@ -169,7 +179,7 @@ namespace solar::world
 						inout_terrain.RemoveChunk({ left.x, left.y, left.z });
 					}
 
-					const IVec3 arrived = newMin + IVec3(x, y, z);
+					const IVec3 arrived = min + IVec3(x, y, z);
 					const bool wasInside = glm::all(glm::greaterThanEqual(arrived, oldMin)) && glm::all(glm::lessThan(arrived, oldMin + size));
 
 					if (wasInside == false)
@@ -200,6 +210,9 @@ namespace solar::world
 	{
 		const auto start = std::chrono::steady_clock::now();
 
+		// A chunk that is all air is not kept, and is sent as this so that whatever the renderer had in its slot goes
+		static const std::array<BlockEntry, chunkBlockCount> air{};
+
 		std::vector<IVec3> generated;
 
 		// Uploading comes after generating, so its cost is estimated from the chunks before
@@ -220,16 +233,18 @@ namespace solar::world
 				break;
 			}
 
+			// Whatever a generator says nothing about is air
+			if (inout_terrain.HasChunk({ coord.x, coord.y, coord.z }) == false)
+			{
+				inout_terrain.SetChunk({ coord.x, coord.y, coord.z }, air);
+			}
+
 			pending.pop_back();
 			generated.push_back(coord);
 		}
 
 		if (generated.empty() == false)
 		{
-			// A chunk the terrain does not hold is air, and is sent as air so that whatever the renderer
-			// had in its slot goes
-			static const std::array<BlockEntry, chunkBlockCount> air{};
-
 			std::vector<TerrainChunk> chunks;
 			chunks.reserve(generated.size());
 

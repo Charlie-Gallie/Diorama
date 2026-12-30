@@ -75,37 +75,72 @@ namespace solar
 		return camera;
 	}
 
-	// The camera that follows the player, an orbit around them. It turns in fixed steps, easing from one
-	// to the next, because a few fixed angles keep pixel art steadier than any angle at all
+	// The camera that follows the player, an orbit around them. Walking turns it to any angle, while Q and E go from one of eight
+	// to the next, which line up with streets and walls
 	struct FollowCameraSettings
 	{
-		// Where it is turning to. The view eases there rather than snapping
+		// Where it is at rest, or on its way to
 		float yawDegrees = 45.0f;
-		float pitchDegrees = -30.0f;
+		float pitchDegrees = -18.5f;
 
 		// Metres of height in view
-		float extent = 16.0f;
-		float fovYDegrees = 30.0f;
+		float extent = 9.0f;
+		float fovYDegrees = 24.0f;
 
 		// How far Q, E and a sideways swipe turn
 		float turnStepDegrees = 45.0f;
 
 		// Looking exactly along the grid lines every block edge and shadow lines up with the pixels,
-		// which reads as unnatural, so those steps sit this far off them. Diagonals stay exact
-		float turnOffsetDegrees = 3.0f;
+		// which reads as unnatural, so those steps can sit this far off them. Diagonals stay exact
+		float turnOffsetDegrees = 0.0f;
+
+		// W, A, S and D each walk along one grid line, so a street or a corridor takes one key, rather than going by the
+		// camera exactly
+		bool walkAlongGrid = false;
+
+		// Once the player walks some other way than the camera faces, it comes round behind them. Not when they walk along the
+		// grid, as that goes by the camera
+		bool swingsBehind = true;
+
+		// How long A or D is pressed before it does, in seconds. Anything shorter is a step to one side
+		float tapTime = 0.2f;
+
+		// How fast they go round when A or D is held on, in degrees a second. It is slower with W as well, for a wider circle
+		float turnSpeed = 280.0f;
+
+		// Whether the camera only comes to rest on one of eight ways, 45 degrees apart, rather than wherever it had got to
+		bool restsOnEightWays = false;
+
+		// Somebody who runs along a wall or pushes against one is lined up with it
+		bool alignToWalls = true;
+
+		// Turning with the arrow keys, or by holding Alt or dragging with the middle button, is only a look around. The keys
+		// go on walking the same way meanwhile, and the camera springs back once let go
+		bool arrowsSpringBack = true;
+		bool dragSpringsBack = true;
+
+		// Such a look stays where it was let go until the player sets off some other way, rather than springing back at once
+		bool looksStay = true;
 
 		// Slides the view, never turning it, so what a key means on screen stays the same. Both strengths
 		// are how far the player ends up from the middle, as a fraction of the height in view: ahead of
 		// where they are walking at a full run, and towards a cursor at the top or bottom edge
 		bool lookAhead = false;
 		float lookAheadStrength = 0.15f;
-		bool cursorLean = true;
+		bool cursorLean = false;
 		float cursorLeanStrength = 0.15f;
 
-		// Fades whatever stands between the camera and the player, or the room they are in, leaving this
-		// much of it showing
+		// Opens up the building the player is in, and fades away whatever else hides them
 		bool seeThrough = true;
-		float seeThroughOpacity = 0.15f;
+
+		// How much is left standing of a wall right in front of that room, in metres
+		float wallEdge = 0.25f;
+
+		// How far past the ways out of an underground room can be made out, fading into the dark, in metres
+		float seeAhead = 5.0f;
+
+		// How strong a line is drawn round the floor of that room, from 0 for none to 1
+		float roomOutline = 0.5f;
 	};
 
 	struct CameraPreset

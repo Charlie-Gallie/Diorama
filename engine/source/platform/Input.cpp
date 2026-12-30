@@ -15,6 +15,8 @@ namespace solar::input
 		bool uiCapturesKeyboard = false;
 		bool uiCapturesMouse = false;
 
+		bool isIgnored = false;
+
 		std::array<int, static_cast<size_t>(Key::COUNT_)> presses{};
 
 		Vec2 scroll = { 0.0f, 0.0f };
@@ -60,6 +62,11 @@ namespace solar::input
 
 		void ObserveEvent(const SDL_Event& in_event)
 		{
+			if (isIgnored)
+			{
+				return;
+			}
+
 			if (in_event.type == SDL_EVENT_MOUSE_WHEEL)
 			{
 				// Natural scrolling reverses what the device reports, so undo it and every caller sees
@@ -115,6 +122,16 @@ namespace solar::input
 		RemoveEventObserver(ObserveEvent);
 	}
 
+	void SetIgnored(bool in_isIgnored)
+	{
+		isIgnored = in_isIgnored;
+
+		// Whatever came before was meant for something else
+		presses = {};
+		scroll = { 0.0f, 0.0f };
+		pinch = 1.0f;
+	}
+
 	int ConsumePresses(Key in_key)
 	{
 		const size_t index = static_cast<size_t>(in_key);
@@ -150,12 +167,12 @@ namespace solar::input
 	{
 		const bool* keyStates = SDL_GetKeyboardState(nullptr);
 
-		return keyStates[ToScancode(in_key)];
+		return isIgnored == false && keyStates[ToScancode(in_key)];
 	}
 
 	bool IsMouseButtonDown(MouseButton in_button)
 	{
-		return (SDL_GetMouseState(nullptr, nullptr) & ToButtonMask(in_button)) != 0;
+		return isIgnored == false && (SDL_GetMouseState(nullptr, nullptr) & ToButtonMask(in_button)) != 0;
 	}
 
 	Vec2 ConsumeMouseDelta()
@@ -165,7 +182,7 @@ namespace solar::input
 
 		SDL_GetRelativeMouseState(&deltaX, &deltaY);
 
-		return { deltaX, deltaY };
+		return isIgnored ? Vec2(0.0f, 0.0f) : Vec2(deltaX, deltaY);
 	}
 
 	Vec2 ConsumeScroll()
@@ -196,6 +213,6 @@ namespace solar::input
 
 	bool IsCursorInWindow()
 	{
-		return SDL_GetMouseFocus() != nullptr;
+		return isIgnored == false && SDL_GetMouseFocus() != nullptr;
 	}
 }

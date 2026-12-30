@@ -65,24 +65,21 @@ float3 DitherToEightBit(float3 in_colour, int2 in_texel)
 	return in_colour + noise / 255.0f;
 }
 
-// One texel, exposed and tonemapped. A debug view such as the heatmap is already a colour scale,
-// which exposure and the curve would bend
-float3 MappedTexel(int2 in_texel)
+// Exposed and tonemapped. A debug view such as the heatmap is already a colour scale, which exposure and the
+// curve would bend
+float3 Map(float3 in_scene, float2 in_uv)
 {
-	const int2 size = (int2)sceneSize.xy;
-	const float3 scene = sceneTexture.Load(int3(clamp(in_texel, int2(0, 0), size - 1), 0)).rgb;
-
 	if (sceneSize.w > 0.5f)
 	{
-		return saturate(scene);
+		return saturate(in_scene);
 	}
 
 	// Darkens the light before the curve, as a lens would, so the corners keep their colour. Full
 	// strength is only reached in the very corners, whatever the window's shape
-	const float2 fromMiddle = ((float2)in_texel + 0.5f) / sceneSize.xy * 2.0f - 1.0f;
+	const float2 fromMiddle = in_uv * 2.0f - 1.0f;
 	const float vignette = 1.0f - outputSize.z * smoothstep(0.3f, 1.0f, dot(fromMiddle, fromMiddle) * 0.5f);
 
-	return TonemapAces(scene * sceneSize.z * vignette);
+	return TonemapAces(in_scene * sceneSize.z * vignette);
 }
 
 float4 main(PSInput in_input) : SV_Target
@@ -100,14 +97,10 @@ float4 main(PSInput in_input) : SV_Target
 	const float2 first = floor(position);
 	const float2 weight = saturate((position - first - (1.0f - pixelSize)) / pixelSize);
 
-	const int2 texel = (int2)first;
-
-	// Tonemapped before blending rather than after, so a whole texel comes out exactly as it did
-	// with a plain fetch and only the edge pixels are a mixture. Blended in linear light, since an
-	// edge pixel shows the light from both texels at once
-	const float3 top = lerp(MappedTexel(texel), MappedTexel(texel + int2(1, 0)), weight.x);
-	const float3 bottom = lerp(MappedTexel(texel + int2(0, 1)), MappedTexel(texel + int2(1, 1)), weight.x);
-	const float3 mapped = lerp(top, bottom, weight.y);
+	// Aimed between the centres of the texels it covers by those weights, one filtered fetch blends up to four
+	// of them. Blended in linear light, since an edge pixel shows the light from both texels at once
+	const float2 uv = (first + 0.5f + weight) / sceneSize.xy;
+	const float3 mapped = Map(sceneTexture.SampleLevel(sceneSampler, uv, 0.0f).rgb, uv);
 
 	// Dithered last, once the value is in the encoding that actually gets rounded
 	return float4(DitherToEightBit(LinearToSrgb(mapped), (int2)floor(in_input.uv * sceneSize.xy)), 1.0f);

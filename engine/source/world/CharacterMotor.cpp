@@ -14,10 +14,6 @@ namespace solar::world
 	{
 		constexpr double blockMetres = static_cast<double>(blockVoxels) / voxelsPerMetre;
 
-		// Metres per second gained or lost each second
-		constexpr double groundAcceleration = 50.0;
-		constexpr double airAcceleration = 12.0;
-
 		// Stronger than real gravity, as in most games, because a real jump hangs in the air for
 		// longer than feels responsive
 		constexpr double gravity = 28.0;
@@ -25,9 +21,17 @@ namespace solar::world
 
 		constexpr double stepHeight = blockMetres;
 
+		// How fast it slides round a corner that catches it, in metres per second, and how much of a move can be to one side
+		// for it to still count as straight on
+		constexpr double cornerSpeed = 3.0;
+		constexpr double straightOn = 0.3;
+
 		// A move is split into pieces no longer than this, so a fast fall cannot pass through a block.
 		// Shorter than a block is what lets MoveAxis check only the layer of blocks it moved into
 		constexpr double maxStep = 0.2;
+
+		// How much further than a step down is looked for the ground, as being exactly level with it is not touching it
+		constexpr double reach = 0.01;
 
 		// Keeps a box resting exactly on a block's face from counting the block on the far side of it
 		constexpr double margin = 1e-7;
@@ -133,8 +137,6 @@ namespace solar::world
 			return blocked;
 		}
 
-		// Climbs a ledge one block high by trying the same move a block higher. Only a step if the
-		// space above it is clear and the move then goes through, otherwise it is a wall
 		bool Overlaps(const Terrain& in_terrain, const Shape& in_shape, const DVec3& in_position)
 		{
 			const double position[3] = { in_position.x, in_position.y, in_position.z };
@@ -146,6 +148,8 @@ namespace solar::world
 			return AnySolid(in_terrain, low, high);
 		}
 
+		// Climbs a ledge one block high by trying the same move a block higher. Only a step if the
+		// space above it is clear and the move then goes through, otherwise it is a wall
 		bool TryStep(const Terrain& in_terrain, const Shape& in_shape, int in_axis, double in_distance, DVec3& inout_position)
 		{
 			DVec3 raised = inout_position;
@@ -180,6 +184,51 @@ namespace solar::world
 
 			return in_axis == 1 ? in_vector.y : in_vector.z;
 		}
+
+		// Moves along the wall towards its nearest end, if that is near enough and the way past it is clear
+		bool SlipRound(const Terrain& in_terrain, const Shape& in_shape, int in_axis, double in_distance, double in_furthest, double in_slide, DVec3& inout_position)
+		{
+			const int across = in_axis == 0 ? 2 : 0;
+			const double at = Component(inout_position, across);
+
+			// From each edge of the box to the next block it could be clear of
+			const double low = (at - in_shape.halfWidth) / blockMetres;
+			const double high = (at + in_shape.halfWidth) / blockMetres;
+			const double up = (std::ceil(low - margin) - low) * blockMetres;
+			const double down = (high - std::floor(high + margin)) * blockMetres;
+
+			for (const double needed : { std::min(up, down), std::max(up, down) })
+			{
+				if (needed <= margin || needed > in_furthest)
+				{
+					continue;
+				}
+
+				const double side = needed == up ? 1.0 : -1.0;
+				DVec3 round = inout_position;
+				Component(round, across) = at + side * needed;
+
+				if (Overlaps(in_terrain, in_shape, round))
+				{
+					continue;
+				}
+
+				DVec3 past = round;
+
+				if (MoveAxis(in_terrain, in_shape, in_axis, in_distance, past) == false)
+				{
+					Component(inout_position, across) = at + side * std::min(needed, in_slide);
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		double Limit(float in_value, double in_most)
+		{
+			return std::clamp(static_cast<double>(in_value), 0.0, in_most);
+		}
 	}
 
 	bool CharacterOverlaps(const Terrain& in_terrain, const CharacterSettings& in_settings, const DVec3& in_position)
@@ -210,7 +259,7 @@ namespace solar::world
 		return found;
 	}
 
-	void StepCharacter(const Terrain& in_terrain, const CharacterSettings& in_settings, const CharacterMove& in_move, double in_deltaTime, DVec3& inout_position, CharacterState& inout_state)
+	double StepCharacter(const Terrain& in_terrain, const CharacterSettings& in_settings, const CharacterMove& in_move, double in_deltaTime, DVec3& inout_position, CharacterState& inout_state)
 	{
 		CharacterState& state = inout_state;
 		DVec3& position = inout_position;
@@ -231,6 +280,10 @@ namespace solar::world
 			}
 		}
 
+		// Just off an edge or between two steps of a stair still counts as standing
+		const float deltaTime = static_cast<float>(in_deltaTime);
+		const bool isStanding = state.onGround || (state.isJumping == false && state.airTime <= in_settings.lateJump);
+
 		// Horizontal speed eases towards what was asked for, quickly on the ground and slowly in the
 		// air, so a jump keeps most of the speed it started with
 		double moveX = in_move.x;
@@ -242,14 +295,14 @@ namespace solar::world
 			moveZ /= length;
 		}
 
-		const double walkSpeed = std::clamp(static_cast<double>(in_settings.walkSpeed), 0.0, 100.0);
-		const double sprintSpeed = std::clamp(static_cast<double>(in_settings.sprintSpeed), 0.0, 100.0);
-		const double jumpHeight = std::clamp(static_cast<double>(in_settings.jumpHeight), 0.0, 100.0);
-		const double speed = in_move.sprint ? sprintSpeed : walkSpeed;
-		const double maxChange = (state.onGround ? groundAcceleration : airAcceleration) * in_deltaTime;
+		const double speed = Limit(in_move.sprint ? in_settings.sprintSpeed : in_settings.walkSpeed, 100.0);
 
 		double changeX = moveX * speed - state.velocity.x;
 		double changeZ = moveZ * speed - state.velocity.z;
+
+		const bool isSlowing = changeX * state.velocity.x + changeZ * state.velocity.z < 0.0;
+		const float acceleration = isStanding ? (isSlowing ? in_settings.deceleration : in_settings.acceleration) : in_settings.airAcceleration;
+		const double maxChange = Limit(acceleration, 10000.0) * in_deltaTime;
 
 		if (const double change = std::hypot(changeX, changeZ); change > maxChange)
 		{
@@ -260,9 +313,13 @@ namespace solar::world
 		state.velocity.x += changeX;
 		state.velocity.z += changeZ;
 
-		if (in_move.jump && state.onGround)
+		state.sinceJumpWanted = in_move.jump ? 0.0f : state.sinceJumpWanted + deltaTime;
+
+		if (isStanding && state.sinceJumpWanted <= in_settings.earlyJump)
 		{
-			state.velocity.y = std::sqrt(2.0 * gravity * jumpHeight);
+			state.velocity.y = std::sqrt(2.0 * gravity * Limit(in_settings.jumpHeight, 100.0));
+			state.isJumping = true;
+			state.sinceJumpWanted = in_settings.earlyJump + deltaTime;
 		}
 
 		state.velocity.y = std::max(state.velocity.y - gravity * in_deltaTime, -terminalSpeed);
@@ -272,8 +329,14 @@ namespace solar::world
 		const int pieces = std::max(1, static_cast<int>(std::ceil(longest / maxStep)));
 		const DVec3 piece = total * (1.0 / pieces);
 
+		const bool wasOnGround = state.onGround;
+
 		// Vertical first, so whether it is standing on something is known before it walks
 		state.onGround = false;
+		state.wallX = 0.0f;
+		state.wallZ = 0.0f;
+
+		double climbed = 0.0;
 
 		for (int index = 0; index < pieces; ++index)
 		{
@@ -298,17 +361,45 @@ namespace solar::world
 				{
 					DVec3 stepped = before;
 
+					const bool isStraight = std::abs(axis == 0 ? moveZ : moveX) <= straightOn * std::abs(axis == 0 ? moveX : moveZ);
+
 					if (state.onGround && TryStep(in_terrain, shape, axis, distance, stepped))
 					{
 						position = stepped;
+						climbed += stepHeight;
 					}
-					else
+					else if (isStraight == false || SlipRound(in_terrain, shape, axis, distance, Limit(in_settings.cornerSlip, 1.0), cornerSpeed * in_deltaTime / pieces, position) == false)
 					{
 						Component(state.velocity, axis) = 0.0;
+						(axis == 0 ? state.wallX : state.wallZ) = distance > 0.0 ? -1.0f : 1.0f;
 					}
 				}
 			}
 		}
+
+		// Down as well, so it keeps its footing on stairs and slopes rather than falling off every step
+		if (wasOnGround && state.onGround == false && state.isJumping == false)
+		{
+			constexpr int stepPieces = 2;
+			DVec3 lower = position;
+
+			for (int index = 0; index < stepPieces && state.onGround == false; ++index)
+			{
+				state.onGround = MoveAxis(in_terrain, shape, 1, -(stepHeight + reach) / stepPieces, lower);
+			}
+
+			if (state.onGround)
+			{
+				climbed -= position.y - lower.y;
+				position = lower;
+				state.velocity.y = 0.0;
+			}
+		}
+
+		state.airTime = state.onGround ? 0.0f : state.airTime + deltaTime;
+		state.isJumping = state.isJumping && state.onGround == false;
+
+		return climbed;
 	}
 
 	bool RaycastBlocks(

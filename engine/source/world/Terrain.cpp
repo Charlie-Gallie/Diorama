@@ -103,7 +103,7 @@ namespace solar::world
 		if (chunk->blocks[location.index] != in_entry)
 		{
 			chunk->blocks[location.index] = in_entry;
-			++chunk->revision;
+			chunk->revision = ++lastRevision;
 		}
 	}
 
@@ -127,8 +127,11 @@ namespace solar::world
 		if (isAir)
 		{
 			chunks.erase(in_coord);
+			airChunks.insert(in_coord);
 			return;
 		}
+
+		airChunks.erase(in_coord);
 
 		std::unique_ptr<Chunk>& chunk = chunks[in_coord];
 
@@ -138,12 +141,18 @@ namespace solar::world
 		}
 
 		std::copy(in_blocks.begin(), in_blocks.end(), chunk->blocks.begin());
-		++chunk->revision;
+		chunk->revision = ++lastRevision;
 	}
 
 	void Terrain::RemoveChunk(const ChunkCoord& in_coord)
 	{
 		chunks.erase(in_coord);
+		airChunks.erase(in_coord);
+	}
+
+	bool Terrain::HasChunk(const ChunkCoord& in_coord) const
+	{
+		return chunks.contains(in_coord) || airChunks.contains(in_coord);
 	}
 
 	const Chunk* Terrain::FindChunk(const ChunkCoord& in_coord) const

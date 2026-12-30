@@ -80,13 +80,13 @@ namespace solar
 		return true;
 	}
 
-	Error Window::Construct(const char* in_title, int32_t in_width, int32_t in_height)
+	Error Window::Construct(const char* in_title, int32_t in_width, int32_t in_height, bool in_isMaximised)
 	{
 		handle = SDL_CreateWindow(
 			in_title,
 			static_cast<int>(in_width),
 			static_cast<int>(in_height),
-			SDL_WINDOW_RESIZABLE
+			SDL_WINDOW_RESIZABLE | (in_isMaximised ? SDL_WINDOW_MAXIMIZED : 0)
 		);
 
 		if (handle == nullptr)

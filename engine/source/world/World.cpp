@@ -89,9 +89,10 @@ namespace solar::world
 		Transform transform = store.GetTransform(in_entity);
 		CharacterState state = store.GetCharacterState(in_entity);
 
-		StepCharacter(CurrentTerrain(), in_settings, in_move, tickSeconds, transform.position, state);
+		const double climbed = StepCharacter(CurrentTerrain(), in_settings, in_move, tickSeconds, transform.position, state);
 
 		store.SetTransform(in_entity, transform);
+		store.AddClimb(in_entity, climbed);
 		store.SetCharacterState(in_entity, state);
 
 		return state;

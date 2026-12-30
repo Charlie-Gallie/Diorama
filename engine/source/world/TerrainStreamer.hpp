@@ -54,8 +54,8 @@ namespace solar::world
 		// Queues every chunk in the box that is not already waiting
 		void QueueBox(const IVec3& in_min, const IVec3& in_size);
 
-		// Moves the box so its middle chunk is in_centre, dropping what left it and queuing what came in
-		void MoveTo(const IVec3& in_centre, Terrain& inout_terrain, Renderer& inout_renderer);
+		// Moves the box so its lowest chunk is in_min, dropping what left it and queuing what came in
+		void MoveTo(const IVec3& in_min, Terrain& inout_terrain, Renderer& inout_renderer);
 
 		void GenerateAndUpload(std::string_view in_generator, ModuleRuntime& inout_modules, Terrain& inout_terrain, Renderer& inout_renderer);
 

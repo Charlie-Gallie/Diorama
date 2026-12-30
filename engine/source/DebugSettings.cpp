@@ -57,6 +57,7 @@ namespace solar
 
 			SOLAR_VISIT_SETTING(post.vignette);
 			SOLAR_VISIT_SETTING(post.vignetteStrength);
+			SOLAR_VISIT_SETTING(post.frameBlending);
 
 			SOLAR_VISIT_SETTING(follow.yawDegrees);
 			SOLAR_VISIT_SETTING(follow.pitchDegrees);
@@ -64,12 +65,23 @@ namespace solar
 			SOLAR_VISIT_SETTING(follow.fovYDegrees);
 			SOLAR_VISIT_SETTING(follow.turnStepDegrees);
 			SOLAR_VISIT_SETTING(follow.turnOffsetDegrees);
+			SOLAR_VISIT_SETTING(follow.walkAlongGrid);
+			SOLAR_VISIT_SETTING(follow.swingsBehind);
+			SOLAR_VISIT_SETTING(follow.tapTime);
+			SOLAR_VISIT_SETTING(follow.turnSpeed);
+			SOLAR_VISIT_SETTING(follow.restsOnEightWays);
+			SOLAR_VISIT_SETTING(follow.alignToWalls);
+			SOLAR_VISIT_SETTING(follow.arrowsSpringBack);
+			SOLAR_VISIT_SETTING(follow.dragSpringsBack);
+			SOLAR_VISIT_SETTING(follow.looksStay);
 			SOLAR_VISIT_SETTING(follow.lookAhead);
 			SOLAR_VISIT_SETTING(follow.lookAheadStrength);
 			SOLAR_VISIT_SETTING(follow.cursorLean);
 			SOLAR_VISIT_SETTING(follow.cursorLeanStrength);
 			SOLAR_VISIT_SETTING(follow.seeThrough);
-			SOLAR_VISIT_SETTING(follow.seeThroughOpacity);
+			SOLAR_VISIT_SETTING(follow.wallEdge);
+			SOLAR_VISIT_SETTING(follow.seeAhead);
+			SOLAR_VISIT_SETTING(follow.roomOutline);
 
 			SOLAR_VISIT_SETTING(showTestProps);
 			SOLAR_VISIT_SETTING(modelIndex);
@@ -193,7 +205,7 @@ namespace solar
 		return text;
 	}
 
-	void ReadDebugSettings(const std::string& in_text, DebugSettings& inout_settings)
+	int ReadDebugSettings(const std::string& in_text, DebugSettings& inout_settings)
 	{
 		std::unordered_map<std::string_view, std::string_view> values;
 		std::string_view remaining = in_text;
@@ -212,15 +224,28 @@ namespace solar
 			}
 		}
 
+		int count = 0;
+
 		VisitSettings(inout_settings, inout_settings, [&](const char* in_name, auto& out_value, auto&)
 		{
 			const auto found = values.find(in_name);
 
-			if (found != values.end() && ParseValue(found->second, out_value) == false)
+			if (found == values.end())
 			{
-				SOLAR_LOG_WARN(CORE, "Ignoring the saved setting {}, which cannot be read as {}", found->first, found->second);
+				return;
+			}
+
+			if (ParseValue(found->second, out_value))
+			{
+				++count;
+			}
+			else
+			{
+				SOLAR_LOG_WARN(CORE, "Ignoring the setting {}, which cannot be read as {}", found->first, found->second);
 			}
 		});
+
+		return count;
 	}
 
 	void LoadDebugSettings(DebugSettings& inout_settings)

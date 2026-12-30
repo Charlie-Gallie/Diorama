@@ -15,12 +15,12 @@ namespace solar::world
 		// server down with it. Becomes a server setting once there are settings
 		constexpr int spawnBudgetPerTick = 10000;
 
-		constexpr uint32_t maxGeneration = std::numeric_limits<uint32_t>::max();
+		// How much of the way a climb is still drawn behind is left each tick, and when it is as good as caught up, in metres.
+		// A block takes a few ticks, as any longer sinks them into a flight of stairs
+		constexpr double climbLeft = 0.55;
+		constexpr double leastClimb = 0.002;
 
-		Entity MakeEntity(uint32_t in_index, uint32_t in_generation)
-		{
-			return Entity{ (static_cast<uint64_t>(in_generation) << 32) | in_index };
-		}
+		constexpr uint32_t maxGeneration = std::numeric_limits<uint32_t>::max();
 
 		uint32_t IndexOf(Entity in_entity)
 		{
@@ -96,6 +96,8 @@ namespace solar::world
 		slot.current = {};
 		slot.previous = {};
 		slot.character = {};
+		slot.climb = 0.0;
+		slot.previousClimb = 0.0;
 
 		pendingSpawns.push_back(index);
 
@@ -165,6 +167,8 @@ namespace solar::world
 			slot->current = in_transform;
 			slot->previous = in_transform;
 			slot->character = {};
+			slot->climb = 0.0;
+			slot->previousClimb = 0.0;
 		}
 	}
 
@@ -195,6 +199,14 @@ namespace solar::world
 		out_transform = Interpolate(slot->previous, slot->current, in_alpha);
 
 		return true;
+	}
+
+	void EntityStore::AddClimb(Entity in_entity, double in_height)
+	{
+		if (Slot* slot = Find(in_entity))
+		{
+			slot->climb += in_height;
+		}
 	}
 
 	int EntityStore::GetAliveCount() const
@@ -246,6 +258,8 @@ namespace solar::world
 			if (slot.state != SlotState::FREE)
 			{
 				slot.previous = slot.current;
+				slot.previousClimb = slot.climb;
+				slot.climb = std::fabs(slot.climb) > leastClimb ? slot.climb * climbLeft : 0.0;
 			}
 		}
 	}

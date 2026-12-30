@@ -23,7 +23,7 @@ namespace solar
 		data.skyHorizon = Vec4(in_atmosphere.skyHorizon, in_atmosphere.fogDensity);
 		data.skyZenith = Vec4(in_atmosphere.skyZenith, in_atmosphere.groundTileMetres);
 		data.groundLight = Vec4(in_atmosphere.groundLight, in_atmosphere.groundEnabled ? 1.0f : 0.0f);
-		data.groundDark = Vec4(in_atmosphere.groundDark, 0.0f);
+		data.groundDark = Vec4(in_atmosphere.groundDark, in_atmosphere.fogStart);
 
 		return data;
 	}

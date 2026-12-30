@@ -224,6 +224,9 @@ target_compile_definitions(solar_flags INTERFACE
     # The validation layers slow every frame down, so frame times are only representative with this off
     SOLAR_GPU_VALIDATION_ENABLED=$<IF:$<CONFIG:Shipping>,0,1>
 
+    # Playing the game from a file of commands, one frame at a time, with --script
+    SOLAR_DEV_SCRIPT_ENABLED=$<IF:$<CONFIG:Shipping>,0,1>
+
     # Saving a module's source rebuilds it while the game runs. Needs the source tree and the compiler, so never
     # shipped. Not for native modules, since Windows locks a loaded library and the debugger locks its symbols
     SOLAR_MODULE_REBUILD_ENABLED=$<IF:$<OR:$<CONFIG:Shipping>,$<BOOL:${SOLAR_NATIVE_MODULES}>>,0,1>

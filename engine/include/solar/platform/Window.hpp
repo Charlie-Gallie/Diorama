@@ -20,7 +20,8 @@ namespace solar
 		Window(const Window&) = delete;
 		Window& operator=(const Window&) = delete;
 
-		[[nodiscard]] Error Construct(const char* in_title, int32_t in_width, int32_t in_height);
+		// The size is what it has whenever it is not maximised
+		[[nodiscard]] Error Construct(const char* in_title, int32_t in_width, int32_t in_height, bool in_isMaximised);
 
 		// Returning a pointer to an incomplete type keeps SDL out of this header.
 		inline SDL_Window* GetHandle() const { return handle; }

@@ -1,5 +1,6 @@
 #include "solar/Module.hpp"
 #include "solar/core/Log.hpp"
+#include "solar/core/Spring.hpp"
 #include "solar/player/Player.hpp"
 #include "solar/world/World.hpp"
 
@@ -13,13 +14,22 @@ namespace
 	constexpr float pi = std::numbers::pi_v<float>;
 
 	// How the player moves. The engine keeps the speed it is going and resolves the collisions, and
-	// this decides what it is asked to do
+	// this decides what it is asked to do.
+	//
+	// A quick tap of a key goes about one block, which is what makes it possible to line up a jump. That is up to how fast it
+	// speeds up and slows down more than to how fast it walks
 	constexpr world::CharacterSettings settings = {
 		.halfWidth = 0.225f,
 		.height = 1.8f,
 		.walkSpeed = 4.5f,
 		.sprintSpeed = 8.0f,
 		.jumpHeight = 1.15f,
+		.acceleration = 30.0f,
+		.deceleration = 45.0f,
+		.airAcceleration = 12.0f,
+		.lateJump = 0.1f,
+		.earlyJump = 0.12f,
+		.cornerSlip = 0.15f,
 	};
 
 	// Beside the props at the origin rather than on top of them
@@ -29,10 +39,12 @@ namespace
 	// Below this it has fallen out of the world, off the edge of what has been generated
 	constexpr double fallLimit = -80.0;
 
-	// Radians per second it turns towards where it is going, and the speed below which it keeps the way
-	// it was facing, so it does not spin round when it stops
-	constexpr float turnSpeed = 30.0f;
-	constexpr double turnMinimumSpeed = 0.5;
+	// How quickly it turns to face where it is going, per second. It is most of the way there in a quarter of a second, starting
+	// and stopping gently
+	constexpr float turnRate = 15.0f;
+
+	// Slower than this against a wall, in metres per second, is pushing against it rather than sliding along
+	constexpr double pushingSpeed = 0.5;
 
 	// The outline model is one voxel bigger than a block all round, so it sits outside the faces
 	constexpr double blockMetres = static_cast<double>(world::blockVoxels) / world::voxelsPerMetre;
@@ -43,6 +55,8 @@ namespace
 	world::Entity character;
 	world::Entity outline;
 	float facing = 0.0f;
+	float wantedFacing = 0.0f;
+	float facingSpeed = 0.0f;
 
 	// Whether it has been stood on the ground yet. Until the terrain is generated there is nothing to
 	// stand on, so it waits rather than falling
@@ -56,6 +70,8 @@ namespace
 		player::SetControlled(character);
 
 		facing = in_where.rotation.GetYaw();
+		wantedFacing = facing;
+		facingSpeed = 0.0f;
 	}
 
 	// On the ground at the spawn point, or nowhere yet if the terrain is not there
@@ -69,27 +85,47 @@ namespace
 		}
 
 		facing = 0.0f;
+		wantedFacing = 0.0f;
+		facingSpeed = 0.0f;
 		world::Teleport(character, { .position = { spawnX, ground.height, spawnZ }, .rotation = {} });
 
 		return true;
 	}
 
-	void Turn(const world::CharacterState& in_state)
+	void Turn(const world::CharacterMove& in_move, const world::CharacterState& in_state)
 	{
-		if (std::hypot(in_state.velocity.x, in_state.velocity.z) < turnMinimumSpeed)
+		double x = in_move.x;
+		double z = in_move.z;
+
+		// Goes by what was asked for, so it turns at once, and stays the way it was once nothing is. Against a wall it looks
+		// where it slides, or squarely at the wall if it goes nowhere
+		if (in_state.wallX != 0.0f || in_state.wallZ != 0.0f)
 		{
-			return;
+			if (std::hypot(in_state.velocity.x, in_state.velocity.z) >= pushingSpeed)
+			{
+				x = in_state.velocity.x;
+				z = in_state.velocity.z;
+			}
+			else if ((x != 0.0 || z != 0.0) && (in_state.wallX == 0.0f || in_state.wallZ == 0.0f))
+			{
+				x = -in_state.wallX;
+				z = -in_state.wallZ;
+			}
 		}
 
 		// A positive yaw turns the model's front, +z, towards (sin yaw, cos yaw)
-		const float target = static_cast<float>(std::atan2(in_state.velocity.x, in_state.velocity.z));
+		if (x != 0.0 || z != 0.0)
+		{
+			wantedFacing = static_cast<float>(std::atan2(x, z));
+		}
 
 		// The short way round, as an angle between -pi and pi
-		const float difference = std::remainder(target - facing, 2.0f * pi);
-		const float maxTurn = turnSpeed * static_cast<float>(world::tickSeconds);
+		wantedFacing = facing + std::remainder(wantedFacing - facing, 2.0f * pi);
+		StepSpring(facing, facingSpeed, wantedFacing, turnRate, static_cast<float>(world::tickSeconds));
 
-		facing += std::fabs(difference) <= maxTurn ? difference : std::copysign(maxTurn, difference);
-		facing = std::remainder(facing, 2.0f * pi);
+		const float turns = std::round(facing / (2.0f * pi)) * 2.0f * pi;
+		facing -= turns;
+		wantedFacing -= turns;
 	}
 
 	// Outlines the block under the cursor, or hides the outline when the cursor is not over one
@@ -152,10 +188,9 @@ void OnTick()
 		return;
 	}
 
-	// Forward is wherever the camera faces, flattened onto the ground, and right is a quarter turn
-	// clockwise from it seen from above
-	const float forwardX = std::sin(input.viewYaw);
-	const float forwardZ = -std::cos(input.viewYaw);
+	// Right is a quarter turn clockwise from forward, seen from above
+	const float forwardX = std::sin(input.forwardYaw);
+	const float forwardZ = -std::cos(input.forwardYaw);
 
 	const world::CharacterMove move = {
 		.x = forwardX * input.forward - forwardZ * input.right,
@@ -166,7 +201,7 @@ void OnTick()
 
 	const world::CharacterState state = world::MoveCharacter(character, move, settings);
 
-	Turn(state);
+	Turn(move, state);
 
 	world::Transform transform = world::GetTransform(character);
 	transform.rotation = Quat::FromYaw(facing);

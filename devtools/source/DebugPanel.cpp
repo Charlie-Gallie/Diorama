@@ -7,6 +7,7 @@
 #include "solar/render/LightSettings.hpp"
 #include "solar/render/PostSettings.hpp"
 #include "solar/render/ShadingSettings.hpp"
+#include "solar/world/Block.hpp"
 
 #include <imgui.h>
 
@@ -71,13 +72,13 @@ namespace solar::devtools
 		{
 			// clang-format off
 			const char* const controls[][2] = {
-				{ "WASD",                 "Walk, relative to the camera" },
+				{ "WASD",                 "Walk. Hold A or D to turn as well" },
 				{ "Space / Shift",        "Jump / sprint" },
-				{ "Arrow keys",           "Turn and tilt the camera while held" },
+				{ "Arrow keys",           "Look around without turning" },
 				{ "Q / E",                "Turn the camera 45 degrees" },
 				{ "Scroll, pinch, Z / X", "Zoom" },
 				{ "Swipe sideways",       "Turn the camera a step (trackpad)" },
-				{ "Hold Alt, middle drag", "Turn and tilt with the mouse" },
+				{ "Hold Alt, middle drag", "Look around with the mouse" },
 				{ "F",                    "Follow the player or fly freely" },
 				{ "Right drag (flying)",  "Look, with WASD and Q / E to move" },
 				{ "1 2 3 4",              "Smooth normals, shadows, AO, heatmap" },
@@ -118,9 +119,10 @@ namespace solar::devtools
 				const DVec3& position = inout_context.playerPosition;
 				const DVec3& velocity = inout_context.playerVelocity;
 				const double speed = std::hypot(velocity.x, velocity.z);
+				constexpr double blocksPerMetre = static_cast<double>(world::voxelsPerMetre) / world::blockVoxels;
 
 				ImGui::Text("Position   %.2f, %.2f, %.2f m", position.x, position.y, position.z);
-				ImGui::Text("Block      %lld, %lld, %lld", static_cast<long long>(std::floor(position.x * 2.0)), static_cast<long long>(std::floor(position.y * 2.0)), static_cast<long long>(std::floor(position.z * 2.0)));
+				ImGui::Text("Block      %lld, %lld, %lld", static_cast<long long>(std::floor(position.x * blocksPerMetre)), static_cast<long long>(std::floor(position.y * blocksPerMetre)), static_cast<long long>(std::floor(position.z * blocksPerMetre)));
 				ImGui::Text("Speed      %.2f m/s, %.2f up", speed, velocity.y);
 				ImGui::Text("On ground  %s", inout_context.playerOnGround ? "yes" : "no");
 			}
@@ -165,13 +167,48 @@ namespace solar::devtools
 			OfferReset(inout_follow.turnOffsetDegrees, defaults.turnOffsetDegrees);
 			ImGui::DragFloat("Yaw", &inout_follow.yawDegrees, 0.5f, -360.0f, 360.0f, "%.1f deg");
 			OfferReset(inout_follow.yawDegrees, defaults.yawDegrees);
-			ImGui::DragFloat("Pitch", &inout_follow.pitchDegrees, 0.5f, -75.0f, -15.0f, "%.1f deg");
+			ImGui::DragFloat("Pitch", &inout_follow.pitchDegrees, 0.5f, -75.0f, 10.0f, "%.1f deg");
 			OfferReset(inout_follow.pitchDegrees, defaults.pitchDegrees);
 			ImGui::DragFloat("Height in view", &inout_follow.extent, 0.1f, 3.0f, 48.0f, "%.1f m");
 			OfferReset(inout_follow.extent, defaults.extent);
 			ImGui::DragFloat("Field of view", &inout_follow.fovYDegrees, 0.2f, 1.0f, 90.0f, "%.1f deg");
 			OfferReset(inout_follow.fovYDegrees, defaults.fovYDegrees);
 			Hint("A narrow field of view from further back is the near-orthographic look.");
+
+			ImGui::SeparatorText("Walking");
+
+			ImGui::Checkbox("WASD walks along the grid", &inout_follow.walkAlongGrid);
+			OfferReset(inout_follow.walkAlongGrid, defaults.walkAlongGrid);
+			Hint("One key follows a street or a wall. Looking diagonally, W is up and to the right. Off goes by the camera.");
+
+			ImGui::BeginDisabled(inout_follow.walkAlongGrid);
+			ImGui::Checkbox("Camera comes round behind you", &inout_follow.swingsBehind);
+			OfferReset(inout_follow.swingsBehind, defaults.swingsBehind);
+
+			ImGui::BeginDisabled(inout_follow.swingsBehind == false);
+			ImGui::Checkbox("Only eight directions", &inout_follow.restsOnEightWays);
+			OfferReset(inout_follow.restsOnEightWays, defaults.restsOnEightWays);
+			ImGui::SliderFloat("Longest step aside", &inout_follow.tapTime, 0.05f, 0.5f, "%.2f s");
+			OfferReset(inout_follow.tapTime, defaults.tapTime);
+			Hint("Press A or D for less than this and the camera stays where it is.");
+			ImGui::SliderFloat("Turning speed", &inout_follow.turnSpeed, 45.0f, 360.0f, "%.0f deg/s");
+			OfferReset(inout_follow.turnSpeed, defaults.turnSpeed);
+			Hint("While A or D is held on. Slower with W as well, for a wider circle.");
+			ImGui::Checkbox("Line up with walls", &inout_follow.alignToWalls);
+			OfferReset(inout_follow.alignToWalls, defaults.alignToWalls);
+			ImGui::EndDisabled();
+			ImGui::EndDisabled();
+
+			ImGui::SeparatorText("Looking around");
+
+			ImGui::Checkbox("Arrow keys spring back", &inout_follow.arrowsSpringBack);
+			OfferReset(inout_follow.arrowsSpringBack, defaults.arrowsSpringBack);
+			ImGui::Checkbox("Alt and middle drag spring back", &inout_follow.dragSpringsBack);
+			OfferReset(inout_follow.dragSpringsBack, defaults.dragSpringsBack);
+			Hint("Only a look around, which does not change the way WASD walks. Off turns the camera for good.");
+			ImGui::Checkbox("Not until WASD changes", &inout_follow.looksStay);
+			OfferReset(inout_follow.looksStay, defaults.looksStay);
+			Hint("A look stays where you let go until you walk another way. Off springs back as soon as you let go.");
 
 			ImGui::SeparatorText("Sliding the view");
 
@@ -194,12 +231,16 @@ namespace solar::devtools
 
 			ImGui::SeparatorText("Seeing through walls");
 
-			ImGui::Checkbox("Fade what hides you", &inout_follow.seeThrough);
+			ImGui::Checkbox("Open up the room you are in", &inout_follow.seeThrough);
 			OfferReset(inout_follow.seeThrough, defaults.seeThrough);
 
 			ImGui::BeginDisabled(inout_follow.seeThrough == false);
-			ImGui::SliderFloat("How much is left", &inout_follow.seeThroughOpacity, 0.0f, 0.6f, "%.2f");
-			OfferReset(inout_follow.seeThroughOpacity, defaults.seeThroughOpacity);
+			ImGui::SliderFloat("Edge left of near walls", &inout_follow.wallEdge, 0.0f, 1.5f, "%.2f m");
+			OfferReset(inout_follow.wallEdge, defaults.wallEdge);
+			ImGui::SliderFloat("See past ways out", &inout_follow.seeAhead, 0.0f, 12.0f, "%.1f m");
+			OfferReset(inout_follow.seeAhead, defaults.seeAhead);
+			ImGui::SliderFloat("Outline of the room", &inout_follow.roomOutline, 0.0f, 1.0f, "%.2f");
+			OfferReset(inout_follow.roomOutline, defaults.roomOutline);
 			ImGui::EndDisabled();
 
 			DrawResetButton("Reset camera", inout_follow);
@@ -555,6 +596,9 @@ namespace solar::devtools
 			ImGui::SliderFloat("Strength", &inout_post.vignetteStrength, 0.0f, 1.0f, "%.2f");
 			OfferReset(inout_post.vignetteStrength, defaults.vignetteStrength);
 			ImGui::EndDisabled();
+
+			ImGui::SliderFloat("Frame blending", &inout_post.frameBlending, 0.0f, 0.95f, "%.2f");
+			OfferReset(inout_post.frameBlending, defaults.frameBlending);
 		}
 
 		void DrawRenderingTab(DebugUiContext& inout_context)

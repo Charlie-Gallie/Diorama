@@ -1,8 +1,12 @@
 #pragma once
 
 #include "Benchmark.hpp"
+#include "cutaway/Cutaway.hpp"
 #include "DebugSettings.hpp"
-#include "SeeThrough.hpp"
+#include "DevScript.hpp"
+#include "player/Controls.hpp"
+#include "player/FollowCamera.hpp"
+#include "player/Steering.hpp"
 #include "solar/core/DebugUiHook.hpp"
 #include "solar/core/Error.hpp"
 #include "solar/player/Player.hpp"
@@ -14,6 +18,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace solar::world
@@ -47,7 +52,7 @@ namespace solar
 		// What the player asks for this tick, from the keys as they are now, any presses since the last
 		// tick and the block under the cursor. Called once a tick, so a tap between two frames is not
 		// lost or doubled
-		player::Input SamplePlayerInput();
+		player::Input SamplePlayerInput(const world::EntityStore& in_entities);
 
 		const Camera& GetCamera() const { return camera; }
 
@@ -60,7 +65,12 @@ namespace solar
 		// logged its results, for --benchmark
 		void StartBenchmark(bool in_quitAfter);
 
-		bool WantsToQuit() const { return quitAfterBenchmark && benchmark.IsFinished(); }
+		// Plays the game from a file of commands and then asks to quit, for --script. The default settings are used and
+		// nothing is saved, so it is the same each time
+		[[nodiscard]] Error StartScript(std::string_view in_path);
+		bool IsScripted() const { return script.IsRunning(); }
+
+		bool WantsToQuit() const { return (quitAfterBenchmark && benchmark.IsFinished()) || script.IsFinished(); }
 
 		// True once, after the panel asked for the terrain to be generated again
 		bool ConsumeRegenerateRequest();
@@ -79,17 +89,16 @@ namespace solar
 	private:
 		void UpdateDebugKeys();
 
-		// Holding the right button turns the fly camera, hiding the cursor. True while it does
+		// Holding the right button while flying or Alt while following turns the camera, hiding the cursor. True while it does
 		bool UpdateLook(Window& inout_window);
 
 		void UpdateSettings(float in_deltaTime);
+		void UpdateScript(Renderer& inout_renderer, const world::EntityStore& in_entities);
+
 		void UpdateFlyCamera(const Vec2& in_look, float in_deltaTime);
 		void UpdateFollowCamera(const Window& in_window, const Vec2& in_mouseDelta, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha);
 
-		// How far to slide the follow camera's view, right and up the screen, as a fraction of the height in view
-		Vec2 UpdateSlide(const Window& in_window, const DVec3& in_velocity, float in_deltaTime);
-
-		void UpdateSeeThrough(const world::EntityStore& in_entities, const world::Terrain& in_terrain, float in_deltaTime, float in_alpha);
+		void UpdateCutaway(const world::EntityStore& in_entities, const world::Terrain& in_terrain, float in_deltaTime, float in_alpha);
 		void UpdateCursor(Window& inout_window, const world::Terrain& in_terrain);
 		void UpdateSelection(Renderer& inout_renderer);
 		void UpdateHotReload(Renderer& inout_renderer, float in_deltaTime);
@@ -105,10 +114,17 @@ namespace solar
 		[[nodiscard]] Error LoadTerrain(Renderer& inout_renderer, world::Terrain& inout_terrain);
 
 		Camera camera;
+
+		// Walking and the camera that follows, from what is pressed to where it looks from
+		player::Controls controls;
+		player::Steering steering;
+		player::FollowCamera followCamera;
+
 		DebugSettings settings;
 		DebugUiContext debugUi;
 		Benchmark benchmark;
 		bool quitAfterBenchmark = false;
+		DevScript script;
 
 		bool isPanelVisible = true;
 		bool startBenchmarkRequested = false;
@@ -148,48 +164,12 @@ namespace solar
 		// Looking with the cursor hidden: right-dragging the fly camera, or holding Alt while following
 		bool isLooking = false;
 
-		// Turning the follow camera with the mouse, holding Alt or dragging with the middle button
-		bool isOrbiting = false;
-
 		bool followPlayer = true;
 
-		// The yaw the follow camera is showing, easing towards follow.yawDegrees
+		// The yaw the settings were last left at, to tell when something else has changed it
 		float shownYaw = 45.0f;
 
-		// The pitch it is showing, easing towards follow.pitchDegrees
-		float shownPitch = -30.0f;
-
-		// How fast the arrow keys are turning and tilting the camera, in degrees per second
-		float keyTurnRate = 0.0f;
-		float keyTiltRate = 0.0f;
-
-		// Sideways scrolling not yet enough for a turn, so a trackpad swipe turns once rather than
-		// creeping, and how long since any arrived, so a little left over does not count towards the next
-		float sidewaysScroll = 0.0f;
-		float sinceSidewaysScroll = 0.0f;
-
-		// The height the camera looks at, eased rather than snapped so stepping up a block does not jolt
-		// the whole view
-		double followHeight = 0.0;
-		bool hasFollowHeight = false;
-
-		// A slide of the view easing towards where it is wanted, starting and stopping gently. Both are
-		// kept along the screen rather than the world, so the player holds still on it while the camera turns
-		struct Slide
-		{
-			Vec2 offset = { 0.0f, 0.0f };
-			Vec2 speed = { 0.0f, 0.0f };
-
-			void MoveTowards(const Vec2& in_target, float in_rate, float in_deltaTime);
-		};
-
-		SeeThrough seeThrough;
-
-		Slide lookAhead;
-		Slide cursorLean;
-
-		// Where the cursor last asked the view to lean, kept while it is over a panel or hidden for turning
-		Vec2 cursorLeanTarget = { 0.0f, 0.0f };
+		Cutaway cutaway;
 
 		// The block face under the cursor this frame, handed to the player each tick
 		bool cursorOnBlock = false;

@@ -16,7 +16,7 @@ namespace solar
 		Vec4 forward = { 0.0f, 0.0f, -1.0f, 0.0f };
 		Vec4 shadingA = { 0.0f, 0.0f, 0.0f, 0.0f }; // normal radius, normal fade, axis tint, smooth normals on
 		Vec4 shadingB = { 0.0f, 0.0f, 0.0f, 0.0f }; // concavity guard, pixel angle, shadows on, occlusion on
-		Vec4 shadingC = { 0.0f, 0.0f, 0.0f, 0.0f }; // heatmap mode, heatmap scale
+		Vec4 shadingC = { 0.0f, 0.0f, 0.0f, 0.0f }; // heatmap mode, heatmap scale, ray offset in the view
 	};
 
 	static_assert(sizeof(CameraData) == 112, "CameraData must match the shader cbuffer layout");
@@ -25,7 +25,8 @@ namespace solar
 		const Camera& in_camera,
 		float in_aspect,
 		int in_targetHeight,
-		const ShadingSettings& in_shading
+		const ShadingSettings& in_shading,
+		const Vec2& in_rayOffset
 	)
 	{
 		const CameraBasis basis = GetCameraBasis(in_camera);
@@ -64,8 +65,8 @@ namespace solar
 		data.shadingC = Vec4(
 			static_cast<float>(in_shading.heatmap),
 			glm::max(in_shading.heatmapScale, 1.0f),
-			0.0f,
-			0.0f
+			in_rayOffset.x,
+			in_rayOffset.y
 		);
 
 		return data;

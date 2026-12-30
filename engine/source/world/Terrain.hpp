@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace solar::world
@@ -30,7 +31,8 @@ namespace solar::world
 	{
 		std::array<BlockEntry, chunkBlockCount> blocks{};
 
-		// Goes up on every change, so anything holding a copy, like the renderer, can tell it is stale
+		// Different after every change, so anything holding a copy can tell it is stale. No two chunks ever
+		// share one, so one that is dropped and made again does not pass for what it was
 		uint64_t revision = 0;
 	};
 
@@ -59,14 +61,18 @@ namespace solar::world
 		void SetBlock(int64_t in_x, int64_t in_y, int64_t in_z, BlockEntry in_entry);
 		BlockEntry GetBlock(int64_t in_x, int64_t in_y, int64_t in_z) const;
 
-		// Replaces a whole chunk. One that is all air is removed instead, since a chunk that does not
+		// Replaces a whole chunk. One that is all air is only remembered as that, since a chunk that does not
 		// exist reads as air anyway. in_blocks has to hold chunkBlockCount entries
 		void SetChunk(const ChunkCoord& in_coord, std::span<const BlockEntry> in_blocks);
 
 		// Forgets a chunk, which then reads as air. Streaming drops chunks this way once nobody is near
 		void RemoveChunk(const ChunkCoord& in_coord);
 
+		// Null for one that is all air, and for one that is not here
 		const Chunk* FindChunk(const ChunkCoord& in_coord) const;
+
+		// Whether what is in a chunk is known, so that air there is really air and not something still to come
+		bool HasChunk(const ChunkCoord& in_coord) const;
 
 		void SetSeed(uint64_t in_seed) { seed = in_seed; }
 		uint64_t GetSeed() const { return seed; }
@@ -88,7 +94,9 @@ namespace solar::world
 
 		// Behind pointers because a chunk is 128 KB and a rehash should not move them
 		std::unordered_map<ChunkCoord, std::unique_ptr<Chunk>, ChunkCoordHash> chunks;
+		std::unordered_set<ChunkCoord, ChunkCoordHash> airChunks;
 
+		uint64_t lastRevision = 0;
 		uint64_t seed = 0;
 	};
 

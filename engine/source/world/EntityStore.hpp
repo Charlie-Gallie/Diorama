@@ -50,7 +50,11 @@ namespace solar::world
 		CharacterState GetCharacterState(Entity in_entity) const;
 		void SetCharacterState(Entity in_entity, const CharacterState& in_state);
 
-		// The transform an entity is drawn with, blended between its last two ticks. False if it is not alive
+		// It has just stepped onto something this much higher, or lower if negative. It is there at once, and only drawn catching
+		// up, as a whole block in one tick is a jolt
+		void AddClimb(Entity in_entity, double in_height);
+
+		// Where an entity is at the moment being drawn, blended between its last two ticks. False if it is not alive
 		bool GetDrawnTransform(Entity in_entity, float in_alpha, Transform& out_transform) const;
 
 		int GetAliveCount() const;
@@ -63,21 +67,31 @@ namespace solar::world
 		// they were asked for
 		void EndTick();
 
-		// Calls in_function(transform, model) for every entity that has a model and has been seen by a
-		// tick, with the transform blended between its last two ticks by in_alpha
+		// Calls in_function(entity, transform, model) for every entity that has a model and has been seen by a
+		// tick, with the transform blended between its last two ticks by in_alpha and lowered by what is left of a climb
 		template <typename Function>
 		void ForEachDrawn(float in_alpha, Function&& in_function) const
 		{
-			for (const Slot& slot : slots)
+			for (size_t index = 0; index < slots.size(); ++index)
 			{
+				const Slot& slot = slots[index];
+
 				if (slot.state == SlotState::ALIVE && slot.model != noModel)
 				{
-					in_function(Interpolate(slot.previous, slot.current, in_alpha), slot.model);
+					Transform drawn = Interpolate(slot.previous, slot.current, in_alpha);
+					drawn.position.y -= slot.previousClimb + (slot.climb - slot.previousClimb) * in_alpha;
+
+					in_function(MakeEntity(static_cast<uint32_t>(index), slot.generation), drawn, slot.model);
 				}
 			}
 		}
 
 	private:
+		static Entity MakeEntity(uint32_t in_index, uint32_t in_generation)
+		{
+			return Entity{ (static_cast<uint64_t>(in_generation) << 32) | in_index };
+		}
+
 		enum class SlotState : uint8_t
 		{
 			FREE,
@@ -99,6 +113,10 @@ namespace solar::world
 			Transform current;
 			Transform previous;
 			CharacterState character;
+
+			// How far below that it is drawn, in metres, now and a tick ago
+			double climb = 0.0;
+			double previousClimb = 0.0;
 		};
 
 		struct Owner

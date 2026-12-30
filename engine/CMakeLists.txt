@@ -12,7 +12,14 @@ target_sources(solar_engine PRIVATE
 	"source/Benchmark.cpp"
 	"source/DebugClient.cpp"
 	"source/DebugSettings.cpp"
-	"source/SeeThrough.cpp"
+	"source/DevScript.cpp"
+	"source/cutaway/BlockFader.cpp"
+	"source/cutaway/BuildingCuts.cpp"
+	"source/cutaway/Buildings.cpp"
+	"source/cutaway/Cutaway.cpp"
+	"source/cutaway/RoomLight.cpp"
+	"source/cutaway/RoomShape.cpp"
+	"source/cutaway/RoomView.cpp"
 	"source/Engine.cpp"
 	"source/platform/Window.cpp"
 	"source/core/Assert.cpp"
@@ -21,6 +28,7 @@ target_sources(solar_engine PRIVATE
 	"source/platform/Platform.cpp"
 	"source/platform/Input.cpp"
 	"source/core/Log.cpp"
+	"source/render/FrameCapture.cpp"
 	"source/render/Renderer.cpp"
 	"source/core/Filesystem.cpp"
 	"source/voxel/VoxImport.cpp"
@@ -28,11 +36,16 @@ target_sources(solar_engine PRIVATE
 	"source/modules/ModuleBuilder.cpp"
 	"source/modules/ModuleApi.cpp"
 	"source/world/EntityStore.cpp"
+	"source/world/RoomMap.cpp"
 	"source/world/World.cpp"
 	"source/world/Terrain.cpp"
 	"source/world/TerrainStreamer.cpp"
 	"source/world/CharacterMotor.cpp"
+	"source/player/Controls.cpp"
+	"source/player/FollowCamera.cpp"
 	"source/player/Player.cpp"
+	"source/player/Steering.cpp"
+	"source/player/WalkKeys.cpp"
 )
 
 # Native modules are loaded as libraries, with none of the WebAssembly runtime's sandboxing or reloading
@@ -99,9 +112,11 @@ set(SOLAR_SHADER_OUTPUT_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/shaders
 # Every shader rebuilds when any of these changes. dxc does report what it included, but this is
 # simpler than wiring that up and there are only a few
 set(SOLAR_SHADER_INCLUDES
-	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/Fullscreen.frag.hlsl"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/Cutaway.hlsli"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/SceneShared.hlsli"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/SceneTrace.hlsli"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/TerrainDistance.hlsli"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/TerrainPass.hlsli"
 )
 
 # in_source: path relative to this directory. in_profile: dxc target profile.
@@ -130,10 +145,10 @@ function(solar_compile_shader in_source in_profile out_compiled)
 endfunction()
 
 solar_compile_shader("shaders/Fullscreen.vert.hlsl" vs_6_0 fullscreen_vert)
-solar_compile_shader("shaders/Fullscreen.frag.hlsl" ps_6_0 fullscreen_frag)
-solar_compile_shader("shaders/SceneBehind.frag.hlsl" ps_6_0 scene_behind)
-solar_compile_shader("shaders/FadedSurfaces.frag.hlsl" ps_6_0 faded_surfaces)
+solar_compile_shader("shaders/Scene.frag.hlsl" ps_6_0 scene_frag)
+solar_compile_shader("shaders/FrameBlend.frag.hlsl" ps_6_0 frame_blend)
 solar_compile_shader("shaders/Present.frag.hlsl" ps_6_0 present_frag)
+solar_compile_shader("shaders/TerrainFade.comp.hlsl" cs_6_0 terrain_fade)
 solar_compile_shader("shaders/TerrainDistanceX.comp.hlsl" cs_6_0 terrain_distance_x)
 solar_compile_shader("shaders/TerrainDistanceY.comp.hlsl" cs_6_0 terrain_distance_y)
 solar_compile_shader("shaders/TerrainDistanceZ.comp.hlsl" cs_6_0 terrain_distance_z)
@@ -142,10 +157,10 @@ solar_compile_shader("shaders/TerrainDistanceZ.comp.hlsl" cs_6_0 terrain_distanc
 # when something depends on their output.
 add_custom_target(solar_shaders DEPENDS
 	"${fullscreen_vert}"
-	"${fullscreen_frag}"
-	"${scene_behind}"
-	"${faded_surfaces}"
+	"${scene_frag}"
+	"${frame_blend}"
 	"${present_frag}"
+	"${terrain_fade}"
 	"${terrain_distance_x}"
 	"${terrain_distance_y}"
 	"${terrain_distance_z}"
@@ -157,26 +172,32 @@ add_dependencies(solar_engine solar_shaders)
 # Show the HLSL in the IDE without compiling it as C++.
 target_sources(solar_engine PRIVATE
 	"shaders/Fullscreen.vert.hlsl"
-	"shaders/Fullscreen.frag.hlsl"
-	"shaders/SceneBehind.frag.hlsl"
-	"shaders/FadedSurfaces.frag.hlsl"
+	"shaders/Scene.frag.hlsl"
+	"shaders/FrameBlend.frag.hlsl"
 	"shaders/Present.frag.hlsl"
+	"shaders/TerrainFade.comp.hlsl"
 	"shaders/TerrainDistanceX.comp.hlsl"
 	"shaders/TerrainDistanceY.comp.hlsl"
 	"shaders/TerrainDistanceZ.comp.hlsl"
+	"shaders/Cutaway.hlsli"
 	"shaders/SceneShared.hlsli"
+	"shaders/SceneTrace.hlsli"
 	"shaders/TerrainDistance.hlsli"
+	"shaders/TerrainPass.hlsli"
 )
 set_source_files_properties(
 	"shaders/Fullscreen.vert.hlsl"
-	"shaders/Fullscreen.frag.hlsl"
-	"shaders/SceneBehind.frag.hlsl"
-	"shaders/FadedSurfaces.frag.hlsl"
+	"shaders/Scene.frag.hlsl"
+	"shaders/FrameBlend.frag.hlsl"
 	"shaders/Present.frag.hlsl"
+	"shaders/TerrainFade.comp.hlsl"
 	"shaders/TerrainDistanceX.comp.hlsl"
 	"shaders/TerrainDistanceY.comp.hlsl"
 	"shaders/TerrainDistanceZ.comp.hlsl"
+	"shaders/Cutaway.hlsli"
 	"shaders/SceneShared.hlsli"
+	"shaders/SceneTrace.hlsli"
 	"shaders/TerrainDistance.hlsli"
+	"shaders/TerrainPass.hlsli"
 	PROPERTIES HEADER_FILE_ONLY TRUE
 )
