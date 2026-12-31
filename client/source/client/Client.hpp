@@ -16,19 +16,17 @@
 #include "solar/render/Renderer.hpp"
 #include "solar/render/VoxelModel.hpp"
 #include "solar/world/Block.hpp"
+#include "world/BlockTypes.hpp"
 #include "world/CharacterMotor.hpp"
 #include "world/TerrainView.hpp"
+#include "world/WorldState.hpp"
 
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
-
-namespace solar::world
-{
-	struct WorldState;
-}
 
 namespace solar
 {
@@ -53,7 +51,7 @@ namespace solar
 		// Opens the window and sets up drawing
 		[[nodiscard]] Error Initialize(const WindowOptions& in_window, DebugUiCallback in_debugUi);
 
-		// Loads what is needed to draw the server's world and asks to join it. All three have to outlive this. The
+		// Loads what is needed whatever the world is and asks to join the server. All three have to outlive this. The
 		// conditions are for the debug panel to change
 		[[nodiscard]] Error Join(Server& inout_server, net::Connection& inout_connection, net::FakeConditions& inout_conditions);
 
@@ -65,10 +63,8 @@ namespace solar
 		// lost or doubled
 		void Tick();
 
-		// Tells the server which chunks are needed, around the player or where the fly camera is looking
-		void FollowTerrain();
-
-		// Puts chunks that have arrived on the GPU
+		// Tells the server where the terrain is needed, if that is not around the player, and puts the chunks that have
+		// arrived on the GPU
 		void UpdateTerrain();
 
 		// Moves the camera, applies anything the debug panel changed last frame and draws. The alpha is how far
@@ -95,7 +91,12 @@ namespace solar
 	private:
 		void Handle(const net::Welcome& in_message);
 		void Handle(const net::Goodbye& in_message);
+		void Handle(const net::TerrainArea& in_message);
+		void Handle(const net::ChunkBlocks& in_message);
 		void Handle(const net::Pong& in_message);
+
+		// The server has said something it never should, so there is no telling what else is wrong
+		void Leave(std::string_view in_reason);
 
 		void SendPing();
 		void UpdateTraffic();
@@ -151,9 +152,16 @@ namespace solar
 		std::vector<net::Traffic> trafficBefore;
 		std::chrono::steady_clock::time_point trafficMeasured;
 
-		// Set by Join. The world is the server's own until there are messages to build a copy from
+		// Set by Join. Entities are still read from the server's own world, until there are messages about them
 		Server* server = nullptr;
-		const world::WorldState* gameWorld = nullptr;
+		const world::WorldState* serverWorld = nullptr;
+
+		// What the server has told us there is. A block has the same number here as there
+		world::BlockTypes blockTypes;
+		world::WorldState world{ blockTypes };
+
+		// Where the server was last told the terrain is needed, if not around the player
+		std::optional<DVec3> toldFocus;
 
 		world::TerrainView terrainView;
 

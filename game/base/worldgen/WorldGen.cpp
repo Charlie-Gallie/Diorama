@@ -307,9 +307,6 @@ void OnGenerateChunk(int64_t in_x, int64_t in_y, int64_t in_z)
 			const int64_t lowest = std::min({ ColumnAt(x - 1, z).top, ColumnAt(x + 1, z).top, ColumnAt(x, z - 1).top, ColumnAt(x, z + 1).top });
 			const bool bare = column.rocky || column.top - lowest >= cliffDrop;
 
-			const int64_t worldX = in_x * world::chunkBlocks + x;
-			const int64_t worldZ = in_z * world::chunkBlocks + z;
-
 			for (int y = 0; y < world::chunkBlocks; ++y)
 			{
 				const int64_t worldY = in_y * world::chunkBlocks + y;
@@ -329,10 +326,7 @@ void OnGenerateChunk(int64_t in_x, int64_t in_y, int64_t in_z)
 					}
 				}
 
-				// A quarter turn from the position, so a field of one block type does not line up
-				const uint32_t turn = static_cast<uint32_t>(Hash(worldX, worldY, worldZ, seed) >> 62);
-
-				blocks[world::ChunkBlockIndex(x, y, z)] = world::MakeBlock(type, turn);
+				blocks[world::ChunkBlockIndex(x, y, z)] = world::MakeBlock(type);
 			}
 		}
 	}

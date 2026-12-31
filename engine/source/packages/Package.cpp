@@ -1,5 +1,6 @@
 #include "packages/Package.hpp"
 
+#include "core/PlainName.hpp"
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
 #include "world/BlockTypes.hpp"
@@ -19,9 +20,6 @@ namespace solar
 {
 	namespace
 	{
-		// Far more than anyone would draw, and few enough that a slip of the keyboard is caught
-		constexpr int64_t mostVariants = 256;
-
 		[[nodiscard]] Error ReadToml(const std::string& in_path, toml::table& out_table)
 		{
 			filesystem::Buffer file;
@@ -84,15 +82,6 @@ namespace solar
 			return true;
 		}
 
-		// Names end up in file paths, saves and messages, so they are kept plain
-		bool IsPlainName(std::string_view in_name)
-		{
-			return in_name.empty() == false && std::all_of(in_name.begin(), in_name.end(), [](char in_letter)
-			{
-				return (in_letter >= 'a' && in_letter <= 'z') || (in_letter >= '0' && in_letter <= '9') || in_letter == '_';
-			});
-		}
-
 		[[nodiscard]] Error LoadBlocks(const std::string& in_folder, std::string_view in_package, world::BlockTypes& inout_blockTypes)
 		{
 			const std::string path = in_folder + "/data/blocks.toml";
@@ -124,25 +113,28 @@ namespace solar
 
 				int64_t variants = 1;
 				bool isSolid = true;
+				bool hasRandomTurn = false;
 
-				if (HasOnly(path, *block, { "variants", "solid" }) == false ||
+				if (HasOnly(path, *block, { "variants", "solid", "random_turn" }) == false ||
 					ReadValue(path, *block, "variants", "a whole number", variants) == false ||
-					ReadValue(path, *block, "solid", "true or false", isSolid) == false)
+					ReadValue(path, *block, "solid", "true or false", isSolid) == false ||
+					ReadValue(path, *block, "random_turn", "true or false", hasRandomTurn) == false)
 				{
 					return Error::INVALID_DATA;
 				}
 
-				if (variants < 1 || variants > mostVariants)
+				if (variants < 1 || variants > world::mostBlockVariants)
 				{
-					SOLAR_LOG_ERR(CORE, "{}:{}: {} can have 1 to {} variants, not {}", path, key.source().begin.line, name, mostVariants, variants);
+					SOLAR_LOG_ERR(CORE, "{}:{}: {} can have 1 to {} variants, not {}", path, key.source().begin.line, name, world::mostBlockVariants, variants);
 					return Error::INVALID_DATA;
 				}
 
 				const bool wasAdded = inout_blockTypes.Add({
 					.name = std::string(in_package) + ":" + std::string(name),
-					.patternPath = in_folder + "/assets/blocks/" + std::string(name),
+					.patternPath = world::PatternPathOf(std::string(in_package) + ":" + std::string(name)),
 					.variants = static_cast<int>(variants),
 					.isSolid = isSolid,
+					.hasRandomTurn = hasRandomTurn,
 				});
 
 				if (wasAdded == false)

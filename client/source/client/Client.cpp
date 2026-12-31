@@ -10,13 +10,14 @@
 #include "solar/render/Renderer.hpp"
 #include "solar/text/Format.hpp"
 #include "solar/voxel/VoxImport.hpp"
-#include "world/WorldState.hpp"
+#include "world/ChunkPacking.hpp"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -50,6 +51,15 @@ namespace solar
 		// or around a point this far ahead when it rests on nothing
 		constexpr double flyFocusReach = 200.0;
 		constexpr double flyFocusAhead = 40.0;
+
+		// How far that moves before the server is told, in metres
+		constexpr double watchStep = 1.0;
+
+		double Distance(const DVec3& in_a, const DVec3& in_b)
+		{
+			const DVec3 between = in_b - in_a;
+			return std::hypot(between.x, between.y, between.z);
+		}
 
 		// How often the settings are checked for having changed
 		constexpr float settingsPollInterval = 0.5f;
@@ -219,7 +229,7 @@ namespace solar
 	Error Client::Join(Server& inout_server, net::Connection& inout_connection, net::FakeConditions& inout_conditions)
 	{
 		server = &inout_server;
-		gameWorld = &inout_server.GetWorld();
+		serverWorld = &inout_server.GetWorld();
 
 		// Loaded here rather than on the first frame, so a missing asset fails at startup with a
 		// clear message instead of giving us a black first frame
@@ -230,15 +240,11 @@ namespace solar
 
 		appliedModelIndex = settings.modelIndex;
 
-		if (const Error error = LoadBlockPatterns(inout_server.GetBlockTypes(), renderer); error != Error::NONE)
-		{
-			return error;
-		}
-
 		debugUi.fakeConditions = &inout_conditions;
 
 		connection.Connect(inout_connection);
-		connection.Send(net::Join{});
+		const IVec3 view = Renderer::GetTerrainRegionSize();
+		connection.Send(net::Join{ .viewSize = { view.x, view.y, view.z } });
 
 		return Error::NONE;
 	}
@@ -247,7 +253,7 @@ namespace solar
 	{
 		net::ToClient message;
 
-		while (connection.Receive(message))
+		while (hasLostServer == false && connection.Receive(message))
 		{
 			std::visit([this](const auto& in_message) { Handle(in_message); }, message);
 		}
@@ -261,13 +267,86 @@ namespace solar
 
 	void Client::Handle(const net::Welcome& in_message)
 	{
-		SOLAR_LOG_INFO(NETWORK, "Joined at tick {}", in_message.tick);
+		if (hasJoined)
+		{
+			Leave("It welcomed us twice");
+			return;
+		}
+
+		for (const net::BlockKind& block : in_message.blocks)
+		{
+			const std::string patternPath = world::PatternPathOf(block.name);
+
+			if (patternPath.empty() || block.variants < 1 || block.variants > world::mostBlockVariants ||
+				blockTypes.Add({
+					.name = block.name,
+					.patternPath = patternPath,
+					.variants = block.variants,
+					.isSolid = block.isSolid,
+					.hasRandomTurn = block.hasRandomTurn,
+				}) == false)
+			{
+				Leave("It has a block that makes no sense");
+				return;
+			}
+		}
+
+		if (LoadBlockPatterns(blockTypes, renderer) != Error::NONE)
+		{
+			Leave("Some of its blocks could not be loaded");
+			return;
+		}
+
+		SOLAR_LOG_INFO(NETWORK, "Joined at tick {}, with {} kinds of block", in_message.tick, in_message.blocks.size());
 		hasJoined = true;
+		connection.Send(net::Ready{});
 	}
 
 	void Client::Handle(const net::Goodbye& in_message)
 	{
 		SOLAR_LOG_ERR(NETWORK, "The server said goodbye: {}", in_message.reason);
+	}
+
+	void Client::Handle(const net::TerrainArea& in_message)
+	{
+		if (hasJoined == false || world::TerrainView::HasRoomFor(in_message.box) == false)
+		{
+			Leave("It sent terrain there is no room for");
+			return;
+		}
+
+		world::ForEachIn(terrainView.GetBox(), [&](const world::ChunkCoord& in_chunk)
+		{
+			if (in_message.box.Contains(in_chunk) == false)
+			{
+				world.terrain.RemoveChunk(in_chunk);
+			}
+		});
+
+		terrainView.SetBox(in_message.box, renderer);
+		terrainView.SetStillToCome(in_message.stillToCome);
+	}
+
+	void Client::Handle(const net::ChunkBlocks& in_message)
+	{
+		std::array<world::BlockEntry, world::chunkBlockCount> blocks;
+
+		if (terrainView.GetBox().Contains(in_message.coord) == false || world::UnpackChunk(in_message.packed, blockTypes, blocks) == false)
+		{
+			Leave("It sent a chunk that makes no sense");
+			return;
+		}
+
+		world.terrain.SetChunk(in_message.coord, blocks);
+		terrainView.Add(in_message.coord);
+		terrainView.SetStillToCome(in_message.stillToCome);
+	}
+
+	void Client::Leave(std::string_view in_reason)
+	{
+		SOLAR_LOG_ERR(NETWORK, "Left the server: {}", in_reason);
+		connection.Close();
+		hasLostServer = true;
 	}
 
 	void Client::Handle(const net::Pong& in_message)
@@ -301,7 +380,7 @@ namespace solar
 	{
 		if (followPlayer && GetPlayer().IsValid())
 		{
-			return gameWorld->entities.GetTransform(GetPlayer()).position;
+			return serverWorld->entities.GetTransform(GetPlayer()).position;
 		}
 
 		// Flying, it is what the middle of the view rests on, since the camera itself may be far back
@@ -312,7 +391,7 @@ namespace solar
 
 		world::BlockHit hit;
 
-		if (world::RaycastBlocks(gameWorld->terrain, origin, forward, flyFocusReach, hit))
+		if (world::RaycastBlocks(world.terrain, origin, forward, flyFocusReach, hit))
 		{
 			return hit.point;
 		}
@@ -320,7 +399,7 @@ namespace solar
 		return origin + forward * flyFocusAhead;
 	}
 
-	void Client::FollowTerrain()
+	void Client::UpdateTerrain()
 	{
 		if (regenerateRequested)
 		{
@@ -328,14 +407,22 @@ namespace solar
 			connection.Send(net::RemakeTerrain{});
 		}
 
-		terrainView.Follow(GetTerrainFocus(), renderer);
-		server->SetWantedChunks(terrainView.GetBox(), terrainView.GetCentre());
-	}
+		const DVec3 focus = GetTerrainFocus();
 
-	void Client::UpdateTerrain()
-	{
-		const std::vector<world::ChunkCoord> arrived = server->TakeLoadedChunks();
-		terrainView.Update(arrived, server->GetPendingChunkCount(), server->IsFillingAllChunks(), gameWorld->terrain, renderer);
+		if (hasJoined)
+		{
+			// The server knows where the player is, and need not hear of every step the camera takes either
+			const bool isElsewhere = followPlayer == false;
+
+			if (isElsewhere != toldFocus.has_value() || (isElsewhere && Distance(focus, *toldFocus) > watchStep))
+			{
+				toldFocus = isElsewhere ? std::optional(focus) : std::nullopt;
+				connection.Send(net::Watch{ .isElsewhere = isElsewhere, .position = focus });
+			}
+		}
+
+		terrainView.SetFocus(focus);
+		terrainView.Update(world.terrain, renderer);
 
 		const world::TerrainView::Status status = terrainView.GetStatus();
 
@@ -450,15 +537,15 @@ namespace solar
 	{
 		const world::Entity controlled = GetPlayer();
 
-		if (script.IsRunning() == false || gameWorld->entities.IsAlive(controlled) == false)
+		if (script.IsRunning() == false || serverWorld->entities.IsAlive(controlled) == false)
 		{
 			return;
 		}
 
 		const DevScript::Frame frame = script.Update(
 			{
-				.position = gameWorld->entities.GetTransform(controlled).position,
-				.isOnGround = gameWorld->entities.GetCharacterState(controlled).onGround,
+				.position = serverWorld->entities.GetTransform(controlled).position,
+				.isOnGround = serverWorld->entities.GetCharacterState(controlled).onGround,
 				.isTerrainLoaded = terrainView.GetStatus().IsComplete(),
 			},
 			settings
@@ -541,12 +628,12 @@ namespace solar
 
 		if (script.IsRunning())
 		{
-			sampled = script.GetInput(gameWorld->entities.GetTransform(controlled).position);
+			sampled = script.GetInput(serverWorld->entities.GetTransform(controlled).position);
 			walk = { .keys = script.GetWalkKeys(), .isJumping = sampled.jump, .isSprinting = sampled.sprint };
 		}
 
 		// Really stopped, as going from one key to another often leaves a moment with neither pressed
-		const DVec3 velocity = gameWorld->entities.GetCharacterState(controlled).velocity;
+		const DVec3 velocity = serverWorld->entities.GetCharacterState(controlled).velocity;
 		const bool isStopped = steering.IsMoving() == false && std::hypot(velocity.x, velocity.z) < 0.1;
 
 		if (isStopped && player::ChooseWay(walk.keys, { 0, 0 }) != IVec2(0, 0))
@@ -554,7 +641,7 @@ namespace solar
 			followCamera.SetOff(steering, settings.follow);
 		}
 
-		steering.Tick(walk.keys, gameWorld->entities.GetCharacterState(controlled), settings.follow);
+		steering.Tick(walk.keys, serverWorld->entities.GetCharacterState(controlled), settings.follow);
 
 		if (steering.HasChanged())
 		{
@@ -723,9 +810,9 @@ namespace solar
 
 		const world::Entity controlled = GetPlayer();
 
-		gameWorld->entities.ForEachDrawn(in_alpha, [&](world::Entity in_entity, const world::Transform& in_transform, world::ModelId in_model)
+		serverWorld->entities.ForEachDrawn(in_alpha, [&](world::Entity in_entity, const world::Transform& in_transform, world::ModelId in_model)
 		{
-			const std::string_view name = gameWorld->entities.GetModelName(in_model);
+			const std::string_view name = serverWorld->entities.GetModelName(in_model);
 			const auto named = std::find_if(std::begin(namedModels), std::end(namedModels), [&](const NamedModel& in_named)
 			{
 				return in_named.name == name;
@@ -792,7 +879,7 @@ namespace solar
 		const world::Entity controlled = GetPlayer();
 		world::Transform followed;
 
-		if (gameWorld->entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
+		if (serverWorld->entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
 		{
 			return;
 		}
@@ -814,7 +901,7 @@ namespace solar
 			asked.turn = -script.GetArrows();
 		}
 
-		followCamera.Update(asked, { .position = followed.position, .character = gameWorld->entities.GetCharacterState(controlled) }, steering, settings.follow, in_deltaTime, in_alpha);
+		followCamera.Update(asked, { .position = followed.position, .character = serverWorld->entities.GetCharacterState(controlled) }, steering, settings.follow, in_deltaTime, in_alpha);
 		camera = followCamera.GetCamera();
 
 		settings.follow.yawDegrees = std::remainder(steering.GetRest(), 360.0f);
@@ -862,7 +949,7 @@ namespace solar
 		world::Transform followed;
 
 		// Flying and the benchmark show the world as it is
-		if (settings.follow.seeThrough == false || followPlayer == false || benchmark.IsRunning() || gameWorld->entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
+		if (settings.follow.seeThrough == false || followPlayer == false || benchmark.IsRunning() || serverWorld->entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
 		{
 			cutaway.Reset();
 			return;
@@ -884,7 +971,7 @@ namespace solar
 			.outline = settings.follow.roomOutline,
 		};
 
-		cutaway.Update(gameWorld->terrain, followed.position, gameWorld->entities.GetCharacterState(controlled).onGround, from, look, in_deltaTime);
+		cutaway.Update(world.terrain, followed.position, serverWorld->entities.GetCharacterState(controlled).onGround, from, look, in_deltaTime);
 
 		if (script.IsRunning())
 		{
@@ -920,7 +1007,7 @@ namespace solar
 
 		const DVec3 origin = { camera.position.x, camera.position.y, camera.position.z };
 
-		cursorOnBlock = cutaway.Raycast(gameWorld->terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, cursorHit);
+		cursorOnBlock = cutaway.Raycast(world.terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, cursorHit);
 	}
 
 	void Client::UpdateTraffic()
@@ -964,13 +1051,13 @@ namespace solar
 		debugUi.instanceCount = static_cast<int>(instances.size());
 
 		const world::Entity controlled = GetPlayer();
-		debugUi.hasPlayer = gameWorld->entities.IsAlive(controlled);
+		debugUi.hasPlayer = serverWorld->entities.IsAlive(controlled);
 
 		if (debugUi.hasPlayer)
 		{
-			const world::CharacterState state = gameWorld->entities.GetCharacterState(controlled);
+			const world::CharacterState state = serverWorld->entities.GetCharacterState(controlled);
 
-			debugUi.playerPosition = gameWorld->entities.GetTransform(controlled).position;
+			debugUi.playerPosition = serverWorld->entities.GetTransform(controlled).position;
 			debugUi.playerVelocity = state.velocity;
 			debugUi.playerOnGround = state.onGround;
 		}
@@ -979,17 +1066,17 @@ namespace solar
 
 		if (cursorOnBlock)
 		{
-			const world::BlockEntry entry = gameWorld->terrain.GetBlock(cursorHit.block[0], cursorHit.block[1], cursorHit.block[2]);
-			cursorBlockName = gameWorld->terrain.GetBlockTypes().Get(world::BlockTypeOf(entry)).name;
+			const world::BlockEntry entry = world.terrain.GetBlock(cursorHit.block[0], cursorHit.block[1], cursorHit.block[2]);
+			cursorBlockName = blockTypes.Get(world::BlockTypeOf(entry)).name;
 
 			std::copy(std::begin(cursorHit.block), std::end(cursorHit.block), std::begin(debugUi.cursorBlock));
 			debugUi.cursorBlockName = cursorBlockName.c_str();
 			debugUi.cursorDistance = cursorHit.distance;
 		}
 
-		debugUi.seed = gameWorld->seed;
+		debugUi.seed = serverWorld->seed;
 		debugUi.chunkCount = 0;
-		gameWorld->terrain.ForEachChunk([this](const world::ChunkCoord&, const world::Chunk&)
+		world.terrain.ForEachChunk([this](const world::ChunkCoord&, const world::Chunk&)
 		{
 			++debugUi.chunkCount;
 		});
@@ -1003,7 +1090,7 @@ namespace solar
 		debugUi.terrainSize[2] = static_cast<int>(terrain.box.size.z);
 		debugUi.pendingChunks = terrain.pending;
 		debugUi.lastFillMilliseconds = terrain.lastFillMilliseconds;
-		debugUi.entityCount = gameWorld->entities.GetAliveCount();
+		debugUi.entityCount = serverWorld->entities.GetAliveCount();
 
 		const ModuleRuntime& modules = server->GetModules();
 		moduleReadouts.resize(static_cast<size_t>(modules.GetModuleCount()));

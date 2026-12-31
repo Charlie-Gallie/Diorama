@@ -3,6 +3,8 @@
 #include "net/Connection.hpp"
 #include "solar/net/FakeConditions.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <random>
@@ -62,8 +64,9 @@ namespace solar::net
 			// On the way to this end, soonest first
 			std::deque<Packet> arriving;
 
-			// When the last ordered packet on its way here arrives, which the next cannot be before
-			double lastOrderedArrival = 0.0;
+			// When the last packet of each lane on its way here arrives, which the next cannot be before if it is one that
+			// keeps its order
+			std::array<double, static_cast<size_t>(Lane::COUNT_)> lastArrivals{};
 		};
 
 		// From 0 up to but not including 1

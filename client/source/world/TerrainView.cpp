@@ -1,5 +1,6 @@
 #include "world/TerrainView.hpp"
 
+#include "solar/core/Assert.hpp"
 #include "solar/core/Log.hpp"
 #include "solar/render/Renderer.hpp"
 #include "solar/render/TerrainRendering.hpp"
@@ -7,15 +8,13 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 namespace solar::world
 {
 	namespace
 	{
-		constexpr double chunkMetres = static_cast<double>(chunkBlocks * blockVoxels) / voxelsPerMetre;
-
 		// How long a frame may spend handing chunks to the renderer. A frame always does at least one, so the
 		// box keeps filling however slow a chunk is
 		constexpr double budgetMilliseconds = 2.8;
@@ -24,54 +23,33 @@ namespace solar::world
 		// sooner matters more than a steady frame rate then
 		constexpr double fillAllBudgetMilliseconds = 11.0;
 
-		// How far past its middle chunk the focus may go before the box follows, in chunks. Without it,
-		// standing on a chunk's edge would move the box back and forth every step
-		constexpr double hysteresis = 0.5;
-
-		// How much of the box there always is under and over the focus, in chunks. There is far less of it that way, so it is
-		// not kept in the middle but where all of a tall house is there with someone on its ground floor or in its cellar
-		constexpr double leastBelow = 1.0;
-		constexpr double leastAbove = 1.5;
-
-		// The renderer counts chunks in 32 bits, which reaches 17 million kilometres
+		// HasRoomFor has made sure that they fit
 		IVec3 ToRenderer(const ChunkCoord& in_chunk)
 		{
 			return { static_cast<int>(in_chunk.x), static_cast<int>(in_chunk.y), static_cast<int>(in_chunk.z) };
 		}
+
+		// The renderer counts blocks in 32 bits, and this leaves room around the edge
+		constexpr int64_t furthestChunk = int64_t{ 1 } << 25;
 	}
 
-	void TerrainView::Follow(const DVec3& in_focus, Renderer& inout_renderer)
+	bool TerrainView::HasRoomFor(const ChunkBox& in_box)
 	{
-		focus = in_focus;
-
-		const double inChunks[3] = { in_focus.x / chunkMetres, in_focus.y / chunkMetres, in_focus.z / chunkMetres };
-		centre = { static_cast<int64_t>(std::floor(inChunks[0])), static_cast<int64_t>(std::floor(inChunks[1])), static_cast<int64_t>(std::floor(inChunks[2])) };
-
 		const IVec3 size = Renderer::GetTerrainRegionSize();
 
-		// Where the focus belongs in the box, and how far from there it may be before the box follows
-		const double places[3] = { size.x / 2 + 0.5, (leastBelow + size.y - leastAbove) / 2.0, size.z / 2 + 0.5 };
-		const double slack[3] = { 0.5 + hysteresis, (size.y - leastAbove - leastBelow) / 2.0, 0.5 + hysteresis };
-		const int64_t min[3] = { box.min.x, box.min.y, box.min.z };
-
-		bool isOutside = box.size.x == 0;
-
-		for (int axis = 0; axis < 3; ++axis)
+		const auto fits = [](int64_t in_min, int64_t in_size, int in_most)
 		{
-			isOutside = isOutside || std::abs(inChunks[axis] - static_cast<double>(min[axis]) - places[axis]) > slack[axis];
-		}
-
-		if (isOutside == false)
-		{
-			return;
-		}
-
-		const auto lowest = [&](int in_axis)
-		{
-			return static_cast<int64_t>(std::floor(inChunks[in_axis] - places[in_axis] + 0.5));
+			return in_size > 0 && in_size <= in_most && in_min >= -furthestChunk && in_min <= furthestChunk;
 		};
 
-		box = { .min = { lowest(0), lowest(1), lowest(2) }, .size = { size.x, size.y, size.z } };
+		return fits(in_box.min.x, in_box.size.x, size.x) && fits(in_box.min.y, in_box.size.y, size.y) && fits(in_box.min.z, in_box.size.z, size.z);
+	}
+
+	void TerrainView::SetBox(const ChunkBox& in_box, Renderer& inout_renderer)
+	{
+		SOLAR_ASSERT(HasRoomFor(in_box), "There is no room for {} chunks of terrain", in_box.GetCount());
+
+		box = in_box;
 
 		if (inout_renderer.SetTerrainRegion(ToRenderer(box.min)) != Error::NONE)
 		{
@@ -81,20 +59,16 @@ namespace solar::world
 		std::erase_if(waiting, [this](const ChunkCoord& in_chunk) { return box.Contains(in_chunk) == false; });
 	}
 
-	void TerrainView::Update(std::span<const ChunkCoord> in_arrived, int in_stillToCome, bool in_isFillingAll, const Terrain& in_terrain, Renderer& inout_renderer)
+	void TerrainView::Update(const Terrain& in_terrain, Renderer& inout_renderer)
 	{
-		waiting.insert(waiting.end(), in_arrived.begin(), in_arrived.end());
-		stillToCome = in_stillToCome;
-
 		if (isFilling == false && (stillToCome > 0 || waiting.empty() == false))
 		{
 			isFilling = true;
 			fillStart = std::chrono::steady_clock::now();
 		}
 
-		// Kept up until the last of them is drawn, as they go on waiting here after the last has arrived. So does
-		// a backlog that built up any other way
-		isFillingAll = isFillingAll || in_isFillingAll || static_cast<int64_t>(waiting.size()) * 4 >= box.size.x * box.size.y * box.size.z;
+		// Kept up until the last of them is drawn, as they go on waiting here after the last has arrived
+		isFillingAll = isFillingAll || static_cast<int64_t>(stillToCome) * 2 >= box.GetCount() || static_cast<int64_t>(waiting.size()) * 4 >= box.GetCount();
 
 		Upload(in_terrain, inout_renderer);
 
@@ -149,12 +123,13 @@ namespace solar::world
 	{
 		return {
 			.box = box,
-			.pending = stillToCome + static_cast<int>(waiting.size()),
+			.pending = static_cast<int>(stillToCome) + static_cast<int>(waiting.size()),
 			.focus = focus,
 
-			// The focus can be up to the hysteresis past the far side of the middle chunk before the box
+			// The focus can be up to boxHysteresis past the far side of the middle chunk before the box
 			// follows, so that much less than half the box
-			.loadedRadius = (static_cast<double>(std::min(box.size.x, box.size.z) / 2) - 1.0 - hysteresis) * chunkMetres,
+			.loadedRadius = (static_cast<double>(std::min(box.size.x, box.size.z) / 2) - 1.0 - boxHysteresis) * chunkMetres,
+			.isAroundFocus = FollowWithBox(box, box.size, focus) == box,
 			.lastFillMilliseconds = lastFillMilliseconds,
 		};
 	}

@@ -12,8 +12,14 @@ namespace solar::net
 		// Arrives, and in the order sent. One that is lost holds up the ones after it until it has been sent again
 		ORDERED,
 
+		// The same, for whatever is large and can wait, so that it never holds up what cannot. Nothing in one of the two
+		// says when anything in the other arrives
+		TERRAIN,
+
 		// Sent once. May never arrive, or arrive after something sent later
 		LOOSE,
+
+		COUNT_
 	};
 
 	// One end of a line between a client and a server. What is sent at one end arrives at the other in whole

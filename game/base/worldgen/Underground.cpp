@@ -131,7 +131,8 @@ namespace
 		return Hash(in_x, in_y, in_z, in_seed + 0x0C4Eull);
 	}
 
-	Placed Make(world::BlockType in_type, int in_x, int in_y, int in_z, uint64_t in_seed)
+	// Turned some way that comes from where it is, for blocks that are not by themselves
+	Placed MakeTurned(world::BlockType in_type, int in_x, int in_y, int in_z, uint64_t in_seed)
 	{
 		return world::MakeBlock(in_type, static_cast<uint32_t>(HashOf(in_x, in_y, in_z, in_seed) >> 62));
 	}
@@ -263,7 +264,7 @@ namespace
 
 			if (isPillar)
 			{
-				return Make(up == 0 || up >= hall.height - 2 ? types.stone : types.brick, in_x, in_y, in_z, in_seed);
+				return up == 0 || up >= hall.height - 2 ? Placed(world::MakeBlock(types.stone)) : MakeTurned(types.brick, in_x, in_y, in_z, in_seed);
 			}
 
 			if (isRow && up == hall.height - 1)
@@ -406,23 +407,23 @@ void underground::Place(const world::ChunkCoord& in_chunk, uint64_t in_seed, std
 				}
 				else if (room != nullptr && (y == room->floor - 1 || y == room->floor + room->height))
 				{
-					placed = Make(room == &store ? types.planks : (y < room->floor ? types.path : types.stone), x, y, z, in_seed);
+					placed = room == &store ? MakeTurned(types.planks, x, y, z, in_seed) : world::MakeBlock(y < room->floor ? types.path : types.stone);
 				}
 				else if (isRoomWall && y >= cellarFloor - 1 && y <= cellarFloor + hall.height)
 				{
-					placed = Make(types.stone, x, y, z, in_seed);
+					placed = world::MakeBlock(types.stone);
 				}
 				else if (isStair && y >= stairFloor - 2 && y <= stairCeiling && y < 0)
 				{
-					placed = Make(types.stone, x, y, z, in_seed);
+					placed = world::MakeBlock(types.stone);
 				}
 				else if (isKerb && y >= -1 && y < 4)
 				{
-					placed = Make(types.stone, x, y, z, in_seed);
+					placed = world::MakeBlock(types.stone);
 				}
 				else if (isPath && y == -1)
 				{
-					placed = Make(types.path, x, y, z, in_seed);
+					placed = world::MakeBlock(types.path);
 				}
 				else if (std::any_of(gaps.begin(), gaps.end(), [y](const Gap& in_gap)
 				{
@@ -431,7 +432,7 @@ void underground::Place(const world::ChunkCoord& in_chunk, uint64_t in_seed, std
 				{
 					// Loose stones underfoot, with moss in the damp of the cavern
 					const float patch = Noise(x, z, 9, in_seed + 5);
-					placed = Make(patch > 0.25f ? types.gravel : (isCavern && patch < -0.15f ? types.rockMoss : types.rockDark), x, y, z, in_seed);
+					placed = world::MakeBlock(patch > 0.25f ? types.gravel : (isCavern && patch < -0.15f ? types.rockMoss : types.rockDark));
 				}
 
 				// Lanterns either side of the top of the stair

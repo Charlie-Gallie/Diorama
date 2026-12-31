@@ -3,22 +3,24 @@
 #   variants    how many patterns it has, in assets/blocks as stone_0.vox, stone_1.vox and so on. Which one
 #               a block is drawn with comes from where it is. 1 if left out
 #   solid       whether it stops whoever walks into it. true if left out
+#   random_turn whether each is turned some way that comes from where it is, for ground that should not line up.
+#               Whatever places it then has no say in that. false if left out
 #
 # tools/generate_blocks.py draws the patterns, and has to be told about a new block too
 
-grass         = { variants = 4 }
-grass_lush    = { variants = 4 }
-grass_dry     = { variants = 4 }
-grass_moss    = { variants = 4 }
-grass_flowers = { variants = 4 }
-dirt          = { variants = 4 }
-gravel        = { variants = 4 }
-rock          = { variants = 4 }
-rock_pale     = { variants = 4 }
-rock_dark     = { variants = 4 }
-rock_moss     = { variants = 4 }
-stone         = { variants = 4 }
-path          = { variants = 4 }
+grass         = { variants = 4, random_turn = true }
+grass_lush    = { variants = 4, random_turn = true }
+grass_dry     = { variants = 4, random_turn = true }
+grass_moss    = { variants = 4, random_turn = true }
+grass_flowers = { variants = 4, random_turn = true }
+dirt          = { variants = 4, random_turn = true }
+gravel        = { variants = 4, random_turn = true }
+rock          = { variants = 4, random_turn = true }
+rock_pale     = { variants = 4, random_turn = true }
+rock_dark     = { variants = 4, random_turn = true }
+rock_moss     = { variants = 4, random_turn = true }
+stone         = { variants = 4, random_turn = true }
+path          = { variants = 4, random_turn = true }
 wood          = { variants = 4 }
 leaf          = { variants = 4 }
 brick         = { variants = 4 }

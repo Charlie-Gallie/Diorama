@@ -2169,10 +2169,14 @@ namespace solar
 						}
 
 						const BlockLook& look = looks[type.value];
-						const uint32_t variant = HashBlock(cornerX + x, cornerY + y, cornerZ + z) % static_cast<uint32_t>(look.variantCount);
+						const uint32_t hash = HashBlock(cornerX + x, cornerY + y, cornerZ + z);
+						const uint32_t variant = hash % static_cast<uint32_t>(look.variantCount);
 						const uint32_t pattern = static_cast<uint32_t>(look.firstPattern) + variant;
 
-						out[blockIndex] = (pattern + 1) | (world::BlockOrientationOf(entry) << shader::gpuBlockOrientationShift);
+						// The top two bits, which the variant hardly depends on
+						const uint32_t orientation = look.hasRandomTurn ? hash >> 30 : world::BlockOrientationOf(entry);
+
+						out[blockIndex] = (pattern + 1) | (orientation << shader::gpuBlockOrientationShift);
 						top = std::max(top, y + 1);
 					}
 				}

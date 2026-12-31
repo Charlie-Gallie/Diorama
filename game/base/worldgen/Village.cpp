@@ -858,7 +858,7 @@ namespace
 			return std::nullopt;
 		}
 
-		return world::MakeBlock(inside < 1 + static_cast<int64_t>((hash >> 8) % 2u) ? types.gravel : types.path, static_cast<uint32_t>(hash >> 62));
+		return world::MakeBlock(inside < 1 + static_cast<int64_t>((hash >> 8) % 2u) ? types.gravel : types.path);
 	}
 }
 

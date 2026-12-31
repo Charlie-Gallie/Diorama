@@ -9,6 +9,7 @@
 #include "net/Connection.hpp"
 #include "solar/core/DVec3.hpp"
 #include "solar/player/Player.hpp"
+#include "world/ChunkBox.hpp"
 
 #include <cstdint>
 #include <span>
@@ -20,7 +21,7 @@
 namespace solar::net
 {
 	// Changed whenever a message is, so that two builds that would misunderstand each other say so instead
-	inline constexpr uint32_t protocolVersion = 1;
+	inline constexpr uint32_t protocolVersion = 2;
 
 	// --- To the server ---
 
@@ -31,6 +32,17 @@ namespace solar::net
 		static constexpr Lane lane = Lane::ORDERED;
 
 		uint32_t version = protocolVersion;
+
+		// How many chunks along each side it has room for
+		world::ChunkCoord viewSize;
+	};
+
+	// Everything the welcome named has been loaded. The world is only sent after this, since a lane of its own could
+	// otherwise bring some of it before the welcome that says what it means
+	struct Ready
+	{
+		static constexpr std::string_view name = "Ready";
+		static constexpr Lane lane = Lane::ORDERED;
 	};
 
 	// What the player asks for in one tick. In order rather than loose so that no press of a key is ever lost.
@@ -52,6 +64,16 @@ namespace solar::net
 		DVec3 position;
 	};
 
+	// Asks for the terrain around somewhere other than the player, as a camera flying by itself needs
+	struct Watch
+	{
+		static constexpr std::string_view name = "Watch";
+		static constexpr Lane lane = Lane::ORDERED;
+
+		bool isElsewhere = false;
+		DVec3 position;
+	};
+
 	// Asks for all of the terrain to be made again
 	struct RemakeTerrain
 	{
@@ -70,6 +92,15 @@ namespace solar::net
 
 	// --- To a client ---
 
+	// What a client has to know about a kind of block. What it looks like is in the client's own files
+	struct BlockKind
+	{
+		std::string name;
+		uint16_t variants = 0;
+		bool isSolid = true;
+		bool hasRandomTurn = false;
+	};
+
 	// The answer to Join. Nothing else is sent before it
 	struct Welcome
 	{
@@ -77,6 +108,9 @@ namespace solar::net
 		static constexpr Lane lane = Lane::ORDERED;
 
 		uint64_t tick = 0;
+
+		// Every kind of block but air, in the order of their numbers from 1. A block is a number everywhere else
+		std::vector<BlockKind> blocks;
 	};
 
 	// Why the server is about to close the connection, for the player to read
@@ -88,6 +122,32 @@ namespace solar::net
 		std::string reason;
 	};
 
+	// The chunks the client has from now on. It forgets the ones outside, and is sent those it lacks
+	struct TerrainArea
+	{
+		static constexpr std::string_view name = "Terrain area";
+		static constexpr Lane lane = Lane::TERRAIN;
+
+		world::ChunkBox box;
+
+		// How many chunks will follow. Only for showing how far along it is
+		uint32_t stillToCome = 0;
+	};
+
+	// Everything in one chunk, in the lane of the area it belongs to so that the two never pass each other
+	struct ChunkBlocks
+	{
+		static constexpr std::string_view name = "Chunk";
+		static constexpr Lane lane = Lane::TERRAIN;
+
+		world::ChunkCoord coord;
+
+		uint32_t stillToCome = 0;
+
+		// As world::PackChunk makes it
+		std::vector<uint8_t> packed;
+	};
+
 	struct Pong
 	{
 		static constexpr std::string_view name = "Pong";
@@ -97,8 +157,8 @@ namespace solar::net
 	};
 
 	// A message's place in its list is how it is told apart on the way
-	using ToServer = std::variant<Join, PlayerInput, Teleport, RemakeTerrain, Ping>;
-	using ToClient = std::variant<Welcome, Goodbye, Pong>;
+	using ToServer = std::variant<Join, Ready, PlayerInput, Teleport, Watch, RemakeTerrain, Ping>;
+	using ToClient = std::variant<Welcome, Goodbye, TerrainArea, ChunkBlocks, Pong>;
 
 	// Replaces what is in out_bytes
 	void Encode(const ToServer& in_message, std::vector<uint8_t>& out_bytes);

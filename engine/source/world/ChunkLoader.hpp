@@ -1,7 +1,10 @@
 #pragma once
 
 #include "solar/world/Block.hpp"
+#include "world/ChunkBox.hpp"
 
+#include <cstddef>
+#include <deque>
 #include <string_view>
 #include <vector>
 
@@ -14,25 +17,9 @@ namespace solar::world
 {
 	class Terrain;
 
-	// A box of whole chunks
-	struct ChunkBox
-	{
-		ChunkCoord min;
-		ChunkCoord size;
-
-		bool Contains(const ChunkCoord& in_chunk) const
-		{
-			return in_chunk.x >= min.x && in_chunk.x < min.x + size.x &&
-				in_chunk.y >= min.y && in_chunk.y < min.y + size.y &&
-				in_chunk.z >= min.z && in_chunk.z < min.z + size.z;
-		}
-
-		bool operator==(const ChunkBox&) const = default;
-	};
-
 	// The server's half of streaming terrain: has the generator make whatever chunks are wanted, nearest
 	// first, a few at a time so that nothing waits for it. It knows nothing of drawing, which is up to
-	// whoever asked for them.
+	// whoever asked for them, and has to be handed each one that is made.
 	//
 	// There is one box while there is one player
 	class ChunkLoader
@@ -50,13 +37,16 @@ namespace solar::world
 		// filling however slow a chunk is. in_generator is the module that answers OnGenerateChunk
 		void Load(std::string_view in_generator, ModuleRuntime& inout_modules, Terrain& inout_terrain);
 
-		// What has been loaded since this was last asked, in that order
-		std::vector<ChunkCoord> TakeLoaded();
+		const ChunkBox& GetBox() const { return box; }
 
-		int GetPendingCount() const { return static_cast<int>(pending.size()); }
+		// The next of the chunks that have been loaded but not handed on yet, at most in_most of them
+		std::vector<ChunkCoord> TakeLoaded(size_t in_most);
 
-		// Whether most of the box is missing, so filling it matters more than a steady frame rate
-		bool IsFillingAll() const { return isFillingAll; }
+		// Has every chunk there already is handed on again, nearest first, for somebody who has none of them
+		void HandOnAll(const Terrain& in_terrain);
+
+		// How many chunks are still to be handed on, whether or not they have been made
+		size_t GetWaitingCount() const { return pending.size() + loaded.size(); }
 
 	private:
 		// Empty until something is wanted
@@ -66,8 +56,11 @@ namespace solar::world
 		// Chunks still to make, furthest first so the nearest is taken off the back
 		std::vector<ChunkCoord> pending;
 		bool needsSort = false;
+
+		// Whether most of the box is missing, so filling it matters more than a steady frame rate
 		bool isFillingAll = false;
 
-		std::vector<ChunkCoord> loaded;
+		// Made but not handed on yet, in the order they will be. Each is in here once at most
+		std::deque<ChunkCoord> loaded;
 	};
 }

@@ -26,21 +26,6 @@ namespace solar::world
 
 			return x * x + y * y + z * z;
 		}
-
-		template <typename Function>
-		void ForEachIn(const ChunkBox& in_box, Function&& in_function)
-		{
-			for (int64_t z = in_box.min.z; z < in_box.min.z + in_box.size.z; ++z)
-			{
-				for (int64_t y = in_box.min.y; y < in_box.min.y + in_box.size.y; ++y)
-				{
-					for (int64_t x = in_box.min.x; x < in_box.min.x + in_box.size.x; ++x)
-					{
-						in_function(ChunkCoord{ x, y, z });
-					}
-				}
-			}
-		}
 	}
 
 	void ChunkLoader::SetWanted(const ChunkBox& in_box, const ChunkCoord& in_centre, Terrain& inout_terrain)
@@ -77,7 +62,7 @@ namespace solar::world
 		});
 
 		// A jump far enough that most of the box is new counts too
-		isFillingAll = isFillingAll || static_cast<int64_t>(pending.size()) * 2 >= box.size.x * box.size.y * box.size.z;
+		isFillingAll = isFillingAll || static_cast<int64_t>(pending.size()) * 2 >= box.GetCount();
 	}
 
 	void ChunkLoader::ReloadAll()
@@ -123,7 +108,11 @@ namespace solar::world
 			}
 
 			pending.pop_back();
-			loaded.push_back(chunk);
+
+			if (std::find(loaded.begin(), loaded.end(), chunk) == loaded.end())
+			{
+				loaded.push_back(chunk);
+			}
 
 			if (std::chrono::steady_clock::now() - start >= budget)
 			{
@@ -134,8 +123,30 @@ namespace solar::world
 		isFillingAll = isFillingAll && pending.empty() == false;
 	}
 
-	std::vector<ChunkCoord> ChunkLoader::TakeLoaded()
+	std::vector<ChunkCoord> ChunkLoader::TakeLoaded(size_t in_most)
 	{
-		return std::exchange(loaded, {});
+		const auto end = loaded.begin() + static_cast<std::ptrdiff_t>(std::min(in_most, loaded.size()));
+		std::vector<ChunkCoord> taken(loaded.begin(), end);
+		loaded.erase(loaded.begin(), end);
+
+		return taken;
+	}
+
+	void ChunkLoader::HandOnAll(const Terrain& in_terrain)
+	{
+		loaded.clear();
+
+		ForEachIn(box, [&](const ChunkCoord& in_chunk)
+		{
+			if (in_terrain.HasChunk(in_chunk))
+			{
+				loaded.push_back(in_chunk);
+			}
+		});
+
+		std::sort(loaded.begin(), loaded.end(), [this](const ChunkCoord& in_a, const ChunkCoord& in_b)
+		{
+			return DistanceSquared(in_a, centre) < DistanceSquared(in_b, centre);
+		});
 	}
 }

@@ -1,6 +1,7 @@
 #include "net/LoopbackLink.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <utility>
 
 namespace solar::net
@@ -40,10 +41,11 @@ namespace solar::net
 			arrival += ping + link.Random() * unevenness;
 		}
 
-		if (in_lane == Lane::ORDERED)
+		if (in_lane != Lane::LOOSE)
 		{
-			arrival = std::max(arrival, other->lastOrderedArrival);
-			other->lastOrderedArrival = arrival;
+			double& lastArrival = other->lastArrivals[static_cast<size_t>(in_lane)];
+			arrival = std::max(arrival, lastArrival);
+			lastArrival = arrival;
 		}
 
 		// After any arriving at the same moment, which keeps them in the order they were sent

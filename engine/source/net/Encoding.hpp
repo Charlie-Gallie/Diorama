@@ -10,8 +10,10 @@
 
 #include <boost/pfr.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <span>
@@ -21,6 +23,12 @@
 
 namespace solar::net
 {
+	template <typename T>
+	inline constexpr bool isList = false;
+
+	template <typename T>
+	inline constexpr bool isList<std::vector<T>> = true;
+
 	static_assert(std::endian::native == std::endian::little, "Numbers are copied as they are, so a big endian machine needs them turned round");
 
 	template <typename T>
@@ -45,6 +53,22 @@ namespace solar::net
 		{
 			Write(static_cast<uint32_t>(in_value.size()), inout_bytes);
 			inout_bytes.insert(inout_bytes.end(), in_value.begin(), in_value.end());
+		}
+		else if constexpr (isList<T>)
+		{
+			Write(static_cast<uint32_t>(in_value.size()), inout_bytes);
+
+			if constexpr (std::is_same_v<T, std::vector<uint8_t>>)
+			{
+				inout_bytes.insert(inout_bytes.end(), in_value.begin(), in_value.end());
+			}
+			else
+			{
+				for (const auto& item : in_value)
+				{
+					Write(item, inout_bytes);
+				}
+			}
 		}
 		else
 		{
@@ -115,6 +139,29 @@ namespace solar::net
 			out_value.assign(reinterpret_cast<const char*>(inout_bytes.data()), length);
 			inout_bytes = inout_bytes.subspan(length);
 			return true;
+		}
+		else if constexpr (isList<T>)
+		{
+			uint32_t count = 0;
+
+			// Nothing takes less than a byte, so more than are left is a lie, and not worth making room for
+			if (Read(inout_bytes, count) == false || count > inout_bytes.size())
+			{
+				return false;
+			}
+
+			if constexpr (std::is_same_v<T, std::vector<uint8_t>>)
+			{
+				out_value.assign(inout_bytes.begin(), inout_bytes.begin() + static_cast<std::ptrdiff_t>(count));
+				inout_bytes = inout_bytes.subspan(count);
+				return true;
+			}
+			else
+			{
+				out_value.clear();
+				out_value.resize(count);
+				return std::all_of(out_value.begin(), out_value.end(), [&](auto& inout_item) { return Read(inout_bytes, inout_item); });
+			}
 		}
 		else
 		{

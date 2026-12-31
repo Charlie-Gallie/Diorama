@@ -23,7 +23,7 @@ namespace solar
 		{
 			const world::BlockDefinition& definition = in_blockTypes.Get({ static_cast<uint16_t>(type) });
 
-			looks.push_back({ .firstPattern = patternCount, .variantCount = definition.variants });
+			looks.push_back({ .firstPattern = patternCount, .variantCount = definition.variants, .hasRandomTurn = definition.hasRandomTurn });
 			patternCount += definition.variants;
 		}
 

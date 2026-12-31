@@ -9,6 +9,9 @@
 
 namespace solar::world
 {
+	// Far more than anyone would draw, and few enough that a slip of the keyboard is caught
+	inline constexpr int mostBlockVariants = 256;
+
 	// What a package says about one kind of block
 	struct BlockDefinition
 	{
@@ -24,7 +27,14 @@ namespace solar::world
 
 		// Whether it stops whatever walks into it
 		bool isSolid = true;
+
+		// Whether each is drawn turned some way that comes from where it is, so that a field of them does not line up.
+		// Which way it was placed is then ignored
+		bool hasRandomTurn = false;
 	};
+
+	// "game/base/assets/blocks/stone" for "base:stone". Empty for a name that no block could have
+	std::string PatternPathOf(std::string_view in_name);
 
 	// Every kind of block there is this session, and the number each one has. All of a server's worlds
 	// share one, so a number means the same block everywhere

@@ -146,7 +146,7 @@ namespace solar
 			.loss = static_cast<float>(options.loss),
 		};
 
-		// The client reads the server's world, so it is declared after and goes first
+		// The client reads the server's entities, so it is declared after and goes first
 		Server server;
 		Client client;
 
@@ -221,11 +221,10 @@ namespace solar
 				accumulator -= fixedDeltaTime;
 			}
 
-			// After the ticks, so that an answer is read in the frame it was asked for
-			client.ReadMessages();
-
-			client.FollowTerrain();
 			server.LoadChunks();
+
+			// After both, so that whatever the server says is read in the frame it was said
+			client.ReadMessages();
 			client.UpdateTerrain();
 
 			// Nothing can be drawn, so rather than spin, sleep until the next tick is due. The server still

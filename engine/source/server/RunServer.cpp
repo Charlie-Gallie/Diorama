@@ -20,10 +20,6 @@ namespace solar
 		constexpr std::string_view seedArgument = "--seed=";
 		constexpr std::string_view ticksArgument = "--ticks=";
 
-		// Kept loaded around the origin, where players start. Everything else is loaded around whoever is
-		// there, and nobody can join yet
-		constexpr world::ChunkBox spawnBox = { .min = { -4, -2, -4 }, .size = { 8, 4, 8 } };
-
 		// This far behind it gives up on catching up, as a long stall would otherwise be followed by a burst
 		// of ticks that takes even longer
 		constexpr std::chrono::milliseconds furthestBehind{ 250 };
@@ -64,7 +60,6 @@ namespace solar
 		std::signal(SIGINT, [](int) { wantsToStop = true; });
 		std::signal(SIGTERM, [](int) { wantsToStop = true; });
 
-		server.SetWantedChunks(spawnBox, {});
 		SOLAR_LOG_INFO(CORE, "The server is running. Ctrl+C stops it");
 
 		const auto tickLength = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(world::tickSeconds));
@@ -74,9 +69,6 @@ namespace solar
 		{
 			server.Tick();
 			server.LoadChunks();
-
-			// Nobody is there to be sent them
-			(void)server.TakeLoadedChunks();
 
 			nextTick += tickLength;
 

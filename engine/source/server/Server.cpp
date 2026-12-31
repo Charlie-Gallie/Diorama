@@ -1,8 +1,11 @@
 #include "server/Server.hpp"
 
 #include "solar/core/Log.hpp"
+#include "world/ChunkBox.hpp"
+#include "world/ChunkPacking.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <type_traits>
@@ -14,7 +17,18 @@ namespace solar
 	namespace
 	{
 		// Further out than anybody could go, and still small enough for every sum done with a position
-		constexpr double furthestPosition = 1.0e12;
+		constexpr double furthestPosition = 1.0e8;
+
+		// Kept loaded around the origin, where players start, while nobody is there
+		constexpr world::ChunkBox spawnBox = { .min = { -4, -2, -4 }, .size = { 8, 4, 8 } };
+
+		// The terrain a player can be given, in chunks along each side. Seeing further is an advantage, so the most is up to
+		// the server whatever a client has room for. Less than the least and it could not be kept around them
+		constexpr world::ChunkCoord mostView = { 16, 4, 16 };
+		constexpr int64_t leastView = 4;
+
+		// How many chunks are sent at a time, which takes up to about a tenth of a millisecond each
+		constexpr size_t mostChunksSent = 32;
 
 		bool IsInWorld(const DVec3& in_position)
 		{
@@ -73,11 +87,6 @@ namespace solar
 		++world.tick;
 	}
 
-	void Server::SetWantedChunks(const world::ChunkBox& in_box, const world::ChunkCoord& in_centre)
-	{
-		chunks.SetWanted(in_box, in_centre, world.terrain);
-	}
-
 	void Server::LoadChunks()
 	{
 		const uint64_t build = modules.GetBuildCount(generator);
@@ -88,7 +97,69 @@ namespace solar
 			chunks.ReloadAll();
 		}
 
+		if (hasJoined)
+		{
+			const DVec3 focus = GetTerrainFocus();
+			chunks.SetWanted(world::FollowWithBox(chunks.GetBox(), viewSize, focus), world::ChunkOf(focus), world.terrain);
+		}
+		else
+		{
+			chunks.SetWanted(spawnBox, {}, world.terrain);
+		}
+
 		chunks.Load(generator, modules, world.terrain);
+		SendChunks();
+	}
+
+	DVec3 Server::GetTerrainFocus() const
+	{
+		DVec3 focus = { 0.0, 0.0, 0.0 };
+
+		if (watched)
+		{
+			focus = *watched;
+		}
+		else if (world.entities.IsAlive(player.controlled))
+		{
+			focus = world.entities.GetTransform(player.controlled).position;
+		}
+
+		// A module can put a player anywhere at all
+		return {
+			std::clamp(focus.x, -furthestPosition, furthestPosition),
+			std::clamp(focus.y, -furthestPosition, furthestPosition),
+			std::clamp(focus.z, -furthestPosition, furthestPosition),
+		};
+	}
+
+	void Server::SendChunks()
+	{
+		if (isReady == false)
+		{
+			return;
+		}
+
+		if (chunks.GetBox() != sentArea)
+		{
+			sentArea = chunks.GetBox();
+			client.Send(net::TerrainArea{ .box = sentArea, .stillToCome = static_cast<uint32_t>(chunks.GetWaitingCount()) });
+		}
+
+		// A chunk that is all air is not kept
+		static const std::array<world::BlockEntry, world::chunkBlockCount> air{};
+
+		const std::vector<world::ChunkCoord> taken = chunks.TakeLoaded(mostChunksSent);
+
+		for (size_t index = 0; index < taken.size(); ++index)
+		{
+			const world::Chunk* const chunk = world.terrain.FindChunk(taken[index]);
+
+			net::ChunkBlocks message;
+			message.coord = taken[index];
+			message.stillToCome = static_cast<uint32_t>(chunks.GetWaitingCount() + taken.size() - index - 1);
+			world::PackChunk(chunk != nullptr ? chunk->blocks : air, message.packed);
+			client.Send(std::move(message));
+		}
 	}
 
 	void Server::ReadMessages()
@@ -120,9 +191,47 @@ namespace solar
 			return;
 		}
 
+		if (std::min({ in_message.viewSize.x, in_message.viewSize.y, in_message.viewSize.z }) < leastView)
+		{
+			Disconnect("Your game has room for too little terrain");
+			return;
+		}
+
 		hasJoined = true;
-		client.Send(net::Welcome{ .tick = world.tick });
+		viewSize = {
+			std::min(in_message.viewSize.x, mostView.x),
+			std::min(in_message.viewSize.y, mostView.y),
+			std::min(in_message.viewSize.z, mostView.z),
+		};
+
+		net::Welcome welcome{ .tick = world.tick };
+
+		for (int type = 1; type < blockTypes.GetCount(); ++type)
+		{
+			const world::BlockDefinition& block = blockTypes.Get({ static_cast<uint16_t>(type) });
+
+			welcome.blocks.push_back({
+				.name = block.name,
+				.variants = static_cast<uint16_t>(block.variants),
+				.isSolid = block.isSolid,
+				.hasRandomTurn = block.hasRandomTurn,
+			});
+		}
+
+		client.Send(std::move(welcome));
 		SOLAR_LOG_INFO(NETWORK, "A player has joined");
+	}
+
+	void Server::Handle(const net::Ready&)
+	{
+		if (isReady)
+		{
+			return;
+		}
+
+		isReady = true;
+		sentArea = {};
+		chunks.HandOnAll(world.terrain);
 	}
 
 	void Server::Handle(const net::PlayerInput& in_message)
@@ -149,6 +258,16 @@ namespace solar
 		world.entities.Teleport(player.controlled, { .position = in_message.position, .rotation = world.entities.GetTransform(player.controlled).rotation });
 	}
 
+	void Server::Handle(const net::Watch& in_message)
+	{
+		watched.reset();
+
+		if (in_message.isElsewhere && IsInWorld(in_message.position))
+		{
+			watched = in_message.position;
+		}
+	}
+
 	void Server::Handle(const net::RemakeTerrain&)
 	{
 		chunks.ReloadAll();
@@ -168,6 +287,8 @@ namespace solar
 		// Whatever else it sent is never read
 		client = {};
 		hasJoined = false;
+		isReady = false;
+		watched.reset();
 		player.input = {};
 	}
 }
