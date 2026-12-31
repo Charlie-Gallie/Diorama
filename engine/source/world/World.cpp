@@ -1,5 +1,6 @@
 #include "solar/world/World.hpp"
 
+#include "solar/core/Assert.hpp"
 #include "solar/core/Log.hpp"
 #include "world/CallContext.hpp"
 #include "world/CharacterMotor.hpp"
@@ -14,7 +15,10 @@ namespace solar::world
 	{
 		WorldState& World()
 		{
-			return *GetCallContext().world;
+			const CallContext& context = GetCallContext();
+			SOLAR_ASSERT(context.generator == nullptr, "A module that makes terrain can do nothing else to the world");
+
+			return *context.world;
 		}
 	}
 
@@ -90,7 +94,7 @@ namespace solar::world
 
 	BlockType FindBlockType(std::string_view in_name)
 	{
-		const BlockType type = World().terrain.GetBlockTypes().Find(in_name);
+		const BlockType type = GetCallContext().world->terrain.GetBlockTypes().Find(in_name);
 
 		if (type == airBlock && in_name != "air")
 		{
@@ -109,8 +113,20 @@ namespace solar::world
 			return;
 		}
 
-		WorldState& world = World();
-		const BlockTypes& blockTypes = world.terrain.GetBlockTypes();
+		const CallContext& context = GetCallContext();
+		GeneratorCall* const generator = context.generator;
+
+		if (generator != nullptr && generator->wanted != in_coord)
+		{
+			if (generator->build.hasSetOtherChunk.exchange(true) == false)
+			{
+				SOLAR_LOG_WARN(WORLD, "{} set chunk {} {} {}, which is not the one it was asked for. That and any others like it are ignored. This is only said once", generator->build.name, in_coord.x, in_coord.y, in_coord.z);
+			}
+
+			return;
+		}
+
+		const BlockTypes& blockTypes = context.world->terrain.GetBlockTypes();
 
 		// Most blocks are the same as the one before, so only looking when they are not is several times faster
 		const auto isBad = [&blockTypes, lastGood = MakeBlock(airBlock)](BlockEntry in_entry) mutable
@@ -126,31 +142,43 @@ namespace solar::world
 			return isGood == false;
 		};
 
+		const auto set = [&](std::span<const BlockEntry> in_goodBlocks)
+		{
+			if (generator != nullptr)
+			{
+				std::copy(in_goodBlocks.begin(), in_goodBlocks.end(), generator->blocks.begin());
+			}
+			else
+			{
+				World().terrain.SetChunk(in_coord, in_goodBlocks);
+			}
+		};
+
 		const auto firstBad = std::find_if(in_blocks.begin(), in_blocks.end(), isBad);
 
 		if (firstBad == in_blocks.end())
 		{
-			world.terrain.SetChunk(in_coord, in_blocks);
+			set(in_blocks);
 			return;
 		}
 
 		// Only those become air, as somebody could fall through a whole chunk that was missing
-		if (const OwnerId owner = GetCallContext().owner; world.settersOfBadBlocks.insert(owner).second)
+		if (generator != nullptr ? generator->build.hasSetBadBlocks.exchange(true) == false : World().settersOfBadBlocks.insert(context.owner).second)
 		{
 			SOLAR_LOG_WARN(
 				WORLD,
 				"{} set block {} of chunk {} {} {} to 0x{:x}, which is not a block. It and any others like it are air. This is only said once",
-				world.entities.GetOwnerName(owner), firstBad - in_blocks.begin(), in_coord.x, in_coord.y, in_coord.z, firstBad->value
+				generator != nullptr ? generator->build.name : World().entities.GetOwnerName(context.owner), firstBad - in_blocks.begin(), in_coord.x, in_coord.y, in_coord.z, firstBad->value
 			);
 		}
 
 		std::vector<BlockEntry> blocks(in_blocks.begin(), in_blocks.end());
 		std::replace_if(blocks.begin(), blocks.end(), isBad, MakeBlock(airBlock));
-		world.terrain.SetChunk(in_coord, blocks);
+		set(blocks);
 	}
 
 	uint64_t GetSeed()
 	{
-		return World().seed;
+		return GetCallContext().world->seed;
 	}
 }

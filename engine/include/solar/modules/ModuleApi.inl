@@ -5,10 +5,13 @@
 // as engine code does. If a line is missing, the module refuses to load and the log says which line
 // to add. A type that cannot cross yet is a compile error pointing at the line that uses it.
 //
-// Not an ordinary header, which is why it has no #pragma once: a file defines SOLAR_API, includes
-// this and undefines it again, and each line becomes whatever that file needs
+// Not an ordinary header, which is why it has no #pragma once: a file defines both, includes
+// this and undefines them again, and each line becomes whatever that file needs
 
-SOLAR_API(solar::log::Write)
+// SOLAR_API_ANYWHERE is for the few that a module making terrain can call too. Those run on several threads
+// while the game goes on, so they can only use what never changes or looks after itself
+
+SOLAR_API_ANYWHERE(solar::log::Write)
 
 SOLAR_API(solar::world::Spawn)
 SOLAR_API(solar::world::Destroy)
@@ -20,9 +23,9 @@ SOLAR_API(solar::world::SetModel)
 SOLAR_API(solar::world::MoveCharacter)
 SOLAR_API(solar::world::FindGround)
 
-SOLAR_API(solar::world::FindBlockType)
-SOLAR_API(solar::world::SetChunk)
-SOLAR_API(solar::world::GetSeed)
+SOLAR_API_ANYWHERE(solar::world::FindBlockType)
+SOLAR_API_ANYWHERE(solar::world::SetChunk)
+SOLAR_API_ANYWHERE(solar::world::GetSeed)
 
 SOLAR_API(solar::player::GetInput)
 SOLAR_API(solar::player::SetControlled)

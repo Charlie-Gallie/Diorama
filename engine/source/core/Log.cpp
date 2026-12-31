@@ -1,5 +1,7 @@
 #include "solar/core/Log.hpp"
 
+#include "core/LogMute.hpp"
+
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/ringbuffer_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
@@ -59,6 +61,9 @@ namespace solar::log
 			return fileNames.insert(std::move(name)).first->c_str();
 		}
 
+		// How many MuteScopes there are on this thread
+		thread_local int muteCount = 0;
+
 		constexpr const char* CategoryName(Category in_category)
 		{
 			switch (in_category)
@@ -111,6 +116,16 @@ namespace solar::log
 
 			return spdlog::level::info;
 		}
+	}
+
+	MuteScope::MuteScope()
+	{
+		++muteCount;
+	}
+
+	MuteScope::~MuteScope()
+	{
+		--muteCount;
 	}
 
 	void Initialize()
@@ -184,9 +199,9 @@ namespace solar::log
 	{
 		auto& logger = loggers[static_cast<size_t>(in_category)];
 
-		if (logger == nullptr)
+		if (logger == nullptr || muteCount > 0)
 		{
-			return; // Logged before Initialize, or after Shutdown.
+			return; // Logged before Initialize, after Shutdown or while muted.
 		}
 
 		const spdlog::source_loc sourceLocation{

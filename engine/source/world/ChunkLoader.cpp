@@ -1,11 +1,7 @@
 #include "world/ChunkLoader.hpp"
 
-#include "modules/ModuleRuntime.hpp"
-#include "world/Terrain.hpp"
-
 #include <algorithm>
-#include <array>
-#include <chrono>
+#include <iterator>
 #include <tuple>
 #include <utility>
 
@@ -13,12 +9,6 @@ namespace solar::world
 {
 	namespace
 	{
-		// How long one call may spend making chunks, and the same while most of the box is missing. The client
-		// has a budget of its own for putting them on the GPU, which costs about twice as much. This is a little
-		// more than it needs to keep up with that, so that the client is never the one left waiting
-		constexpr double budgetMilliseconds = 1.6;
-		constexpr double fillAllBudgetMilliseconds = 7.0;
-
 		// Which of two chunks comes first: a column at a time, as most generators work out something for a whole column and can
 		// then use it for every chunk in it. The nearest column first, and the nearest chunk first within one
 		bool ComesBefore(const ChunkCoord& in_a, const ChunkCoord& in_b, const ChunkCoord& in_centre)
@@ -51,7 +41,7 @@ namespace solar::world
 
 		const auto hasLeft = [this](const ChunkCoord& in_chunk) { return box.Contains(in_chunk) == false; };
 		std::erase_if(pending, hasLeft);
-		std::erase_if(loaded, hasLeft);
+		std::erase_if(loaded, [&](const LoadedChunk& in_loaded) { return hasLeft(in_loaded.coord); });
 
 		ForEachIn(before, [&](const ChunkCoord& in_chunk)
 		{
@@ -63,30 +53,59 @@ namespace solar::world
 
 		ForEachIn(box, [&](const ChunkCoord& in_chunk)
 		{
-			if (before.Contains(in_chunk) == false)
+			// One that was asked for before it left the box is still on its way
+			if (before.Contains(in_chunk) == false && asked.contains(in_chunk) == false)
 			{
 				pending.push_back(in_chunk);
 				needsSort = true;
 			}
 		});
+	}
 
-		// A jump far enough that most of the box is new counts too
-		isFillingAll = isFillingAll || static_cast<int64_t>(pending.size()) * 2 >= box.GetCount();
+	void ChunkLoader::SetGenerators(std::vector<std::unique_ptr<ModuleGenerator>> in_generators)
+	{
+		generator.SetGenerators(std::move(in_generators));
+		ReloadAll();
 	}
 
 	void ChunkLoader::ReloadAll()
 	{
+		generator.Cancel();
+		asked.clear();
+
 		pending.clear();
 		ForEachIn(box, [this](const ChunkCoord& in_chunk) { pending.push_back(in_chunk); });
 
 		needsSort = true;
-		isFillingAll = pending.empty() == false;
 	}
 
-	void ChunkLoader::Load(std::string_view in_generator, ModuleRuntime& inout_modules, Terrain& inout_terrain)
+	void ChunkLoader::Load(Terrain& inout_terrain)
 	{
-		// Whatever a generator says nothing about is air
-		static const std::array<BlockEntry, chunkBlockCount> air{};
+		for (MadeChunk& chunk : generator.Take())
+		{
+			asked.erase(chunk.coord);
+
+			if (box.Contains(chunk.coord) == false)
+			{
+				continue;
+			}
+
+			inout_terrain.SetChunk(chunk.coord, *chunk.blocks);
+
+			const Chunk* const set = inout_terrain.FindChunk(chunk.coord);
+			LoadedChunk now{ .coord = chunk.coord, .packed = std::move(chunk.packed), .revision = set != nullptr ? set->revision : 0 };
+
+			const auto before = std::find_if(loaded.begin(), loaded.end(), [&](const LoadedChunk& in_loaded) { return in_loaded.coord == now.coord; });
+
+			if (before != loaded.end())
+			{
+				*before = std::move(now);
+			}
+			else
+			{
+				loaded.push_back(std::move(now));
+			}
+		}
 
 		if (needsSort)
 		{
@@ -98,44 +117,25 @@ namespace solar::world
 			needsSort = false;
 		}
 
-		const auto start = std::chrono::steady_clock::now();
-		const std::chrono::duration<double, std::milli> budget(isFillingAll ? fillAllBudgetMilliseconds : budgetMilliseconds);
-
-		while (pending.empty() == false)
+		for (size_t room = generator.GetRoom(); room > 0 && pending.empty() == false; --room)
 		{
-			const ChunkCoord chunk = pending.back();
+			std::vector<ChunkCoord> column;
 
-			// A generator that is not running, or has stopped, leaves the chunk waiting for the next build
-			if (inout_modules.GenerateChunk(in_generator, chunk) != Error::NONE)
+			while (pending.empty() == false && (column.empty() || (pending.back().x == column.front().x && pending.back().z == column.front().z)))
 			{
-				return;
+				column.push_back(pending.back());
+				asked.insert(pending.back());
+				pending.pop_back();
 			}
 
-			if (inout_terrain.HasChunk(chunk) == false)
-			{
-				inout_terrain.SetChunk(chunk, air);
-			}
-
-			pending.pop_back();
-
-			if (std::find(loaded.begin(), loaded.end(), chunk) == loaded.end())
-			{
-				loaded.push_back(chunk);
-			}
-
-			if (std::chrono::steady_clock::now() - start >= budget)
-			{
-				break;
-			}
+			generator.Make(std::move(column));
 		}
-
-		isFillingAll = isFillingAll && pending.empty() == false;
 	}
 
-	std::vector<ChunkCoord> ChunkLoader::TakeLoaded(size_t in_most)
+	std::vector<LoadedChunk> ChunkLoader::TakeLoaded(size_t in_most)
 	{
 		const auto end = loaded.begin() + static_cast<std::ptrdiff_t>(std::min(in_most, loaded.size()));
-		std::vector<ChunkCoord> taken(loaded.begin(), end);
+		std::vector<LoadedChunk> taken(std::make_move_iterator(loaded.begin()), std::make_move_iterator(end));
 		loaded.erase(loaded.begin(), end);
 
 		return taken;
@@ -149,13 +149,20 @@ namespace solar::world
 		{
 			if (in_terrain.HasChunk(in_chunk))
 			{
-				loaded.push_back(in_chunk);
+				loaded.push_back({ .coord = in_chunk });
 			}
 		});
 
-		std::sort(loaded.begin(), loaded.end(), [this](const ChunkCoord& in_a, const ChunkCoord& in_b)
+		std::sort(loaded.begin(), loaded.end(), [this](const LoadedChunk& in_a, const LoadedChunk& in_b)
 		{
-			return ComesBefore(in_a, in_b, centre);
+			return ComesBefore(in_a.coord, in_b.coord, centre);
 		});
+	}
+
+	size_t ChunkLoader::GetWaitingCount() const
+	{
+		const auto isWanted = [this](const ChunkCoord& in_chunk) { return box.Contains(in_chunk); };
+
+		return pending.size() + loaded.size() + static_cast<size_t>(std::count_if(asked.begin(), asked.end(), isWanted));
 	}
 }

@@ -40,7 +40,7 @@ namespace solar
 		// One step of the simulation, world::tickSeconds long, starting with whatever has arrived
 		void Tick();
 
-		// Makes some of the chunks that are missing around the player and sends them. Kept apart from Tick, as ticks run
+		// Sees to it that the chunks missing around the player are made, and sends those that have been. Kept apart from Tick, as ticks run
 		// several at a time to catch up and terrain can wait. Called once a frame beside a client, and once a tick without one
 		void LoadChunks();
 
@@ -78,6 +78,9 @@ namespace solar
 		bool isReady = false;
 		world::ChunkCoord viewSize;
 		world::ChunkBox sentArea;
+
+		// Whether most of its terrain was missing, and some of it still is
+		bool isFilling = false;
 
 		// The last tick it is known to have heard about every entity in
 		uint64_t knownTick = 0;

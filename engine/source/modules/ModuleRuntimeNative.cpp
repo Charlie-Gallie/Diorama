@@ -10,8 +10,10 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // Modules built as native libraries rather than WebAssembly, so the debugger can step through them like
@@ -27,6 +29,31 @@ namespace solar
 	{
 		using EntryFunc = void (*)();
 		using GenerateChunkFunc = void (*)(int64_t, int64_t, int64_t);
+
+		class NativeGenerator final : public ModuleGenerator
+		{
+		public:
+			NativeGenerator(GenerateChunkFunc in_function, world::WorldState& in_world, std::shared_ptr<world::GeneratorBuild> in_build) :
+				function(in_function),
+				world(in_world),
+				build(std::move(in_build))
+			{
+			}
+
+			Error Generate(const world::ChunkCoord& in_coord, std::span<world::BlockEntry> out_blocks) override
+			{
+				world::GeneratorCall call{ .build = *build, .wanted = in_coord, .blocks = out_blocks };
+				world::CallScope scope({ .world = &world, .generator = &call });
+				function(in_coord.x, in_coord.y, in_coord.z);
+
+				return Error::NONE;
+			}
+
+		private:
+			GenerateChunkFunc function = nullptr;
+			world::WorldState& world;
+			std::shared_ptr<world::GeneratorBuild> build;
+		};
 	}
 
 	struct ModuleRuntime::State
@@ -49,7 +76,11 @@ namespace solar
 
 			SDL_SharedObject* library = nullptr;
 			EntryFunc onTick = nullptr;
-			GenerateChunkFunc onGenerateChunk = nullptr;
+
+			// For a module that makes terrain, until it is taken. Only ever one, as a library's globals are shared by the whole
+			// process and two threads would be using the same ones
+			std::unique_ptr<ModuleGenerator> generator;
+
 			world::OwnerId owner = world::engineOwner;
 			std::string name;
 			std::string fileName;
@@ -125,10 +156,30 @@ namespace solar
 		// Either may be left out, as with a .wasm. SDL logs nothing for a missing one, so it is not an error
 		const EntryFunc onInit = reinterpret_cast<EntryFunc>(SDL_LoadFunction(module.library, "OnInit"));
 		module.onTick = reinterpret_cast<EntryFunc>(SDL_LoadFunction(module.library, "OnTick"));
-		module.onGenerateChunk = reinterpret_cast<GenerateChunkFunc>(SDL_LoadFunction(module.library, "OnGenerateChunk"));
+		const GenerateChunkFunc onGenerateChunk = reinterpret_cast<GenerateChunkFunc>(SDL_LoadFunction(module.library, "OnGenerateChunk"));
+
+		const auto build = std::make_shared<world::GeneratorBuild>();
+		build->name = module.fileName;
+
+		world::CallContext context = state->ContextFor(module.owner);
+		world::GeneratorCall call{ .build = *build };
+
+		if (onGenerateChunk != nullptr)
+		{
+			if (module.onTick != nullptr)
+			{
+				SOLAR_LOG_ERR(MODULES, "{} has both OnGenerateChunk and OnTick. A module that makes terrain runs beside the game rather than in it, so move OnTick to another module", module.fileName);
+				module.onTick = nullptr;
+				return Error::INVALID_DATA;
+			}
+
+			context = { .world = state->world, .generator = &call };
+			module.generator = std::make_unique<NativeGenerator>(onGenerateChunk, *state->world, build);
+		}
 
 		if (onInit != nullptr)
 		{
+			world::CallScope initScope(context);
 			onInit();
 		}
 
@@ -151,21 +202,19 @@ namespace solar
 		}
 	}
 
-	Error ModuleRuntime::GenerateChunk(std::string_view in_module, const world::ChunkCoord& in_coord)
+	std::vector<std::unique_ptr<ModuleGenerator>> ModuleRuntime::TakeGenerators(std::string_view in_module)
 	{
-		SOLAR_ASSERT(state != nullptr, "GenerateChunk called before Initialize");
+		SOLAR_ASSERT(state != nullptr, "TakeGenerators called before Initialize");
 
-		State::Module* module = state->Find(in_module);
+		State::Module* const module = state->Find(in_module);
+		std::vector<std::unique_ptr<ModuleGenerator>> generators;
 
-		if (module == nullptr || module->onGenerateChunk == nullptr)
+		if (module != nullptr && module->generator != nullptr)
 		{
-			return Error::MODULE_FAILURE;
+			generators.push_back(std::move(module->generator));
 		}
 
-		world::CallScope scope(state->ContextFor(module->owner));
-		module->onGenerateChunk(in_coord.x, in_coord.y, in_coord.z);
-
-		return Error::NONE;
+		return generators;
 	}
 
 	uint64_t ModuleRuntime::GetBuildCount(std::string_view in_module) const

@@ -29,6 +29,7 @@ target_sources(solar_engine PRIVATE
 	"source/world/CallContext.cpp"
 	"source/world/CharacterMotor.cpp"
 	"source/world/ChunkBox.cpp"
+	"source/world/ChunkGenerator.cpp"
 	"source/world/ChunkLoader.cpp"
 	"source/world/ChunkPacking.cpp"
 	"source/world/EntityStore.cpp"

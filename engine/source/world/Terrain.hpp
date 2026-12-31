@@ -10,6 +10,7 @@
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace solar::world
 {
@@ -82,11 +83,21 @@ namespace solar::world
 		}
 
 	private:
+		// Somewhere to put a chunk, with whatever blocks were last there
+		std::unique_ptr<Chunk> MakeChunk();
+
+		// Takes a chunk out, and keeps its memory for the next one
+		void DropChunk(const ChunkCoord& in_coord);
+
 		const BlockTypes& blockTypes;
 
 		// Behind pointers because a chunk is 128 KB and a rehash should not move them
 		std::unordered_map<ChunkCoord, std::unique_ptr<Chunk>, ChunkCoordHash> chunks;
 		std::unordered_set<ChunkCoord, ChunkCoordHash> airChunks;
+
+		// Memory from chunks that have gone. Walking drops and adds a whole side of the terrain at once, and handing that back to
+		// the system only to ask for it again took several milliseconds
+		std::vector<std::unique_ptr<Chunk>> spares;
 
 		uint64_t lastRevision = 0;
 	};

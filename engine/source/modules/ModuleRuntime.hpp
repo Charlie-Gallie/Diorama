@@ -1,12 +1,13 @@
 #pragma once
 
 #include "modules/ModuleBuilder.hpp"
+#include "modules/ModuleGenerator.hpp"
 #include "solar/core/Error.hpp"
-#include "solar/world/Block.hpp"
 
 #include <cstdint>
 #include <memory>
 #include <string_view>
+#include <vector>
 
 namespace solar::player
 {
@@ -47,9 +48,10 @@ namespace solar
 		// Calls every module's OnTick in the order they were loaded, then reloads any whose file has changed
 		void Tick();
 
-		// Asks a module for one chunk of terrain through its OnGenerateChunk. Fails if the module is not
-		// running, does not generate, or stops while generating
-		[[nodiscard]] Error GenerateChunk(std::string_view in_module, const world::ChunkCoord& in_coord);
+		// Hands over the copies of a module's latest build that answer OnGenerateChunk, to use on a thread each. A module that
+		// has that function is only ever used this way, and has no OnTick. None if it has not started, does not make terrain
+		// or they have been taken already
+		[[nodiscard]] std::vector<std::unique_ptr<ModuleGenerator>> TakeGenerators(std::string_view in_module);
 
 		// How many builds of a module have started, so a caller can tell when it has been replaced. 0
 		// until one has

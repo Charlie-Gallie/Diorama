@@ -33,8 +33,11 @@ extern "C"
 
 	// In the module generating the world, once for each chunk the engine needs, in whole chunks from the
 	// origin. It answers with world::SetChunk. Whatever it decides has to come from the seed and the
-	// chunk alone, because the engine asks for chunks in any order, asks again after a rebuild and will
-	// later ask from several threads at once
+	// chunk alone, because the engine asks for chunks in any order and asks again after a rebuild.
+	//
+	// The engine runs several copies of the module, each on a thread of its own and with its own memory, while the game goes
+	// on. So a module with this function only makes terrain: it has no OnTick, OnInit runs once in every copy, and it can only
+	// call the functions marked for it in ModuleApi.inl. Anything else belongs in another module
 	SOLAR_MODULE_EXPORT(OnGenerateChunk)
 	void OnGenerateChunk(int64_t in_x, int64_t in_y, int64_t in_z);
 }

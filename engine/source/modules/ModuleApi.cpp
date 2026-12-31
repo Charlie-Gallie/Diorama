@@ -16,8 +16,10 @@ namespace solar::modules
 	{
 		// clang-format off
 		constexpr Binding moduleApi[] = {
-#define SOLAR_API(function) MakeBinding<&function>(#function),
+#define SOLAR_API(function) MakeBinding<&function>(#function, false),
+#define SOLAR_API_ANYWHERE(function) MakeBinding<&function>(#function, true),
 #include "solar/modules/ModuleApi.inl"
+#undef SOLAR_API_ANYWHERE
 #undef SOLAR_API
 		};
 		// clang-format on
@@ -95,7 +97,7 @@ namespace solar::modules
 		}
 	}
 
-	Error DefineImports(wasmtime::Linker& in_linker, const wasmtime::Module& in_module, std::string_view in_fileName)
+	Error DefineImports(wasmtime::Linker& in_linker, const wasmtime::Module& in_module, std::string_view in_fileName, bool in_isGenerator)
 	{
 		// Every problem is reported rather than only the first, so one build shows all that is missing
 		bool isComplete = true;
@@ -130,6 +132,13 @@ namespace solar::modules
 					SOLAR_LOG_ERR(MODULES, "{} calls {}, which is not defined anywhere in the module", in_fileName, name);
 				}
 
+				isComplete = false;
+				continue;
+			}
+
+			if (in_isGenerator && binding->isForGenerators == false)
+			{
+				SOLAR_LOG_ERR(MODULES, "{} calls {}, which a module that makes terrain cannot, as it runs beside the game rather than in it. Do that in another module", in_fileName, name);
 				isComplete = false;
 				continue;
 			}

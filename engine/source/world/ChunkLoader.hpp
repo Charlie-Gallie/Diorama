@@ -2,23 +2,30 @@
 
 #include "solar/world/Block.hpp"
 #include "world/ChunkBox.hpp"
+#include "world/ChunkGenerator.hpp"
+#include "world/Terrain.hpp"
 
 #include <cstddef>
 #include <deque>
-#include <string_view>
+#include <cstdint>
+#include <memory>
+#include <unordered_set>
 #include <vector>
-
-namespace solar
-{
-	class ModuleRuntime;
-}
 
 namespace solar::world
 {
-	class Terrain;
+	struct LoadedChunk
+	{
+		ChunkCoord coord;
+
+		// As PackChunk makes it, from the blocks the chunk had at this revision, which is 0 for one of air. Empty if it has not
+		// been packed yet
+		std::vector<uint8_t> packed;
+		uint64_t revision = 0;
+	};
 
 	// The server's half of streaming terrain: has the generator make whatever chunks are wanted, a column
-	// at a time with the nearest first, and a few at once so that nothing waits for it. It knows nothing of
+	// at a time with the nearest first, on threads of its own so that nothing waits for it. It knows nothing of
 	// drawing, which is up to whoever asked for them, and has to be handed each one that is made.
 	//
 	// There is one box while there is one player
@@ -29,38 +36,41 @@ namespace solar::world
 		// has left it is dropped, to be made again from the seed if it comes back
 		void SetWanted(const ChunkBox& in_box, const ChunkCoord& in_centre, Terrain& inout_terrain);
 
-		// Makes every chunk in the box again, as when the generator has been rebuilt. Each is there as it was
-		// until it is replaced
+		// Makes every chunk again with these, which are copies of one module to use on a thread each
+		void SetGenerators(std::vector<std::unique_ptr<ModuleGenerator>> in_generators);
+
+		// Makes every chunk in the box again. Each is there as it was until it is replaced
 		void ReloadAll();
 
-		// Makes chunks until this call's share of time is spent, and always at least one, so the box keeps
-		// filling however slow a chunk is. in_generator is the module that answers OnGenerateChunk
-		void Load(std::string_view in_generator, ModuleRuntime& inout_modules, Terrain& inout_terrain);
+		// Puts the chunks that have been made since the last call where they belong, and asks for more
+		void Load(Terrain& inout_terrain);
 
 		const ChunkBox& GetBox() const { return box; }
 
 		// The next of the chunks that have been loaded but not handed on yet, at most in_most of them
-		std::vector<ChunkCoord> TakeLoaded(size_t in_most);
+		std::vector<LoadedChunk> TakeLoaded(size_t in_most);
 
 		// Has every chunk there already is handed on again, in the same order, for somebody who has none of them
 		void HandOnAll(const Terrain& in_terrain);
 
 		// How many chunks are still to be handed on, whether or not they have been made
-		size_t GetWaitingCount() const { return pending.size() + loaded.size(); }
+		size_t GetWaitingCount() const;
 
 	private:
 		// Empty until something is wanted
 		ChunkBox box;
 		ChunkCoord centre;
 
-		// Chunks still to make, last to first so the next is taken off the back
+		// Chunks still to ask for, last to first so the next is taken off the back
 		std::vector<ChunkCoord> pending;
 		bool needsSort = false;
 
-		// Whether most of the box is missing, so filling it matters more than a steady frame rate
-		bool isFillingAll = false;
+		// Chunks that have been asked for and are not back yet. One may have left the box since
+		std::unordered_set<ChunkCoord, ChunkCoordHash> asked;
 
 		// Made but not handed on yet, in the order they will be. Each is in here once at most
-		std::deque<ChunkCoord> loaded;
+		std::deque<LoadedChunk> loaded;
+
+		ChunkGenerator generator;
 	};
 }

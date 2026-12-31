@@ -1,5 +1,6 @@
 #include "modules/ModuleRuntime.hpp"
 
+#include "core/LogMute.hpp"
 #include "modules/ModuleApi.hpp"
 #include "solar/core/Assert.hpp"
 #include "solar/core/Filesystem.hpp"
@@ -11,9 +12,12 @@
 #include <SDL3/SDL_stdinc.h>
 #include <wasmtime.hh>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -79,6 +83,65 @@ namespace solar
 
 			return in_error.message();
 		}
+
+		// How many copies of a module that makes terrain there are, which is how many threads do. Drawing and the simulation
+		// need the rest of the machine
+		int GetGeneratorCount()
+		{
+			return std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 3, 1, 4);
+		}
+
+		// One started copy of a module. A store owns its memory and everything it made, so replacing it whole is what gives
+		// a rebuilt module a clean start
+		struct Running
+		{
+			wasmtime::Store store;
+			std::optional<LifecycleFunc> onTick;
+			std::optional<GenerateChunkFunc> onGenerateChunk;
+		};
+
+		class WasmGenerator final : public ModuleGenerator
+		{
+		public:
+			WasmGenerator(Running in_running, world::WorldState& in_world, std::shared_ptr<world::GeneratorBuild> in_build) :
+				running(std::move(in_running)),
+				world(in_world),
+				build(std::move(in_build))
+			{
+			}
+
+			Error Generate(const world::ChunkCoord& in_coord, std::span<world::BlockEntry> out_blocks) override
+			{
+				if (build->hasStopped)
+				{
+					return Error::MODULE_FAILURE;
+				}
+
+				world::GeneratorCall call{ .build = *build, .wanted = in_coord, .blocks = out_blocks };
+				world::CallScope scope({ .world = &world, .generator = &call });
+
+				StartCallTimer(running.store.context());
+				auto called = running.onGenerateChunk->call(running.store.context(), { in_coord.x, in_coord.y, in_coord.z });
+
+				if (called)
+				{
+					return Error::NONE;
+				}
+
+				// The next build that starts replaces it, as with any other module
+				if (build->hasStopped.exchange(true) == false)
+				{
+					SOLAR_LOG_ERR(MODULES, "{} stopped generating chunk {} {} {}: {}", build->name, in_coord.x, in_coord.y, in_coord.z, DescribeFailure(called.err()));
+				}
+
+				return Error::MODULE_FAILURE;
+			}
+
+		private:
+			Running running;
+			world::WorldState& world;
+			std::shared_ptr<world::GeneratorBuild> build;
+		};
 	}
 
 	struct ModuleRuntime::State
@@ -95,23 +158,17 @@ namespace solar
 
 		world::CallContext ContextFor(world::OwnerId in_owner) const { return { .world = world, .player = player, .owner = in_owner }; }
 
-		// A store owns a module's memory and everything it made, so replacing it whole is what gives a
-		// rebuilt module a clean start
-		struct Running
-		{
-			wasmtime::Store store;
-			std::optional<LifecycleFunc> onTick;
-			std::optional<GenerateChunkFunc> onGenerateChunk;
-
-			// Owns what this build spawned. A rebuild is a new owner, so its entities and the old
-			// build's can be told apart
-			world::OwnerId owner = world::engineOwner;
-		};
-
 		// One loaded module, and the file it is watched through
 		struct Module
 		{
 			std::optional<Running> running;
+
+			// Owns what this build spawned. A rebuild is a new owner, so its entities and the old build's can be told apart
+			world::OwnerId owner = world::engineOwner;
+
+			// Instead of running, for a module that makes terrain. The copies are here until they are taken
+			std::shared_ptr<world::GeneratorBuild> generatorBuild;
+			std::vector<std::unique_ptr<ModuleGenerator>> generators;
 
 			// Set when the running build traps, and cleared by the next build that starts
 			bool isStopped = false;
@@ -195,12 +252,123 @@ namespace solar
 				return Error::INVALID_DATA;
 			}
 
+			// Known before any of it runs, as it decides what the module may do
+			bool isGenerator = false;
+
+			for (const wasmtime::ExportType::Ref& exported : compiled.ok().exports())
+			{
+				isGenerator = isGenerator || exported.name() == "OnGenerateChunk";
+			}
+
 			// Engine functions are defined in the linker as modules import them, so a function nothing
 			// calls is never set up
-			if (modules::DefineImports(linker, compiled.ok(), fileName) != Error::NONE)
+			if (modules::DefineImports(linker, compiled.ok(), fileName, isGenerator) != Error::NONE)
 			{
 				return Error::INVALID_DATA;
 			}
+
+			if (const Error error = isGenerator ? StartGenerators(inout_module, compiled.ok()) : StartRunning(inout_module, compiled.ok()); error != Error::NONE)
+			{
+				return error;
+			}
+
+			inout_module.isStopped = false;
+			++inout_module.buildCount;
+
+			SOLAR_LOG_INFO(MODULES, "Started {}", fileName);
+
+			return Error::NONE;
+		}
+
+		// The usual kind, which is one copy that ticks along with the game
+		Error StartRunning(Module& inout_module, const wasmtime::Module& in_compiled)
+		{
+			const world::OwnerId owner = world->entities.AddOwner(inout_module.fileName);
+			std::optional<Running> running;
+
+			if (const Error error = StartCopy(inout_module, in_compiled, ContextFor(owner), running); error != Error::NONE)
+			{
+				// Whatever it spawned before stopping goes, and the build still running keeps its own
+				world->entities.DestroyOwnedBy(owner);
+				return error;
+			}
+
+			// The new build has made its own, so the old build's go. Both changes land at the end of this
+			// tick, so nothing is ever drawn with neither or both
+			Retire(inout_module);
+
+			inout_module.running = std::move(running);
+			inout_module.owner = owner;
+
+			return Error::NONE;
+		}
+
+		Error StartGenerators(Module& inout_module, const wasmtime::Module& in_compiled)
+		{
+			const auto build = std::make_shared<world::GeneratorBuild>();
+			build->name = inout_module.fileName;
+
+			world::GeneratorCall call{ .build = *build };
+			std::vector<std::unique_ptr<ModuleGenerator>> generators;
+
+			for (int index = 0; index < GetGeneratorCount(); ++index)
+			{
+				std::optional<Running> running;
+
+				// They all say the same as they start, so only the first is heard
+				std::optional<log::MuteScope> mute;
+
+				if (index > 0)
+				{
+					mute.emplace();
+				}
+
+				if (const Error error = StartCopy(inout_module, in_compiled, { .world = world, .generator = &call }, running); error != Error::NONE)
+				{
+					// Whatever the first one did wrong has been said already
+					if (mute.has_value())
+					{
+						mute.reset();
+						SOLAR_LOG_ERR(MODULES, "{} started once, but not a second time for another thread", inout_module.fileName);
+					}
+
+					return error;
+				}
+
+				if (running->onTick.has_value())
+				{
+					SOLAR_LOG_ERR(MODULES, "{} has both OnGenerateChunk and OnTick. A module that makes terrain runs beside the game rather than in it, so move OnTick to another module", inout_module.fileName);
+					return Error::INVALID_DATA;
+				}
+
+				generators.push_back(std::make_unique<WasmGenerator>(std::move(*running), *world, build));
+			}
+
+			Retire(inout_module);
+
+			inout_module.generatorBuild = build;
+			inout_module.generators = std::move(generators);
+
+			return Error::NONE;
+		}
+
+		// Clears away the build before
+		void Retire(Module& inout_module)
+		{
+			if (inout_module.running.has_value())
+			{
+				world->entities.DestroyOwnedBy(inout_module.owner);
+			}
+
+			inout_module.running.reset();
+			inout_module.generatorBuild.reset();
+			inout_module.generators.clear();
+		}
+
+		// Starts one copy of a module, acting on in_context
+		Error StartCopy(const Module& in_module, const wasmtime::Module& in_compiled, const world::CallContext& in_context, std::optional<Running>& out_running)
+		{
+			const std::string& fileName = in_module.fileName;
 
 			wasmtime::Store store(engine);
 
@@ -219,18 +387,16 @@ namespace solar
 				return Error::MODULE_FAILURE;
 			}
 
-			// Everything from here on can run module code, instantiating included, so it is all done as this build
-			const world::OwnerId owner = world->entities.AddOwner(fileName);
-			world::CallScope scope(ContextFor(owner));
+			// Everything from here on can run module code, instantiating included
+			world::CallScope scope(in_context);
 
 			// A new store's limit starts already used up
 			StartCallTimer(store.context());
-			auto instantiated = linker.instantiate(store.context(), compiled.ok());
+			auto instantiated = linker.instantiate(store.context(), in_compiled);
 
 			if (!instantiated)
 			{
 				SOLAR_LOG_ERR(MODULES, "{} failed to start: {}", fileName, DescribeFailure(instantiated.err()));
-				world->entities.DestroyOwnedBy(owner);
 				return Error::INVALID_DATA;
 			}
 
@@ -243,12 +409,11 @@ namespace solar
 			std::optional<LifecycleFunc> onTick;
 			std::optional<GenerateChunkFunc> onGenerateChunk;
 
-			if (FindExport(inout_module, instance, store.context(), "_initialize", initialize) != Error::NONE ||
-				FindExport(inout_module, instance, store.context(), "OnInit", onInit) != Error::NONE ||
-				FindExport(inout_module, instance, store.context(), "OnTick", onTick) != Error::NONE ||
-				FindExport(inout_module, instance, store.context(), "OnGenerateChunk", onGenerateChunk) != Error::NONE)
+			if (FindExport(in_module, instance, store.context(), "_initialize", initialize) != Error::NONE ||
+				FindExport(in_module, instance, store.context(), "OnInit", onInit) != Error::NONE ||
+				FindExport(in_module, instance, store.context(), "OnTick", onTick) != Error::NONE ||
+				FindExport(in_module, instance, store.context(), "OnGenerateChunk", onGenerateChunk) != Error::NONE)
 			{
-				world->entities.DestroyOwnedBy(owner);
 				return Error::INVALID_DATA;
 			}
 
@@ -265,25 +430,11 @@ namespace solar
 				if (!called)
 				{
 					SOLAR_LOG_ERR(MODULES, "{} stopped while starting: {}", fileName, DescribeFailure(called.err()));
-
-					// Whatever it spawned before stopping goes, and the build still running keeps its own
-					world->entities.DestroyOwnedBy(owner);
 					return Error::INVALID_DATA;
 				}
 			}
 
-			// The new build has made its own, so the old build's go. Both changes land at the end of this
-			// tick, so nothing is ever drawn with neither or both
-			if (inout_module.running.has_value())
-			{
-				world->entities.DestroyOwnedBy(inout_module.running->owner);
-			}
-
-			inout_module.running.emplace(std::move(store), onTick, onGenerateChunk, owner);
-			inout_module.isStopped = false;
-			++inout_module.buildCount;
-
-			SOLAR_LOG_INFO(MODULES, "Started {}", fileName);
+			out_running.emplace(std::move(store), onTick, onGenerateChunk);
 
 			return Error::NONE;
 		}
@@ -404,8 +555,8 @@ namespace solar
 				continue;
 			}
 
-			State::Running& running = *module->running;
-			world::CallScope scope(state->ContextFor(running.owner));
+			Running& running = *module->running;
+			world::CallScope scope(state->ContextFor(module->owner));
 
 			StartCallTimer(running.store.context());
 			auto called = running.onTick->call(running.store.context(), {});
@@ -430,31 +581,13 @@ namespace solar
 		}
 	}
 
-	Error ModuleRuntime::GenerateChunk(std::string_view in_module, const world::ChunkCoord& in_coord)
+	std::vector<std::unique_ptr<ModuleGenerator>> ModuleRuntime::TakeGenerators(std::string_view in_module)
 	{
-		SOLAR_ASSERT(state != nullptr, "GenerateChunk called before Initialize");
+		SOLAR_ASSERT(state != nullptr, "TakeGenerators called before Initialize");
 
-		State::Module* module = state->Find(in_module);
+		State::Module* const module = state->Find(in_module);
 
-		if (module == nullptr || module->running.has_value() == false || module->isStopped || module->running->onGenerateChunk.has_value() == false)
-		{
-			return Error::MODULE_FAILURE;
-		}
-
-		State::Running& running = *module->running;
-		world::CallScope scope(state->ContextFor(running.owner));
-
-		StartCallTimer(running.store.context());
-		auto called = running.onGenerateChunk->call(running.store.context(), { in_coord.x, in_coord.y, in_coord.z });
-
-		if (!called)
-		{
-			SOLAR_LOG_ERR(MODULES, "{} stopped generating chunk {} {} {}: {}", module->fileName, in_coord.x, in_coord.y, in_coord.z, DescribeFailure(called.err()));
-			module->isStopped = true;
-			return Error::MODULE_FAILURE;
-		}
-
-		return Error::NONE;
+		return module != nullptr ? std::exchange(module->generators, {}) : std::vector<std::unique_ptr<ModuleGenerator>>();
 	}
 
 	uint64_t ModuleRuntime::GetBuildCount(std::string_view in_module) const
@@ -482,7 +615,7 @@ namespace solar
 
 		return {
 			.name = module.name,
-			.isRunning = module.running.has_value() && module.isStopped == false,
+			.isRunning = module.generatorBuild != nullptr ? module.generatorBuild->hasStopped == false : module.running.has_value() && module.isStopped == false,
 			.buildCount = module.buildCount,
 		};
 	}

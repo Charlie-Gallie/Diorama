@@ -58,6 +58,9 @@ namespace solar::modules
 		// As written in the module API list, such as "solar::log::Write"
 		std::string_view name;
 		DefineFunc define;
+
+		// Whether a module that makes terrain can call it, which it does from threads of its own
+		bool isForGenerators = false;
 	};
 
 	namespace detail
@@ -701,8 +704,8 @@ namespace solar::modules
 	}
 
 	template <auto Function>
-	constexpr Binding MakeBinding(std::string_view in_name)
+	constexpr Binding MakeBinding(std::string_view in_name, bool in_isForGenerators)
 	{
-		return Binding{ in_name, detail::DefineFor<Function>(Function) };
+		return Binding{ in_name, detail::DefineFor<Function>(Function), in_isForGenerators };
 	}
 }

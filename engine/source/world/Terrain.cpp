@@ -3,6 +3,7 @@
 #include "solar/core/Assert.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace solar::world
 {
@@ -15,6 +16,9 @@ namespace solar::world
 
 			return (in_value % in_divisor != 0 && in_value < 0) ? quotient - 1 : quotient;
 		}
+
+		// Enough for a side of the terrain in both directions, which is 16 MB
+		constexpr size_t mostSpares = 128;
 
 		struct BlockLocation
 		{
@@ -55,7 +59,8 @@ namespace solar::world
 
 		if (chunk == nullptr)
 		{
-			chunk = std::make_unique<Chunk>();
+			chunk = MakeChunk();
+			chunk->blocks.fill(MakeBlock(airBlock));
 		}
 
 		if (chunk->blocks[location.index] != in_entry)
@@ -84,7 +89,7 @@ namespace solar::world
 
 		if (isAir)
 		{
-			chunks.erase(in_coord);
+			DropChunk(in_coord);
 			airChunks.insert(in_coord);
 			return;
 		}
@@ -95,7 +100,7 @@ namespace solar::world
 
 		if (chunk == nullptr)
 		{
-			chunk = std::make_unique<Chunk>();
+			chunk = MakeChunk();
 		}
 
 		std::copy(in_blocks.begin(), in_blocks.end(), chunk->blocks.begin());
@@ -104,8 +109,38 @@ namespace solar::world
 
 	void Terrain::RemoveChunk(const ChunkCoord& in_coord)
 	{
-		chunks.erase(in_coord);
+		DropChunk(in_coord);
 		airChunks.erase(in_coord);
+	}
+
+	std::unique_ptr<Chunk> Terrain::MakeChunk()
+	{
+		if (spares.empty())
+		{
+			return std::make_unique<Chunk>();
+		}
+
+		std::unique_ptr<Chunk> chunk = std::move(spares.back());
+		spares.pop_back();
+
+		return chunk;
+	}
+
+	void Terrain::DropChunk(const ChunkCoord& in_coord)
+	{
+		const auto found = chunks.find(in_coord);
+
+		if (found == chunks.end())
+		{
+			return;
+		}
+
+		if (spares.size() < mostSpares)
+		{
+			spares.push_back(std::move(found->second));
+		}
+
+		chunks.erase(found);
 	}
 
 	bool Terrain::HasChunk(const ChunkCoord& in_coord) const

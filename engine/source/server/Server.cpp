@@ -24,8 +24,10 @@ namespace solar
 		constexpr world::ChunkCoord mostView = { 16, 4, 16 };
 		constexpr int64_t leastView = 4;
 
-		// How many chunks are sent at a time, which takes up to about a tenth of a millisecond each
-		constexpr size_t mostChunksSent = 32;
+		// How many chunks are sent at a time, which is a little more than a client puts on the GPU in a frame. More while most of
+		// the terrain is missing and until all of it is there, as filling it matters more than a steady frame rate then
+		constexpr size_t mostChunksSent = 8;
+		constexpr size_t mostChunksSentFilling = 32;
 	}
 
 	Error Server::Initialize(std::span<const std::string_view> in_packages, uint64_t in_seed)
@@ -88,7 +90,7 @@ namespace solar
 		if (build != generatorBuild)
 		{
 			generatorBuild = build;
-			chunks.ReloadAll();
+			chunks.SetGenerators(modules.TakeGenerators(generator));
 		}
 
 		if (hasJoined)
@@ -101,7 +103,7 @@ namespace solar
 			chunks.SetWanted(spawnBox, {}, world.terrain);
 		}
 
-		chunks.Load(generator, modules, world.terrain);
+		chunks.Load(world.terrain);
 		SendChunks();
 	}
 
@@ -127,16 +129,26 @@ namespace solar
 		// A chunk that is all air is not kept
 		static const std::array<world::BlockEntry, world::chunkBlockCount> air{};
 
-		const std::vector<world::ChunkCoord> taken = chunks.TakeLoaded(mostChunksSent);
+		const size_t waiting = chunks.GetWaitingCount();
+		isFilling = waiting > 0 && (isFilling || static_cast<int64_t>(waiting) * 2 >= sentArea.GetCount());
+
+		std::vector<world::LoadedChunk> taken = chunks.TakeLoaded(isFilling ? mostChunksSentFilling : mostChunksSent);
 
 		for (size_t index = 0; index < taken.size(); ++index)
 		{
-			const world::Chunk* const chunk = world.terrain.FindChunk(taken[index]);
+			const world::Chunk* const chunk = world.terrain.FindChunk(taken[index].coord);
 
 			net::ChunkBlocks message;
-			message.coord = taken[index];
+			message.coord = taken[index].coord;
 			message.stillToCome = static_cast<uint32_t>(chunks.GetWaitingCount() + taken.size() - index - 1);
-			world::PackChunk(chunk != nullptr ? chunk->blocks : air, message.packed);
+			message.packed = std::move(taken[index].packed);
+
+			// Only when nobody has yet, or the chunk has changed since
+			if (message.packed.empty() || taken[index].revision != (chunk != nullptr ? chunk->revision : 0))
+			{
+				world::PackChunk(chunk != nullptr ? chunk->blocks : air, message.packed);
+			}
+
 			client.Send(std::move(message));
 		}
 	}

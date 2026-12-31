@@ -24,7 +24,7 @@ namespace solar::world
 
 	const CallContext& GetCallContext()
 	{
-		SOLAR_ASSERT(current.world != nullptr && current.player != nullptr, "A module API function was called outside any world");
+		SOLAR_ASSERT(current.world != nullptr, "A module API function was called outside any world");
 		return current;
 	}
 }
