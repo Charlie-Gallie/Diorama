@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <tuple>
 #include <utility>
 
 namespace solar::world
@@ -18,13 +19,21 @@ namespace solar::world
 		constexpr double budgetMilliseconds = 1.6;
 		constexpr double fillAllBudgetMilliseconds = 7.0;
 
-		int64_t DistanceSquared(const ChunkCoord& in_a, const ChunkCoord& in_b)
+		// Which of two chunks comes first: a column at a time, as most generators work out something for a whole column and can
+		// then use it for every chunk in it. The nearest column first, and the nearest chunk first within one
+		bool ComesBefore(const ChunkCoord& in_a, const ChunkCoord& in_b, const ChunkCoord& in_centre)
 		{
-			const int64_t x = in_a.x - in_b.x;
-			const int64_t y = in_a.y - in_b.y;
-			const int64_t z = in_a.z - in_b.z;
+			const auto placeOf = [&in_centre](const ChunkCoord& in_chunk)
+			{
+				const int64_t x = in_chunk.x - in_centre.x;
+				const int64_t y = in_chunk.y - in_centre.y;
+				const int64_t z = in_chunk.z - in_centre.z;
 
-			return x * x + y * y + z * z;
+				// Columns that are as near as each other still have to be told apart, or their chunks would be mixed
+				return std::tuple(x * x + z * z, x, z, y * y, y);
+			};
+
+			return placeOf(in_a) < placeOf(in_b);
 		}
 	}
 
@@ -83,7 +92,7 @@ namespace solar::world
 		{
 			std::sort(pending.begin(), pending.end(), [this](const ChunkCoord& in_a, const ChunkCoord& in_b)
 			{
-				return DistanceSquared(in_a, centre) > DistanceSquared(in_b, centre);
+				return ComesBefore(in_b, in_a, centre);
 			});
 
 			needsSort = false;
@@ -146,7 +155,7 @@ namespace solar::world
 
 		std::sort(loaded.begin(), loaded.end(), [this](const ChunkCoord& in_a, const ChunkCoord& in_b)
 		{
-			return DistanceSquared(in_a, centre) < DistanceSquared(in_b, centre);
+			return ComesBefore(in_a, in_b, centre);
 		});
 	}
 }

@@ -17,9 +17,9 @@ namespace solar::world
 {
 	class Terrain;
 
-	// The server's half of streaming terrain: has the generator make whatever chunks are wanted, nearest
-	// first, a few at a time so that nothing waits for it. It knows nothing of drawing, which is up to
-	// whoever asked for them, and has to be handed each one that is made.
+	// The server's half of streaming terrain: has the generator make whatever chunks are wanted, a column
+	// at a time with the nearest first, and a few at once so that nothing waits for it. It knows nothing of
+	// drawing, which is up to whoever asked for them, and has to be handed each one that is made.
 	//
 	// There is one box while there is one player
 	class ChunkLoader
@@ -42,7 +42,7 @@ namespace solar::world
 		// The next of the chunks that have been loaded but not handed on yet, at most in_most of them
 		std::vector<ChunkCoord> TakeLoaded(size_t in_most);
 
-		// Has every chunk there already is handed on again, nearest first, for somebody who has none of them
+		// Has every chunk there already is handed on again, in the same order, for somebody who has none of them
 		void HandOnAll(const Terrain& in_terrain);
 
 		// How many chunks are still to be handed on, whether or not they have been made
@@ -53,7 +53,7 @@ namespace solar::world
 		ChunkBox box;
 		ChunkCoord centre;
 
-		// Chunks still to make, furthest first so the nearest is taken off the back
+		// Chunks still to make, last to first so the next is taken off the back
 		std::vector<ChunkCoord> pending;
 		bool needsSort = false;
 
