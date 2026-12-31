@@ -240,8 +240,9 @@ namespace solar
 		GpuHandle<SDL_GPUTexture> terrainBlockTexture;
 
 		// How far that terrain has faded, as was last applied to it, and the pass that does so with whichever blocks are not how
-		// they should be
+		// they should be. What was applied before that is kept to compare with and then written over, as both are large
 		BlockFades fades;
+		BlockFades lastFades;
 		GpuHandle<SDL_GPUBuffer> fadeBuffer;
 		GpuHandle<SDL_GPUTransferBuffer> fadeTransfer;
 		GpuHandle<SDL_GPUComputePipeline> fadePipeline;

@@ -68,8 +68,18 @@ namespace solar
 		// By block, going up a column first and then along x
 		std::vector<uint8_t> values;
 
+		// The box of columns that anything has faded in, from the corner and up to but not including the high one. Everything
+		// outside it is whole, so nobody has to look there
+		IVec2 low = { 0, 0 };
+		IVec2 high = { 0, 0 };
+
 		// Goes up whenever any of this changes
 		uint64_t revision = 0;
+
+		bool IsWhole() const { return low.x >= high.x || low.y >= high.y; }
+
+		// Where the blocks of a column start
+		static constexpr size_t RowOf(int in_x, int in_z) { return (static_cast<size_t>(in_z) * width + static_cast<size_t>(in_x)) * height; }
 	};
 
 	// The change from one map to another is spread over the screen a pixel at a time, so both are kept until it is done

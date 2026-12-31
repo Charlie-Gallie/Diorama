@@ -73,7 +73,23 @@ namespace solar::cutaway
 		}
 
 		std::vector<Column> newTargets(columnCount);
-		std::vector<uint8_t> newValues(columnCount * height, BlockFades::whole);
+
+		// Taken out of the way first, as where they go overlaps where they were
+		const IVec2 low = fades.low;
+		const IVec2 high = fades.high;
+		const size_t acrossBytes = static_cast<size_t>(high.x - low.x) * height;
+		std::vector<uint8_t> oldValues(acrossBytes * static_cast<size_t>(high.y - low.y));
+
+		for (int z = low.y; z < high.y; ++z)
+		{
+			const auto row = fades.values.begin() + static_cast<std::ptrdiff_t>(BlockFades::RowOf(low.x, z));
+
+			std::copy_n(row, acrossBytes, oldValues.begin() + static_cast<std::ptrdiff_t>(acrossBytes * static_cast<size_t>(z - low.y)));
+			std::fill_n(row, acrossBytes, BlockFades::whole);
+		}
+
+		fades.low = { 0, 0 };
+		fades.high = { 0, 0 };
 
 		for (int column = 0; column < static_cast<int>(columnCount); ++column)
 		{
@@ -87,9 +103,13 @@ namespace solar::cutaway
 			Column target = targets[static_cast<size_t>(from)];
 			const bool isTopGone = HasBlock(target.gone, height - 1);
 
+			const IVec2 was = PlaceOf(from);
+			const bool hasFaded = was.x >= low.x && was.x < high.x && was.y >= low.y && was.y < high.y;
+			const uint8_t* const values = hasFaded ? oldValues.data() + static_cast<size_t>(was.y - low.y) * acrossBytes + static_cast<size_t>(was.x - low.x) * height : nullptr;
+
 			// What was over the top was the same as the highest, or will be once that has stopped moving, which nothing would
 			// tell the rest of them about
-			const uint8_t overTop = ValueOf(from, height - 1) == BlockFades::clear ? BlockFades::clear : (isTopGone ? BlockFades::gone : BlockFades::whole);
+			const uint8_t overTop = hasFaded && values[height - 1] == BlockFades::clear ? BlockFades::clear : (isTopGone ? BlockFades::gone : BlockFades::whole);
 
 			target.gone = MoveBits(target.gone, moved.y) | (isTopGone ? BitsFrom(height - moved.y, height) : 0);
 			target.lid = MoveHeight(target.lid, moved.y);
@@ -97,10 +117,17 @@ namespace solar::cutaway
 			target.low = MoveHeight(target.low, moved.y);
 			newTargets[static_cast<size_t>(column)] = target;
 
+			if (hasFaded == false)
+			{
+				continue;
+			}
+
+			AddToBox(column);
+
 			for (int y = 0; y < height; ++y)
 			{
-				const int was = y + moved.y;
-				newValues[static_cast<size_t>(RoomMap::BlockIndex(column, y))] = was < 0 ? BlockFades::whole : (was < height ? ValueOf(from, was) : overTop);
+				const int before = y + moved.y;
+				ValueOf(column, y) = before < 0 ? BlockFades::whole : (before < height ? values[before] : overTop);
 			}
 		}
 
@@ -123,7 +150,6 @@ namespace solar::cutaway
 		});
 
 		targets = std::move(newTargets);
-		fades.values = std::move(newValues);
 		++fades.revision;
 	}
 
@@ -132,9 +158,18 @@ namespace solar::cutaway
 		// Which buildings have something changing over their walls and which in them, as the second waits for the first
 		std::vector<uint8_t> changes(1);
 
+		fades.low = { 0, 0 };
+		fades.high = { 0, 0 };
+
 		for (size_t column = 0; column < columnCount; ++column)
 		{
 			const Column& target = in_columns[column];
+
+			if ((target.gone | targets[column].gone | isMoving[column]) != 0)
+			{
+				AddToBox(static_cast<int>(column));
+			}
+
 			const uint64_t changed = (target.gone ^ targets[column].gone) & in_rooms.solid[column];
 
 			changes.resize(std::max(changes.size(), static_cast<size_t>(target.building) + 1));
@@ -229,6 +264,15 @@ namespace solar::cutaway
 			restTime = 0.0f;
 			++fades.revision;
 		}
+	}
+
+	void BlockFader::AddToBox(int in_column)
+	{
+		const IVec2 place = PlaceOf(in_column);
+		const bool isFirst = fades.IsWhole();
+
+		fades.low = isFirst ? place : glm::min(fades.low, place);
+		fades.high = isFirst ? place + 1 : glm::max(fades.high, place + 1);
 	}
 
 	void BlockFader::Settle(int in_column, int in_y)

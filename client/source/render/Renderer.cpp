@@ -967,7 +967,7 @@ namespace solar
 
 			const BlockFades& fades = inout_gpu.fades;
 
-			if (fades.values.empty())
+			if (in_areWhole && fades.IsWhole())
 			{
 				return true;
 			}
@@ -1113,35 +1113,49 @@ namespace solar
 				return true;
 			}
 
-			BlockFades next;
-			next.revision = revision;
-			next.minBlock = in_fades != nullptr ? in_fades->minBlock : inout_gpu.fades.minBlock;
-			next.values = in_fades != nullptr ? in_fades->values : std::vector<uint8_t>{};
+			SOLAR_ASSERT(in_fades == nullptr || in_fades->values.size() == BlockFades::columnCount * rowBytes, "There are fades for {} blocks", in_fades->values.size());
 
-			SOLAR_ASSERT(next.values.empty() || next.values.size() == BlockFades::columnCount * rowBytes, "There are fades for {} blocks", next.values.size());
+			std::swap(inout_gpu.fades, inout_gpu.lastFades);
 
-			const BlockFades last = std::exchange(inout_gpu.fades, std::move(next));
-			const BlockFades& now = inout_gpu.fades;
+			const BlockFades& last = inout_gpu.lastFades;
+			BlockFades& now = inout_gpu.fades;
+
+			// Both are whole outside their boxes, so nothing else has to be written or compared
+			for (int z = now.low.y; z < now.high.y; ++z)
+			{
+				std::fill_n(now.values.begin() + static_cast<std::ptrdiff_t>(BlockFades::RowOf(now.low.x, z)), static_cast<size_t>(now.high.x - now.low.x) * rowBytes, BlockFades::whole);
+			}
+
+			now.minBlock = in_fades != nullptr ? in_fades->minBlock : last.minBlock;
+			now.low = in_fades != nullptr ? in_fades->low : IVec2(0);
+			now.high = in_fades != nullptr ? in_fades->high : IVec2(0);
+			now.revision = revision;
+
+			for (int z = now.low.y; z < now.high.y; ++z)
+			{
+				const std::ptrdiff_t row = static_cast<std::ptrdiff_t>(BlockFades::RowOf(now.low.x, z));
+				std::copy_n(in_fades->values.begin() + row, static_cast<size_t>(now.high.x - now.low.x) * rowBytes, now.values.begin() + row);
+			}
 
 			const auto rowOf = [&](const BlockFades& in_from, int64_t in_x, int64_t in_z)
 			{
 				const int64_t x = in_x - in_from.minBlock.x;
 				const int64_t z = in_z - in_from.minBlock.z;
-				const bool isInside = in_from.values.empty() == false && x >= 0 && z >= 0 && x < BlockFades::width && z < BlockFades::width;
+				const bool isInside = x >= 0 && z >= 0 && x < BlockFades::width && z < BlockFades::width;
 
-				return isInside ? in_from.values.data() + static_cast<size_t>(z * BlockFades::width + x) * rowBytes : whole.data();
+				return isInside ? in_from.values.data() + BlockFades::RowOf(static_cast<int>(x), static_cast<int>(z)) : whole.data();
 			};
 
 			const glm::i64vec3 corner = glm::i64vec3(inout_gpu.terrainMin) * static_cast<int64_t>(world::chunkBlocks);
 			TerrainBox changed;
 			TerrainBox cleared;
 
-			// By where they are in the world, over everything that either has
+			// By where they are in the world, over everything that has faded in either
 			const auto compare = [&](const BlockFades& in_over)
 			{
-				for (int64_t z = in_over.minBlock.z; z < in_over.minBlock.z + BlockFades::width; ++z)
+				for (int64_t z = in_over.minBlock.z + in_over.low.y; z < in_over.minBlock.z + in_over.high.y; ++z)
 				{
-					for (int64_t x = in_over.minBlock.x; x < in_over.minBlock.x + BlockFades::width; ++x)
+					for (int64_t x = in_over.minBlock.x + in_over.low.x; x < in_over.minBlock.x + in_over.high.x; ++x)
 					{
 						const uint8_t* const before = rowOf(last, x, z);
 						const uint8_t* const after = rowOf(now, x, z);
@@ -1187,7 +1201,7 @@ namespace solar
 
 			compare(now);
 
-			if (last.minBlock != now.minBlock)
+			if (last.minBlock != now.minBlock || last.low != now.low || last.high != now.high)
 			{
 				compare(last);
 			}
@@ -1195,12 +1209,6 @@ namespace solar
 			if (changed.IsEmpty())
 			{
 				return true;
-			}
-
-			// Without any it is all whole, which has to be written too
-			if (inout_gpu.fades.values.empty())
-			{
-				inout_gpu.fades.values.assign(BlockFades::columnCount * rowBytes, BlockFades::whole);
 			}
 
 			if (FadeTerrain(inout_gpu, in_commandBuffer, { changed }, false) == false)
@@ -1280,6 +1288,10 @@ namespace solar
 				SOLAR_LOG_ERR(RENDER, "Failed to create the buffer for what has faded: {}", SDL_GetError());
 				return false;
 			}
+
+			// Made now, so that the first building to open does not have to wait for them
+			inout_gpu.fades.values.assign(BlockFades::columnCount * BlockFades::height, BlockFades::whole);
+			inout_gpu.lastFades.values.assign(BlockFades::columnCount * BlockFades::height, BlockFades::whole);
 
 			SDL_GPUTransferBufferCreateInfo cutawayInfo{};
 			cutawayInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;

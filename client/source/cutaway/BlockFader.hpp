@@ -69,6 +69,10 @@ namespace solar::cutaway
 
 		void Settle(int in_column, int in_y);
 		void SettleAll();
+
+		// Makes the box of what has faded hold a column too
+		void AddToBox(int in_column);
+
 		uint8_t& ValueOf(int in_column, int in_y) { return fades.values[static_cast<size_t>(world::RoomMap::BlockIndex(in_column, in_y))]; }
 
 		std::vector<Column> targets;
