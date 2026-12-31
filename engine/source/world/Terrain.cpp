@@ -25,7 +25,7 @@ namespace solar::world
 		BlockLocation Locate(int64_t in_x, int64_t in_y, int64_t in_z)
 		{
 			BlockLocation location;
-			location.chunk = { FloorDivide(in_x, chunkBlocks), FloorDivide(in_y, chunkBlocks), FloorDivide(in_z, chunkBlocks) };
+			location.chunk = ChunkOf(in_x, in_y, in_z);
 
 			const int x = static_cast<int>(in_x - location.chunk.x * chunkBlocks);
 			const int y = static_cast<int>(in_y - location.chunk.y * chunkBlocks);
@@ -35,6 +35,11 @@ namespace solar::world
 
 			return location;
 		}
+	}
+
+	ChunkCoord ChunkOf(int64_t in_x, int64_t in_y, int64_t in_z)
+	{
+		return { FloorDivide(in_x, chunkBlocks), FloorDivide(in_y, chunkBlocks), FloorDivide(in_z, chunkBlocks) };
 	}
 
 	Terrain::Terrain(const BlockTypes& in_blockTypes) :

@@ -137,6 +137,9 @@ namespace solar::world
 
 	// --- Terrain ---
 
+	// How far up and down anything is looked for, in metres
+	inline constexpr double furthestHeight = 10000.0;
+
 	struct GroundHit
 	{
 		double height = 0.0;
@@ -144,7 +147,8 @@ namespace solar::world
 	};
 
 	// The top of whatever block is solid under a point, searching down from
-	// in_fromY to in_toY
+	// in_fromY to in_toY. Neither counts for more than furthestHeight, and nothing is found where no terrain
+	// is loaded
 	GroundHit FindGround(double in_x, double in_z, double in_fromY, double in_toY);
 
 	// The number a block type has for this session, such as "base:stone". Numbers are handed out at

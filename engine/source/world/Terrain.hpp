@@ -34,6 +34,9 @@ namespace solar::world
 		uint64_t revision = 0;
 	};
 
+	// The chunk a block is in
+	ChunkCoord ChunkOf(int64_t in_x, int64_t in_y, int64_t in_z);
+
 	// Every resident chunk of terrain. Deliberately plain: a map of whole chunks, with no compression or
 	// per-chunk palettes yet
 	class Terrain

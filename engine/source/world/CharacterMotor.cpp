@@ -38,7 +38,10 @@ namespace solar::world
 
 		int64_t BlockIndex(double in_metres)
 		{
-			return static_cast<int64_t>(std::floor(in_metres / blockMetres));
+			// Further than any world goes, and well within what fits, as a module can ask about anywhere
+			constexpr double furthest = 1e18;
+
+			return static_cast<int64_t>(std::floor(std::clamp(in_metres / blockMetres, -furthest, furthest)));
 		}
 
 		// The box's extent along each axis, measured from its position
@@ -239,8 +242,19 @@ namespace solar::world
 		const int64_t x = BlockIndex(in_x);
 		const int64_t z = BlockIndex(in_z);
 
-		for (int64_t y = BlockIndex(in_fromY); y >= BlockIndex(in_toY); --y)
+		const int64_t lowest = BlockIndex(std::max(in_toY, -furthestHeight));
+
+		for (int64_t y = BlockIndex(std::min(in_fromY, furthestHeight)); y >= lowest; --y)
 		{
+			const ChunkCoord chunk = ChunkOf(x, y, z);
+
+			// Nothing in it, so on to the top of the one below
+			if (in_terrain.FindChunk(chunk) == nullptr)
+			{
+				y = chunk.y * chunkBlocks;
+				continue;
+			}
+
 			if (in_terrain.IsSolid(x, y, z))
 			{
 				highest = static_cast<double>(y + 1) * blockMetres;
