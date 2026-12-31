@@ -52,4 +52,13 @@ namespace solar::world
 
 		return found != byName.end() ? found->second : airBlock;
 	}
+
+	bool BlockTypes::Has(BlockEntry in_entry) const
+	{
+		const BlockType type = BlockTypeOf(in_entry);
+		const uint32_t orientation = BlockOrientationOf(in_entry);
+
+		// Made again from its parts, as nothing may be left in the bits that mean nothing yet
+		return type.value < definitions.size() && orientation < blockOrientationCount && in_entry == MakeBlock(type, orientation);
+	}
 }

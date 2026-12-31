@@ -63,6 +63,9 @@ namespace solar::world
 
 		[[nodiscard]] OwnerId AddOwner(std::string_view in_name);
 
+		// For telling somebody whose mistake something was
+		const std::string& GetOwnerName(OwnerId in_owner) const { return owners[in_owner].name; }
+
 		Entity Spawn(OwnerId in_owner);
 		void Destroy(Entity in_entity);
 		bool IsAlive(Entity in_entity) const;

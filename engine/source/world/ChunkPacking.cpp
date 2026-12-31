@@ -134,10 +134,7 @@ namespace solar::world
 
 		for (BlockEntry& kind : kinds)
 		{
-			// Made again from its parts, so nothing is left in the bits that mean nothing yet
-			if (ReadNumber(in_packed, kind.value) == false ||
-				kind != MakeBlock(BlockTypeOf(kind), BlockOrientationOf(kind)) ||
-				BlockTypeOf(kind).value >= in_blockTypes.GetCount())
+			if (ReadNumber(in_packed, kind.value) == false || in_blockTypes.Has(kind) == false)
 			{
 				return false;
 			}

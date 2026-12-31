@@ -153,7 +153,8 @@ namespace solar::world
 	BlockType FindBlockType(std::string_view in_name);
 
 	// Replaces a whole chunk with in_blocks, which holds chunkBlockCount entries laid out as
-	// ChunkBlockIndex says. The usual answer to OnGenerateChunk. Any other count is reported and ignored
+	// ChunkBlockIndex says. The usual answer to OnGenerateChunk. Any other count is reported and ignored,
+	// and a block that does not exist is reported and becomes air
 	void SetChunk(const ChunkCoord& in_coord, std::span<const BlockEntry> in_blocks);
 
 	// What the world is generated from. A generator that takes everything from this and the chunk

@@ -58,6 +58,9 @@ namespace solar::world
 			return definitions[in_type.value < definitions.size() ? in_type.value : airBlock.value];
 		}
 
+		// Whether there is such a block. Anything that comes from a module or over the network may not be one
+		bool Has(BlockEntry in_entry) const;
+
 		// How many there are with air, so every type's number is below this
 		int GetCount() const { return static_cast<int>(definitions.size()); }
 

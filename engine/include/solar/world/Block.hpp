@@ -48,6 +48,9 @@ namespace solar::world
 		bool operator==(const BlockEntry&) const = default;
 	};
 
+	// Every way a cube can be turned
+	inline constexpr uint32_t blockOrientationCount = 24;
+
 	inline constexpr BlockEntry MakeBlock(BlockType in_type, uint32_t in_orientation = 0)
 	{
 		return { in_type.value | ((in_orientation & 31u) << 16) };

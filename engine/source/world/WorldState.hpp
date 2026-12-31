@@ -4,6 +4,7 @@
 #include "world/Terrain.hpp"
 
 #include <cstdint>
+#include <unordered_set>
 
 namespace solar::world
 {
@@ -22,6 +23,9 @@ namespace solar::world
 
 		Terrain terrain;
 		EntityStore entities;
+
+		// Who has set a block that does not exist, so that each is only told once
+		std::unordered_set<OwnerId> settersOfBadBlocks;
 
 		// What the terrain is generated from
 		uint64_t seed = 0;

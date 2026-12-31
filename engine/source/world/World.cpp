@@ -5,6 +5,9 @@
 #include "world/CharacterMotor.hpp"
 #include "world/WorldState.hpp"
 
+#include <algorithm>
+#include <vector>
+
 namespace solar::world
 {
 	namespace
@@ -106,7 +109,44 @@ namespace solar::world
 			return;
 		}
 
-		World().terrain.SetChunk(in_coord, in_blocks);
+		WorldState& world = World();
+		const BlockTypes& blockTypes = world.terrain.GetBlockTypes();
+
+		// Most blocks are the same as the one before, so only looking when they are not is several times faster
+		const auto isBad = [&blockTypes, lastGood = MakeBlock(airBlock)](BlockEntry in_entry) mutable
+		{
+			if (in_entry == lastGood)
+			{
+				return false;
+			}
+
+			const bool isGood = blockTypes.Has(in_entry);
+			lastGood = isGood ? in_entry : lastGood;
+
+			return isGood == false;
+		};
+
+		const auto firstBad = std::find_if(in_blocks.begin(), in_blocks.end(), isBad);
+
+		if (firstBad == in_blocks.end())
+		{
+			world.terrain.SetChunk(in_coord, in_blocks);
+			return;
+		}
+
+		// Only those become air, as somebody could fall through a whole chunk that was missing
+		if (const OwnerId owner = GetCallContext().owner; world.settersOfBadBlocks.insert(owner).second)
+		{
+			SOLAR_LOG_WARN(
+				WORLD,
+				"{} set block {} of chunk {} {} {} to 0x{:x}, which is not a block. It and any others like it are air. This is only said once",
+				world.entities.GetOwnerName(owner), firstBad - in_blocks.begin(), in_coord.x, in_coord.y, in_coord.z, firstBad->value
+			);
+		}
+
+		std::vector<BlockEntry> blocks(in_blocks.begin(), in_blocks.end());
+		std::replace_if(blocks.begin(), blocks.end(), isBad, MakeBlock(airBlock));
+		world.terrain.SetChunk(in_coord, blocks);
 	}
 
 	uint64_t GetSeed()
