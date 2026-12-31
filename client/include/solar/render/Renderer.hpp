@@ -1,6 +1,6 @@
 #pragma once
 
-#include "solar/core/DebugUiHook.hpp"
+#include "solar/client/DebugUiHook.hpp"
 #include "solar/core/Error.hpp"
 #include "solar/core/Math.hpp"
 #include "solar/render/AtmosphereSettings.hpp"

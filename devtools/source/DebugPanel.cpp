@@ -1,6 +1,6 @@
 #include "DebugPanel.hpp"
 
-#include "solar/core/DebugUiHook.hpp"
+#include "solar/client/DebugUiHook.hpp"
 #include "solar/core/Log.hpp"
 #include "solar/render/AtmosphereSettings.hpp"
 #include "solar/render/Camera.hpp"

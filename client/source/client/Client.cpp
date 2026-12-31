@@ -1,6 +1,8 @@
-﻿#include "DebugClient.hpp"
+#include "client/Client.hpp"
 
+#include "client/BlockPatterns.hpp"
 #include "modules/ModuleRuntime.hpp"
+#include "server/Server.hpp"
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
 #include "solar/platform/Input.hpp"
@@ -8,8 +10,7 @@
 #include "solar/render/Renderer.hpp"
 #include "solar/text/Format.hpp"
 #include "solar/voxel/VoxImport.hpp"
-#include "world/EntityStore.hpp"
-#include "world/Terrain.hpp"
+#include "world/WorldState.hpp"
 
 #include <algorithm>
 #include <array>
@@ -97,58 +98,6 @@ namespace solar
 		// immediate, rarely enough that the cost of asking the OS never matters
 		constexpr float hotReloadInterval = 0.25f;
 
-		// The block types generate_blocks.py writes into game/base/assets/blocks, and how many variants it
-		// writes of each. A stand-in for the base package registering its own blocks
-		struct BlockSource
-		{
-			const char* name;
-			int variants;
-		};
-
-		constexpr BlockSource blockSources[] = {
-			{ "grass", 4 },
-			{ "grass_lush", 4 },
-			{ "grass_dry", 4 },
-			{ "grass_moss", 4 },
-			{ "grass_flowers", 4 },
-			{ "dirt", 4 },
-			{ "gravel", 4 },
-			{ "rock", 4 },
-			{ "rock_pale", 4 },
-			{ "rock_dark", 4 },
-			{ "rock_moss", 4 },
-			{ "stone", 4 },
-			{ "path", 4 },
-			{ "wood", 4 },
-			{ "leaf", 4 },
-			{ "brick", 4 },
-			{ "plaster", 4 },
-			{ "plaster_warm", 4 },
-			{ "plaster_cool", 4 },
-			{ "timber", 4 },
-			{ "planks", 4 },
-			{ "tile_slope", 4 },
-			{ "tile_corner", 1 },
-			{ "slate_slope", 4 },
-			{ "slate_corner", 1 },
-			{ "thatch_slope", 4 },
-			{ "thatch_corner", 1 },
-			{ "awning_red", 1 },
-			{ "awning_green", 1 },
-			{ "awning_blue", 1 },
-			{ "awning_cream", 1 },
-			{ "shutter_red", 1 },
-			{ "shutter_green", 1 },
-			{ "shutter_blue", 1 },
-			{ "window", 1 },
-			{ "flowers", 4 },
-			{ "crate", 1 },
-			{ "lantern", 1 },
-			{ "shelf", 4 },
-			{ "fence", 1 },
-			{ "rug", 1 },
-		};
-
 		constexpr int cameraPresetCount = 6;
 		constexpr int modelCount = 2;
 
@@ -208,8 +157,28 @@ namespace solar
 		}
 	}
 
-	Error DebugClient::Initialize(Renderer& inout_renderer, world::Terrain& inout_terrain)
+	Error Client::Initialize(const WindowOptions& in_window, DebugUiCallback in_debugUi)
 	{
+		if (const Error error = window.Construct(in_window.title, in_window.width, in_window.height, in_window.isMaximised); error != Error::NONE)
+		{
+			SOLAR_LOG_ERR(PLATFORM, "Failed to initialize window");
+			return error;
+		}
+
+		// A minimised window has no surface to build a swapchain from, and claiming it for the GPU
+		// then reports success without the claim sticking
+		if (window.WaitUntilRestored() == false)
+		{
+			wasClosed = true;
+			return Error::NONE;
+		}
+
+		if (const Error error = renderer.Initialize(window, in_debugUi); error != Error::NONE)
+		{
+			SOLAR_LOG_ERR(RENDER, "Failed to initialize renderer");
+			return error;
+		}
+
 		// Whatever the file says, only what this build has can be chosen
 		LoadDebugSettings(settings);
 		settings.modelIndex = glm::clamp(settings.modelIndex, 0, modelCount - 1);
@@ -239,82 +208,36 @@ namespace solar
 		debugUi.modelCount = modelCount;
 		debugUi.regenerateTerrain = &regenerateRequested;
 
-		// Loaded here rather than on the first Update, so a missing asset fails at startup with a
-		// clear message instead of giving us a black first frame
-		const Error loadError = LoadScene(inout_renderer);
+		return Error::NONE;
+	}
 
-		if (loadError != Error::NONE)
+	Error Client::Join(Server& inout_server)
+	{
+		server = &inout_server;
+		gameWorld = &inout_server.GetWorld();
+
+		// Loaded here rather than on the first frame, so a missing asset fails at startup with a
+		// clear message instead of giving us a black first frame
+		if (const Error error = LoadScene(); error != Error::NONE)
 		{
-			return loadError;
+			return error;
 		}
 
 		appliedModelIndex = settings.modelIndex;
 
-		return LoadTerrain(inout_renderer, inout_terrain);
+		return LoadBlockPatterns(inout_server.GetBlockTypes(), renderer);
 	}
 
-	Error DebugClient::LoadTerrain(Renderer& inout_renderer, world::Terrain& inout_terrain)
+	world::Entity Client::GetPlayer() const
 	{
-		constexpr int typeCount = static_cast<int>(std::size(blockSources));
-
-		int patternCount = 0;
-
-		for (const BlockSource& source : blockSources)
-		{
-			patternCount += source.variants;
-		}
-
-		std::vector<voxel::VoxelGrid> grids(patternCount);
-		std::vector<voxel::Palette> palettes(patternCount);
-		std::vector<BlockPattern> patterns(patternCount);
-		std::vector<world::BlockType> types(typeCount);
-		std::vector<BlockLook> typeLooks(typeCount);
-
-		int index = 0;
-
-		for (int type = 0; type < typeCount; ++type)
-		{
-			types[type] = inout_terrain.RegisterBlockType(std::string("base:") + blockSources[type].name);
-			typeLooks[type] = { index, blockSources[type].variants };
-
-			for (int variant = 0; variant < blockSources[type].variants; ++variant, ++index)
-			{
-				const std::string path = std::string("game/base/assets/blocks/") + blockSources[type].name + "_" + std::to_string(variant) + ".vox";
-
-				if (voxel::ImportVoxFile(path.c_str(), grids[index], palettes[index]) != Error::NONE)
-				{
-					SOLAR_LOG_ERR(CORE, "Failed to load block pattern {}", path);
-					return Error::INVALID_DATA;
-				}
-
-				patterns[index].grid = &grids[index];
-				patterns[index].palette = &palettes[index];
-			}
-		}
-
-		// Indexed by block type, so air takes the first entry and draws nothing
-		std::vector<BlockLook> looks(inout_terrain.GetBlockTypeCount());
-
-		for (int type = 0; type < typeCount; ++type)
-		{
-			looks[types[type]] = typeLooks[type];
-		}
-
-		const Error patternError = inout_renderer.SetBlockPatterns(patterns.data(), patternCount, looks.data(), static_cast<int>(looks.size()));
-
-		if (patternError != Error::NONE)
-		{
-			return patternError;
-		}
-
-		return Error::NONE;
+		return server->GetPlayer();
 	}
 
-	DVec3 DebugClient::GetStreamingFocus(const world::EntityStore& in_entities, const world::Terrain& in_terrain) const
+	DVec3 Client::GetTerrainFocus() const
 	{
-		if (followPlayer && player::GetControlled().IsValid())
+		if (followPlayer && GetPlayer().IsValid())
 		{
-			return in_entities.GetTransform(player::GetControlled()).position;
+			return gameWorld->entities.GetTransform(GetPlayer()).position;
 		}
 
 		// Flying, it is what the middle of the view rests on, since the camera itself may be far back
@@ -325,7 +248,7 @@ namespace solar
 
 		world::BlockHit hit;
 
-		if (world::RaycastBlocks(in_terrain, origin, forward, flyFocusReach, hit))
+		if (world::RaycastBlocks(gameWorld->terrain, origin, forward, flyFocusReach, hit))
 		{
 			return hit.point;
 		}
@@ -333,7 +256,33 @@ namespace solar
 		return origin + forward * flyFocusAhead;
 	}
 
-	Error DebugClient::LoadScene(Renderer& inout_renderer)
+	void Client::FollowTerrain()
+	{
+		if (regenerateRequested)
+		{
+			regenerateRequested = false;
+			server->ReloadChunks();
+		}
+
+		terrainView.Follow(GetTerrainFocus(), renderer);
+		server->SetWantedChunks(terrainView.GetBox(), terrainView.GetCentre());
+	}
+
+	void Client::UpdateTerrain()
+	{
+		const std::vector<world::ChunkCoord> arrived = server->TakeLoadedChunks();
+		terrainView.Update(arrived, server->GetPendingChunkCount(), server->IsFillingAllChunks(), gameWorld->terrain, renderer);
+
+		const world::TerrainView::Status status = terrainView.GetStatus();
+
+		// A little short of where the box is sure to reach, so the last of the fade is never cut off
+		renderer.SetTerrainFade(
+			Vec3(static_cast<float>(status.focus.x), static_cast<float>(status.focus.y), static_cast<float>(status.focus.z)),
+			static_cast<float>(status.loadedRadius) - 2.0f
+		);
+	}
+
+	Error Client::LoadScene()
 	{
 		const struct
 		{
@@ -379,7 +328,7 @@ namespace solar
 			models[index].voxelSize = sources[index].voxelSize;
 		}
 
-		const Error uploadError = inout_renderer.SetVoxelModels(models, SCENE_MODEL_COUNT);
+		const Error uploadError = renderer.SetVoxelModels(models, SCENE_MODEL_COUNT);
 
 		if (uploadError != Error::NONE)
 		{
@@ -401,7 +350,7 @@ namespace solar
 		return Error::NONE;
 	}
 
-	void DebugClient::StartBenchmark(bool in_quitAfter)
+	void Client::StartBenchmark(bool in_quitAfter)
 	{
 		settingsBeforeBenchmark = settings;
 		cameraBeforeBenchmark = camera;
@@ -416,7 +365,7 @@ namespace solar
 		benchmark.Start();
 	}
 
-	Error DebugClient::StartScript(std::string_view in_path)
+	Error Client::StartScript(std::string_view in_path)
 	{
 		const Error error = script.Start(in_path);
 
@@ -433,23 +382,28 @@ namespace solar
 		return error;
 	}
 
-	void DebugClient::UpdateScript(Renderer& inout_renderer, const world::EntityStore& in_entities)
+	void Client::UpdateScript()
 	{
-		const world::Entity controlled = player::GetControlled();
+		const world::Entity controlled = GetPlayer();
 
-		if (script.IsRunning() == false || in_entities.IsAlive(controlled) == false)
+		if (script.IsRunning() == false || gameWorld->entities.IsAlive(controlled) == false)
 		{
 			return;
 		}
 
 		const DevScript::Frame frame = script.Update(
 			{
-				.position = in_entities.GetTransform(controlled).position,
-				.isOnGround = in_entities.GetCharacterState(controlled).onGround,
-				.isTerrainLoaded = streamingStatus.size.x > 0 && streamingStatus.pending == 0,
+				.position = gameWorld->entities.GetTransform(controlled).position,
+				.isOnGround = gameWorld->entities.GetCharacterState(controlled).onGround,
+				.isTerrainLoaded = terrainView.GetStatus().IsComplete(),
 			},
 			settings
 		);
+
+		if (frame.teleport)
+		{
+			server->TeleportPlayer(*frame.teleport);
+		}
 
 		if (frame.snapsCamera)
 		{
@@ -460,11 +414,11 @@ namespace solar
 
 		if (frame.picture.empty() == false)
 		{
-			inout_renderer.SaveNextFrame(frame.picture);
+			renderer.SaveNextFrame(frame.picture);
 		}
 	}
 
-	void DebugClient::SaveSettings()
+	void Client::SaveSettings()
 	{
 		// They are the benchmark's or the script's own until it finishes
 		if (benchmark.IsRunning() || script.IsRunning() || script.IsFinished())
@@ -483,7 +437,7 @@ namespace solar
 		}
 	}
 
-	void DebugClient::UpdateSettings(float in_deltaTime)
+	void Client::UpdateSettings(float in_deltaTime)
 	{
 		if (resetRequested)
 		{
@@ -513,17 +467,9 @@ namespace solar
 		lastSeenSettings = text;
 	}
 
-	bool DebugClient::ConsumeRegenerateRequest()
+	void Client::Tick()
 	{
-		const bool requested = regenerateRequested;
-		regenerateRequested = false;
-
-		return requested;
-	}
-
-	player::Input DebugClient::SamplePlayerInput(const world::EntityStore& in_entities)
-	{
-		const world::Entity controlled = player::GetControlled();
+		const world::Entity controlled = GetPlayer();
 		const bool isListening = script.IsRunning() == false && followPlayer && benchmark.IsRunning() == false && input::IsUiCapturingKeyboard() == false;
 
 		player::Controls::Walk walk = controls.SampleWalk(isListening);
@@ -531,12 +477,12 @@ namespace solar
 
 		if (script.IsRunning())
 		{
-			sampled = script.GetInput(in_entities.GetTransform(controlled).position);
+			sampled = script.GetInput(gameWorld->entities.GetTransform(controlled).position);
 			walk = { .keys = script.GetWalkKeys(), .isJumping = sampled.jump, .isSprinting = sampled.sprint };
 		}
 
 		// Really stopped, as going from one key to another often leaves a moment with neither pressed
-		const DVec3 velocity = in_entities.GetCharacterState(controlled).velocity;
+		const DVec3 velocity = gameWorld->entities.GetCharacterState(controlled).velocity;
 		const bool isStopped = steering.IsMoving() == false && std::hypot(velocity.x, velocity.z) < 0.1;
 
 		if (isStopped && player::ChooseWay(walk.keys, { 0, 0 }) != IVec2(0, 0))
@@ -544,7 +490,7 @@ namespace solar
 			followCamera.SetOff(steering, settings.follow);
 		}
 
-		steering.Tick(walk.keys, in_entities.GetCharacterState(controlled), settings.follow);
+		steering.Tick(walk.keys, gameWorld->entities.GetCharacterState(controlled), settings.follow);
 
 		if (steering.HasChanged())
 		{
@@ -569,10 +515,10 @@ namespace solar
 			sampled.cursorNormal = { static_cast<double>(cursorHit.normal[0]), static_cast<double>(cursorHit.normal[1]), static_cast<double>(cursorHit.normal[2]) };
 		}
 
-		return sampled;
+		server->SetPlayerInput(sampled);
 	}
 
-	void DebugClient::UpdateDebugKeys()
+	void Client::UpdateDebugKeys()
 	{
 		// Typing "1" into a panel field used to toggle smooth normals as well. The latches are
 		// still updated while a panel has the keyboard, so releasing a key over a text field does
@@ -625,7 +571,7 @@ namespace solar
 		}
 	}
 
-	void DebugClient::Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, const world::Terrain& in_terrain, const ModuleRuntime& in_modules, float in_deltaTime, float in_alpha)
+	void Client::Draw(float in_deltaTime, float in_alpha)
 	{
 		if (startBenchmarkRequested)
 		{
@@ -634,12 +580,12 @@ namespace solar
 		}
 
 		UpdateDebugKeys();
-		UpdateScript(inout_renderer, in_entities);
+		UpdateScript();
 
 		// Consumed every frame whoever uses it, so motion from before a drag or a look does not arrive as
 		// a jump when one starts. It is reported with the cursor visible as well
 		const Vec2 mouseDelta = input::ConsumeMouseDelta();
-		const bool isLookingNow = UpdateLook(inout_window);
+		const bool isLookingNow = UpdateLook();
 
 		if (benchmark.IsRunning())
 		{
@@ -655,9 +601,9 @@ namespace solar
 				followPlayer = followedBeforeBenchmark;
 			}
 		}
-		else if (followPlayer && player::GetControlled().IsValid())
+		else if (followPlayer && GetPlayer().IsValid())
 		{
-			UpdateFollowCamera(inout_window, mouseDelta, in_entities, in_deltaTime, in_alpha);
+			UpdateFollowCamera(mouseDelta, in_deltaTime, in_alpha);
 		}
 		else
 		{
@@ -670,25 +616,27 @@ namespace solar
 			UpdateSettings(in_deltaTime);
 		}
 
-		UpdateCutaway(in_entities, in_terrain, in_deltaTime, in_alpha);
-		UpdateCursor(inout_window, in_terrain);
-		UpdateSelection(inout_renderer);
-		UpdateHotReload(inout_renderer, in_deltaTime);
-		BuildInstances(in_entities, in_alpha);
-		UpdateReadouts(in_entities, in_terrain, in_modules);
+		UpdateCutaway(in_deltaTime, in_alpha);
+		UpdateCursor();
+		UpdateSelection();
+		UpdateHotReload(in_deltaTime);
+		BuildInstances(in_alpha);
+		UpdateReadouts();
 
-		inout_renderer.SetShadingSettings(settings.shading);
-		inout_renderer.SetLightSettings(settings.lights);
+		renderer.SetShadingSettings(settings.shading);
+		renderer.SetLightSettings(settings.lights);
 
 		// The air starts at the player rather than at the camera, which goes further back the narrower its field of view
 		AtmosphereSettings atmosphere = settings.atmosphere;
 		atmosphere.fogStart = followPlayer && benchmark.IsRunning() == false ? OrbitDistanceForExtent(settings.follow.extent, camera.fovY) : 0.0f;
-		inout_renderer.SetAtmosphereSettings(atmosphere);
-		inout_renderer.SetPostSettings(settings.post);
-		inout_renderer.SetCutaway(cutaway.GetView());
+		renderer.SetAtmosphereSettings(atmosphere);
+		renderer.SetPostSettings(settings.post);
+		renderer.SetCutaway(cutaway.GetView());
+
+		renderer.Render(camera, instances.data(), static_cast<int>(instances.size()), debugUi);
 	}
 
-	void DebugClient::BuildInstances(const world::EntityStore& in_entities, float in_alpha)
+	void Client::BuildInstances(float in_alpha)
 	{
 		instances.assign(sceneInstances, sceneInstances + sceneInstanceCount);
 
@@ -705,11 +653,11 @@ namespace solar
 			hide(instance, { instance.position.x, instance.position.y, instance.position.z });
 		}
 
-		const world::Entity controlled = player::GetControlled();
+		const world::Entity controlled = GetPlayer();
 
-		in_entities.ForEachDrawn(in_alpha, [&](world::Entity in_entity, const world::Transform& in_transform, world::ModelId in_model)
+		gameWorld->entities.ForEachDrawn(in_alpha, [&](world::Entity in_entity, const world::Transform& in_transform, world::ModelId in_model)
 		{
-			const std::string_view name = in_entities.GetModelName(in_model);
+			const std::string_view name = gameWorld->entities.GetModelName(in_model);
 			const auto named = std::find_if(std::begin(namedModels), std::end(namedModels), [&](const NamedModel& in_named)
 			{
 				return in_named.name == name;
@@ -750,14 +698,14 @@ namespace solar
 		});
 	}
 
-	bool DebugClient::UpdateLook(Window& inout_window)
+	bool Client::UpdateLook()
 	{
 		// The fly camera looks while the right button is held, the follow camera while Alt is, with no
 		// button needed. A look already underway continues regardless of what the UI thinks, because
 		// relative mouse mode hides the cursor and ImGui's idea of where it is stops being meaningful. Only
 		// starting one yields, which is what stops a right-drag on a panel or Alt typed into a field
 		// grabbing the view
-		const bool following = followPlayer && player::GetControlled().IsValid();
+		const bool following = followPlayer && GetPlayer().IsValid();
 		const bool flyLook = following == false && input::IsMouseButtonDown(input::MouseButton::RIGHT) && (isLooking || input::IsUiCapturingMouse() == false);
 		const bool followLook = following && input::IsKeyDown(input::Key::LEFT_ALT) && (isLooking || input::IsUiCapturingKeyboard() == false);
 		const bool wantsLook = flyLook || followLook;
@@ -765,18 +713,18 @@ namespace solar
 		if (wantsLook != isLooking)
 		{
 			isLooking = wantsLook;
-			inout_window.SetRelativeMouseMode(isLooking);
+			window.SetRelativeMouseMode(isLooking);
 		}
 
 		return isLooking;
 	}
 
-	void DebugClient::UpdateFollowCamera(const Window& in_window, const Vec2& in_mouseDelta, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha)
+	void Client::UpdateFollowCamera(const Vec2& in_mouseDelta, float in_deltaTime, float in_alpha)
 	{
-		const world::Entity controlled = player::GetControlled();
+		const world::Entity controlled = GetPlayer();
 		world::Transform followed;
 
-		if (in_entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
+		if (gameWorld->entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
 		{
 			return;
 		}
@@ -787,7 +735,7 @@ namespace solar
 			steering.GlideTo(settings.follow.yawDegrees);
 		}
 
-		player::CameraInput asked = controls.SampleCamera(in_window, in_mouseDelta, isLooking, in_deltaTime);
+		player::CameraInput asked = controls.SampleCamera(window, in_mouseDelta, isLooking, in_deltaTime);
 
 		if (script.IsRunning())
 		{
@@ -798,14 +746,14 @@ namespace solar
 			asked.turn = -script.GetArrows();
 		}
 
-		followCamera.Update(asked, { .position = followed.position, .character = in_entities.GetCharacterState(controlled) }, steering, settings.follow, in_deltaTime, in_alpha);
+		followCamera.Update(asked, { .position = followed.position, .character = gameWorld->entities.GetCharacterState(controlled) }, steering, settings.follow, in_deltaTime, in_alpha);
 		camera = followCamera.GetCamera();
 
 		settings.follow.yawDegrees = std::remainder(steering.GetRest(), 360.0f);
 		shownYaw = settings.follow.yawDegrees;
 	}
 
-	void DebugClient::UpdateFlyCamera(const Vec2& in_look, float in_deltaTime)
+	void Client::UpdateFlyCamera(const Vec2& in_look, float in_deltaTime)
 	{
 		controls.IgnoreCamera();
 
@@ -840,13 +788,13 @@ namespace solar
 		}
 	}
 
-	void DebugClient::UpdateCutaway(const world::EntityStore& in_entities, const world::Terrain& in_terrain, float in_deltaTime, float in_alpha)
+	void Client::UpdateCutaway(float in_deltaTime, float in_alpha)
 	{
-		const world::Entity controlled = player::GetControlled();
+		const world::Entity controlled = GetPlayer();
 		world::Transform followed;
 
 		// Flying and the benchmark show the world as it is
-		if (settings.follow.seeThrough == false || followPlayer == false || benchmark.IsRunning() || in_entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
+		if (settings.follow.seeThrough == false || followPlayer == false || benchmark.IsRunning() || gameWorld->entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
 		{
 			cutaway.Reset();
 			return;
@@ -868,7 +816,7 @@ namespace solar
 			.outline = settings.follow.roomOutline,
 		};
 
-		cutaway.Update(in_terrain, followed.position, in_entities.GetCharacterState(controlled).onGround, from, look, in_deltaTime);
+		cutaway.Update(gameWorld->terrain, followed.position, gameWorld->entities.GetCharacterState(controlled).onGround, from, look, in_deltaTime);
 
 		if (script.IsRunning())
 		{
@@ -876,13 +824,13 @@ namespace solar
 		}
 	}
 
-	void DebugClient::UpdateCursor(Window& inout_window, const world::Terrain& in_terrain)
+	void Client::UpdateCursor()
 	{
 		cursorOnBlock = false;
 
 		int width = 0;
 		int height = 0;
-		inout_window.GetSize(width, height);
+		window.GetSize(width, height);
 
 		// Nothing under a panel, or under a cursor that is hidden for looking
 		if (width <= 0 || height <= 0 || isLooking || input::IsUiCapturingMouse() || script.IsRunning())
@@ -904,22 +852,22 @@ namespace solar
 
 		const DVec3 origin = { camera.position.x, camera.position.y, camera.position.z };
 
-		cursorOnBlock = cutaway.Raycast(in_terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, cursorHit);
+		cursorOnBlock = cutaway.Raycast(gameWorld->terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, cursorHit);
 	}
 
-	void DebugClient::UpdateReadouts(const world::EntityStore& in_entities, const world::Terrain& in_terrain, const ModuleRuntime& in_modules)
+	void Client::UpdateReadouts()
 	{
 		debugUi.isBenchmarking = benchmark.IsRunning();
-		debugUi.instanceCount = GetInstanceCount();
+		debugUi.instanceCount = static_cast<int>(instances.size());
 
-		const world::Entity controlled = player::GetControlled();
-		debugUi.hasPlayer = in_entities.IsAlive(controlled);
+		const world::Entity controlled = GetPlayer();
+		debugUi.hasPlayer = gameWorld->entities.IsAlive(controlled);
 
 		if (debugUi.hasPlayer)
 		{
-			const world::CharacterState state = in_entities.GetCharacterState(controlled);
+			const world::CharacterState state = gameWorld->entities.GetCharacterState(controlled);
 
-			debugUi.playerPosition = in_entities.GetTransform(controlled).position;
+			debugUi.playerPosition = gameWorld->entities.GetTransform(controlled).position;
 			debugUi.playerVelocity = state.velocity;
 			debugUi.playerOnGround = state.onGround;
 		}
@@ -928,35 +876,38 @@ namespace solar
 
 		if (cursorOnBlock)
 		{
-			const world::BlockEntry entry = in_terrain.GetBlock(cursorHit.block[0], cursorHit.block[1], cursorHit.block[2]);
-			cursorBlockName = in_terrain.GetBlockTypeName(world::BlockTypeOf(entry));
+			const world::BlockEntry entry = gameWorld->terrain.GetBlock(cursorHit.block[0], cursorHit.block[1], cursorHit.block[2]);
+			cursorBlockName = gameWorld->terrain.GetBlockTypes().Get(world::BlockTypeOf(entry)).name;
 
 			std::copy(std::begin(cursorHit.block), std::end(cursorHit.block), std::begin(debugUi.cursorBlock));
 			debugUi.cursorBlockName = cursorBlockName.c_str();
 			debugUi.cursorDistance = cursorHit.distance;
 		}
 
-		debugUi.seed = in_terrain.GetSeed();
+		debugUi.seed = gameWorld->seed;
 		debugUi.chunkCount = 0;
-		in_terrain.ForEachChunk([this](const world::ChunkCoord&, const world::Chunk&)
+		gameWorld->terrain.ForEachChunk([this](const world::ChunkCoord&, const world::Chunk&)
 		{
 			++debugUi.chunkCount;
 		});
-		debugUi.terrainMin[0] = streamingStatus.min.x;
-		debugUi.terrainMin[1] = streamingStatus.min.y;
-		debugUi.terrainMin[2] = streamingStatus.min.z;
-		debugUi.terrainSize[0] = streamingStatus.size.x;
-		debugUi.terrainSize[1] = streamingStatus.size.y;
-		debugUi.terrainSize[2] = streamingStatus.size.z;
-		debugUi.pendingChunks = streamingStatus.pending;
-		debugUi.lastFillMilliseconds = streamingStatus.lastFillMilliseconds;
-		debugUi.entityCount = in_entities.GetAliveCount();
 
-		moduleReadouts.resize(static_cast<size_t>(in_modules.GetModuleCount()));
+		const world::TerrainView::Status terrain = terrainView.GetStatus();
+		debugUi.terrainMin[0] = static_cast<int>(terrain.box.min.x);
+		debugUi.terrainMin[1] = static_cast<int>(terrain.box.min.y);
+		debugUi.terrainMin[2] = static_cast<int>(terrain.box.min.z);
+		debugUi.terrainSize[0] = static_cast<int>(terrain.box.size.x);
+		debugUi.terrainSize[1] = static_cast<int>(terrain.box.size.y);
+		debugUi.terrainSize[2] = static_cast<int>(terrain.box.size.z);
+		debugUi.pendingChunks = terrain.pending;
+		debugUi.lastFillMilliseconds = terrain.lastFillMilliseconds;
+		debugUi.entityCount = gameWorld->entities.GetAliveCount();
 
-		for (int index = 0; index < in_modules.GetModuleCount(); ++index)
+		const ModuleRuntime& modules = server->GetModules();
+		moduleReadouts.resize(static_cast<size_t>(modules.GetModuleCount()));
+
+		for (int index = 0; index < modules.GetModuleCount(); ++index)
 		{
-			const ModuleRuntime::ModuleStatus status = in_modules.GetModuleStatus(index);
+			const ModuleRuntime::ModuleStatus status = modules.GetModuleStatus(index);
 
 			// The runtime keeps the name for as long as it exists, and it is loaded with a C string
 			moduleReadouts[static_cast<size_t>(index)] = { .name = status.name.data(), .isRunning = status.isRunning, .buildCount = status.buildCount };
@@ -966,7 +917,7 @@ namespace solar
 		debugUi.moduleCount = static_cast<int>(moduleReadouts.size());
 	}
 
-	void DebugClient::UpdateHotReload(Renderer& inout_renderer, float in_deltaTime)
+	void Client::UpdateHotReload(float in_deltaTime)
 	{
 		sinceLastPoll += in_deltaTime;
 
@@ -1010,10 +961,10 @@ namespace solar
 		// LoadScene rewrites the watch list before it reads anything, so a file that fails to
 		// parse is reported once and then left alone until it is saved again. Nothing is uploaded
 		// unless every model imported, so a bad save leaves the scene exactly as it was
-		(void)LoadScene(inout_renderer);
+		(void)LoadScene();
 	}
 
-	void DebugClient::UpdateSelection(Renderer& inout_renderer)
+	void Client::UpdateSelection()
 	{
 		settings.modelIndex = glm::clamp(settings.modelIndex, 0, modelCount - 1);
 
@@ -1025,7 +976,7 @@ namespace solar
 			return;
 		}
 
-		if (LoadScene(inout_renderer) == Error::NONE)
+		if (LoadScene() == Error::NONE)
 		{
 			appliedModelIndex = settings.modelIndex;
 		}

@@ -1,32 +1,22 @@
 #include "solar/player/Player.hpp"
 
 #include "player/LocalPlayer.hpp"
+#include "world/CallContext.hpp"
 
 namespace solar::player
 {
-	namespace
-	{
-		Input currentInput;
-		world::Entity controlled;
-	}
-
-	void SetInput(const Input& in_input)
-	{
-		currentInput = in_input;
-	}
-
 	Input GetInput()
 	{
-		return currentInput;
+		return world::GetCallContext().player->input;
 	}
 
 	void SetControlled(world::Entity in_entity)
 	{
-		controlled = in_entity;
+		world::GetCallContext().player->controlled = in_entity;
 	}
 
 	world::Entity GetControlled()
 	{
-		return controlled;
+		return world::GetCallContext().player->controlled;
 	}
 }

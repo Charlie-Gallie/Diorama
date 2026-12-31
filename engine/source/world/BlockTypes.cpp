@@ -1,0 +1,42 @@
+#include "world/BlockTypes.hpp"
+
+#include "solar/core/Log.hpp"
+
+#include <limits>
+#include <utility>
+
+namespace solar::world
+{
+	BlockTypes::BlockTypes()
+	{
+		definitions.push_back({ .name = "air", .variants = 0, .isSolid = false });
+		byName.emplace("air", airBlock);
+	}
+
+	bool BlockTypes::Add(BlockDefinition in_definition)
+	{
+		if (byName.contains(in_definition.name))
+		{
+			SOLAR_LOG_ERR(WORLD, "There is already a block called {}", in_definition.name);
+			return false;
+		}
+
+		if (definitions.size() > std::numeric_limits<uint16_t>::max())
+		{
+			SOLAR_LOG_ERR(WORLD, "No number left for the block {}, every one of {} is taken", in_definition.name, definitions.size());
+			return false;
+		}
+
+		byName.emplace(in_definition.name, BlockType{ static_cast<uint16_t>(definitions.size()) });
+		definitions.push_back(std::move(in_definition));
+
+		return true;
+	}
+
+	BlockType BlockTypes::Find(std::string_view in_name) const
+	{
+		const auto found = byName.find(std::string(in_name));
+
+		return found != byName.end() ? found->second : airBlock;
+	}
+}

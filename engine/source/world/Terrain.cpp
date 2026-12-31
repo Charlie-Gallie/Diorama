@@ -1,11 +1,8 @@
 #include "world/Terrain.hpp"
 
 #include "solar/core/Assert.hpp"
-#include "solar/core/Log.hpp"
-#include "solar/world/World.hpp"
 
 #include <algorithm>
-#include <limits>
 
 namespace solar::world
 {
@@ -38,55 +35,11 @@ namespace solar::world
 
 			return location;
 		}
-
-		Terrain* currentTerrain = nullptr;
 	}
 
-	Terrain& CurrentTerrain()
+	Terrain::Terrain(const BlockTypes& in_blockTypes) :
+		blockTypes(in_blockTypes)
 	{
-		SOLAR_ASSERT(currentTerrain != nullptr, "A terrain function was called with no terrain set");
-		return *currentTerrain;
-	}
-
-	Terrain::Terrain()
-	{
-		typeNames.emplace_back("air");
-		typesByName.emplace("air", airBlock);
-	}
-
-	BlockType Terrain::RegisterBlockType(std::string_view in_name)
-	{
-		const std::string name(in_name);
-
-		if (const auto found = typesByName.find(name); found != typesByName.end())
-		{
-			return found->second;
-		}
-
-		if (typeNames.size() > std::numeric_limits<BlockType>::max())
-		{
-			SOLAR_LOG_ERR(WORLD, "No block type left for {}, every one of {} is taken", name, typeNames.size());
-			return airBlock;
-		}
-
-		const BlockType type = static_cast<BlockType>(typeNames.size());
-
-		typeNames.push_back(name);
-		typesByName.emplace(name, type);
-
-		return type;
-	}
-
-	BlockType Terrain::FindBlockType(std::string_view in_name) const
-	{
-		const auto found = typesByName.find(std::string(in_name));
-
-		return found != typesByName.end() ? found->second : airBlock;
-	}
-
-	std::string_view Terrain::GetBlockTypeName(BlockType in_type) const
-	{
-		return in_type < typeNames.size() ? std::string_view(typeNames[in_type]) : std::string_view();
 	}
 
 	void Terrain::SetBlock(int64_t in_x, int64_t in_y, int64_t in_z, BlockEntry in_entry)
@@ -160,39 +113,5 @@ namespace solar::world
 		const auto found = chunks.find(in_coord);
 
 		return found != chunks.end() ? found->second.get() : nullptr;
-	}
-
-	void SetCurrentTerrain(Terrain* in_terrain)
-	{
-		currentTerrain = in_terrain;
-	}
-
-	BlockType FindBlockType(std::string_view in_name)
-	{
-		const BlockType type = CurrentTerrain().FindBlockType(in_name);
-
-		if (type == airBlock && in_name != "air")
-		{
-			SOLAR_LOG_WARN(WORLD, "No block type is called {}, so it will be air", in_name);
-		}
-
-		return type;
-	}
-
-	void SetChunk(const ChunkCoord& in_coord, std::span<const BlockEntry> in_blocks)
-	{
-		// Checked here rather than asserted, because a module can pass any count
-		if (in_blocks.size() != chunkBlockCount)
-		{
-			SOLAR_LOG_WARN(WORLD, "Ignoring chunk {} {} {}, which was given {} blocks rather than {}", in_coord.x, in_coord.y, in_coord.z, in_blocks.size(), chunkBlockCount);
-			return;
-		}
-
-		CurrentTerrain().SetChunk(in_coord, in_blocks);
-	}
-
-	uint64_t GetSeed()
-	{
-		return CurrentTerrain().GetSeed();
 	}
 }

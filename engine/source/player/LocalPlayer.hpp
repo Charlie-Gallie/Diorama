@@ -4,6 +4,12 @@
 
 namespace solar::player
 {
-	// What the client sampled for the coming tick, which GetInput returns until the next one
-	void SetInput(const Input& in_input);
+	// The one player there is until others can join, which the functions in solar/player/Player.hpp are about
+	struct LocalPlayer
+	{
+		// What it asks for in the coming tick
+		Input input;
+
+		world::Entity controlled;
+	};
 }

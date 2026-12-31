@@ -33,7 +33,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
 # Builds the game's modules as native libraries instead of WebAssembly, so Visual Studio's debugger can
 # step through them. Set by the windows-x64-native preset, which has its own build folder and no Shipping.
-# The engine and ImGui become shared libraries here, so modules call into the same engine the game runs
+# The engine becomes a shared library here, so modules call into the same engine the game runs
 option(SOLAR_NATIVE_MODULES "Build modules natively, for debugging them" OFF)
 
 if(SOLAR_NATIVE_MODULES)
@@ -80,24 +80,26 @@ FetchContent_Declare(pfr
     SOURCE_SUBDIR  headers-only
     SYSTEM EXCLUDE_FROM_ALL)
 
+# toml++ reads the text files a package is described in. Header-only, and made into a target ourself like PFR
+FetchContent_Declare(tomlplusplus
+    GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
+    GIT_TAG        v3.5.3
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  headers-only
+    SYSTEM EXCLUDE_FROM_ALL)
+
 # Use std::format (C++20) instead of the bundled fmt.
 set(SPDLOG_USE_STD_FORMAT ON CACHE BOOL "" FORCE)
 
-FetchContent_MakeAvailable(SDL3 imgui spdlog glm pfr)
+FetchContent_MakeAvailable(SDL3 imgui spdlog glm pfr tomlplusplus)
 
 add_library(pfr INTERFACE)
 target_include_directories(pfr SYSTEM INTERFACE "${pfr_SOURCE_DIR}/include")
 
-# Shared in the native setup, where both the engine and devtools are separate binaries that use it. As two
-# static copies they would each have their own ImGui, and devtools would draw into one never set up
-if(SOLAR_NATIVE_MODULES)
-    add_library(imgui SHARED)
-    set_target_properties(imgui PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
-else()
-    add_library(imgui STATIC)
-endif()
+add_library(tomlplusplus INTERFACE)
+target_include_directories(tomlplusplus SYSTEM INTERFACE "${tomlplusplus_SOURCE_DIR}/include")
 
-target_sources(imgui PRIVATE
+add_library(imgui STATIC
     "${imgui_SOURCE_DIR}/imgui.cpp"
     "${imgui_SOURCE_DIR}/imgui_draw.cpp"
     "${imgui_SOURCE_DIR}/imgui_tables.cpp"
@@ -114,7 +116,7 @@ target_include_directories(imgui SYSTEM PUBLIC
 )
 
 # The ImGui backend headers need SDL
-# This stops at solar_engine (which links imgui privately) so SDL still does not reach engine consumers
+# This stops at solar_client (which links imgui privately) so SDL still does not reach engine consumers
 target_link_libraries(imgui PUBLIC SDL3::SDL3)
 
 set_target_properties(imgui PROPERTIES FOLDER "ThirdParty")
@@ -243,15 +245,21 @@ target_compile_options(solar_warnings INTERFACE
     $<$<NOT:$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>>:-Wall -Wextra -Wpedantic -Wundef>
 )
 
-# --- Assets ---
-# Copied next to the executable so paths can be resolved from SDL_GetBasePath rather than the working directory
+# --- Game files ---
+# What the game reads besides its modules: assets, data and what each package says about itself. Copied next to the executable so paths can be resolved from SDL_GetBasePath rather than the working directory
 # which differs between F5, a shortcut and a shipped install.
 # copy_directory_if_different runs every build but only touches files that actually changed.
-add_custom_target(game_assets ALL
+add_custom_target(game_files ALL
     COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
             "${CMAKE_SOURCE_DIR}/game/base/assets"
             "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game/base/assets"
-    COMMENT "Copying assets"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
+            "${CMAKE_SOURCE_DIR}/game/base/data"
+            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game/base/data"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/game/base/package.toml"
+            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game/base/package.toml"
+    COMMENT "Copying game files"
     VERBATIM
 )
 
@@ -286,9 +294,24 @@ if(NOT SOLAR_NATIVE_MODULES)
     )
 endif()
 
+# Windows finds a DLL beside the executable, and Wasmtime's arrives in the build folder rather than
+# being built into it like SDL3.dll. Copied once here rather than by each executable, as two of them
+# linking at the same moment would both write the file, and one would fail
+add_custom_target(runtime_dlls)
+
+if(WIN32)
+    add_custom_command(TARGET runtime_dlls POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different $<TARGET_FILE:wasmtime::wasmtime> "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>"
+        VERBATIM
+    )
+endif()
+
 add_subdirectory(engine)
+add_subdirectory(client)
 add_subdirectory(devtools)
 add_subdirectory(apps/client)
+add_subdirectory(apps/server)
 
 # Native modules are ordinary targets of this build, linking the engine directly
 if(SOLAR_NATIVE_MODULES)

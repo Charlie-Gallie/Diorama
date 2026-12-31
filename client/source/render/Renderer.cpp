@@ -2163,12 +2163,12 @@ namespace solar
 
 						out[blockIndex] = 0;
 
-						if (type == world::airBlock || type >= looks.size() || looks[type].variantCount <= 0)
+						if (type == world::airBlock || type.value >= looks.size() || looks[type.value].variantCount <= 0)
 						{
 							continue;
 						}
 
-						const BlockLook& look = looks[type];
+						const BlockLook& look = looks[type.value];
 						const uint32_t variant = HashBlock(cornerX + x, cornerY + y, cornerZ + z) % static_cast<uint32_t>(look.variantCount);
 						const uint32_t pattern = static_cast<uint32_t>(look.firstPattern) + variant;
 

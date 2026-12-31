@@ -1,6 +1,6 @@
-#include "DevScript.hpp"
+#include "client/DevScript.hpp"
 
-#include "DebugSettings.hpp"
+#include "client/DebugSettings.hpp"
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
 #include "solar/text/Format.hpp"
@@ -162,10 +162,8 @@ namespace solar
 			// Put back until there is something to stand on, as it falls while it waits
 			if (frames < 4 || in_state.isTerrainLoaded == false)
 			{
-				const world::Entity player = player::GetControlled();
-
 				destination.reset();
-				world::Teleport(player, { .position = { numbers[0], numbers[1], numbers[2] }, .rotation = world::GetTransform(player).rotation });
+				inout_frame.teleport = DVec3{ numbers[0], numbers[1], numbers[2] };
 				inout_frame.snapsCamera = true;
 
 				// Counts from when it was let go

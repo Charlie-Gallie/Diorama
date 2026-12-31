@@ -398,8 +398,8 @@ def rug_at(lx, ly, lz, variant):
     return BASE["cream"] + 3 if (lx + lz) % 10 == 0 else BASE["red"] + 3 + (lx // 2 + lz // 2) % 2
 
 
-# Every block type: its content, and how many variants are written. The names and counts have to match
-# the list the client registers. A type whose look is all shape needs only one
+# Every block type: its content, and how many variants are written. Each needs a line with the same count in
+# game/base/data/blocks.toml, which is what the game reads. A type whose look is all shape needs only one
 BLOCKS = {
     "grass": (grass_at, 4),
     "grass_lush": (lambda *at: grass_at(*at, skin="grass_lush", patch="grass"), 4),

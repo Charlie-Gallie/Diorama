@@ -2,7 +2,8 @@
 
 #include "solar/core/Assert.hpp"
 #include "solar/core/Log.hpp"
-#include "world/EntityStore.hpp"
+#include "world/CallContext.hpp"
+#include "world/WorldState.hpp"
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_loadso.h>
@@ -54,7 +55,11 @@ namespace solar
 			std::string fileName;
 		};
 
-		world::EntityStore* entities = nullptr;
+		// What every module acts on, and as whom is filled in for each call
+		world::WorldState* world = nullptr;
+		player::LocalPlayer* player = nullptr;
+
+		world::CallContext ContextFor(world::OwnerId in_owner) const { return { .world = world, .player = player, .owner = in_owner }; }
 
 		// Behind pointers so a module stays where it is as more are loaded
 		std::vector<std::unique_ptr<Module>> modules;
@@ -76,10 +81,11 @@ namespace solar
 	ModuleRuntime::ModuleRuntime() = default;
 	ModuleRuntime::~ModuleRuntime() = default;
 
-	Error ModuleRuntime::Initialize(world::EntityStore& inout_entities)
+	Error ModuleRuntime::Initialize(world::WorldState& inout_world, player::LocalPlayer& inout_player)
 	{
 		state = std::make_unique<State>();
-		state->entities = &inout_entities;
+		state->world = &inout_world;
+		state->player = &inout_player;
 
 		return Error::NONE;
 	}
@@ -104,6 +110,10 @@ namespace solar
 
 		const std::string path = std::string(basePath) + "game/" + module.fileName;
 
+		// Loading it runs its static constructors, which can call the engine as OnInit can
+		module.owner = state->world->entities.AddOwner(module.fileName);
+		world::CallScope scope(state->ContextFor(module.owner));
+
 		module.library = SDL_LoadObject(path.c_str());
 
 		if (module.library == nullptr)
@@ -116,11 +126,9 @@ namespace solar
 		const EntryFunc onInit = reinterpret_cast<EntryFunc>(SDL_LoadFunction(module.library, "OnInit"));
 		module.onTick = reinterpret_cast<EntryFunc>(SDL_LoadFunction(module.library, "OnTick"));
 		module.onGenerateChunk = reinterpret_cast<GenerateChunkFunc>(SDL_LoadFunction(module.library, "OnGenerateChunk"));
-		module.owner = state->entities->AddOwner(module.fileName);
 
 		if (onInit != nullptr)
 		{
-			world::OwnerScope scope(module.owner);
 			onInit();
 		}
 
@@ -137,7 +145,7 @@ namespace solar
 		{
 			if (module->onTick != nullptr)
 			{
-				world::OwnerScope scope(module->owner);
+				world::CallScope scope(state->ContextFor(module->owner));
 				module->onTick();
 			}
 		}
@@ -154,7 +162,7 @@ namespace solar
 			return Error::MODULE_FAILURE;
 		}
 
-		world::OwnerScope scope(module->owner);
+		world::CallScope scope(state->ContextFor(module->owner));
 		module->onGenerateChunk(in_coord.x, in_coord.y, in_coord.z);
 
 		return Error::NONE;

@@ -1,4 +1,4 @@
-#include "DebugSettings.hpp"
+#include "client/DebugSettings.hpp"
 
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"

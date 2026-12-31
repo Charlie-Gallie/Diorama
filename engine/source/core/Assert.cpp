@@ -10,11 +10,27 @@
 	#include <windows.h>
 #endif
 
+#include <atomic>
 #include <cstdlib>
 #include <string>
 
 namespace solar::assertion
 {
+	namespace
+	{
+		std::atomic<bool> showsMessageBox = true;
+	}
+
+	void DisableMessageBox()
+	{
+		showsMessageBox = false;
+
+#if defined(_MSC_VER)
+		// Aborting shows one of its own in a debug build
+		_set_abort_behavior(0, _WRITE_ABORT_MSG);
+#endif
+	}
+
 	void Fail(const char* in_condition, const log::Location& in_location, std::string_view in_message)
 	{
 		const std::string message = text::Format("Assertion failed: {} - {}", in_condition, in_message);
@@ -29,6 +45,7 @@ namespace solar::assertion
 		}
 		else
 #endif
+		if (showsMessageBox)
 		{
 			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Assertion failed", message.c_str(), nullptr);
 		}

@@ -41,11 +41,6 @@ namespace solar::world
 			return static_cast<int64_t>(std::floor(in_metres / blockMetres));
 		}
 
-		bool IsSolid(const Terrain& in_terrain, int64_t in_x, int64_t in_y, int64_t in_z)
-		{
-			return BlockTypeOf(in_terrain.GetBlock(in_x, in_y, in_z)) != airBlock;
-		}
-
 		// The box's extent along each axis, measured from its position
 		struct Shape
 		{
@@ -91,7 +86,7 @@ namespace solar::world
 				{
 					for (int64_t x = in_low[0]; x <= in_high[0]; ++x)
 					{
-						if (IsSolid(in_terrain, x, y, z))
+						if (in_terrain.IsSolid(x, y, z))
 						{
 							return true;
 						}
@@ -246,7 +241,7 @@ namespace solar::world
 
 		for (int64_t y = BlockIndex(in_fromY); y >= BlockIndex(in_toY); --y)
 		{
-			if (IsSolid(in_terrain, x, y, z))
+			if (in_terrain.IsSolid(x, y, z))
 			{
 				highest = static_cast<double>(y + 1) * blockMetres;
 				found = true;
@@ -450,7 +445,7 @@ namespace solar::world
 
 		while (distance <= in_maxDistance)
 		{
-			if (IsSolid(in_terrain, block[0], block[1], block[2]) && (in_isIgnored == nullptr || in_isIgnored(block[0], block[1], block[2]) == false))
+			if (BlockTypeOf(in_terrain.GetBlock(block[0], block[1], block[2])) != airBlock && (in_isIgnored == nullptr || in_isIgnored(block[0], block[1], block[2]) == false))
 			{
 				out_hit = {};
 

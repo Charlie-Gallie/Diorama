@@ -77,6 +77,11 @@ namespace solar::modules
 		template <typename T>
 		concept Struct = std::is_class_v<T> && std::is_aggregate_v<T>;
 
+		// A struct that only gives one whole number a type of its own, such as BlockEntry, which every
+		// compiler lays out exactly as that number. Not bool, since each of those would need checking
+		template <typename T>
+		concept WrappedInteger = Struct<T> && boost::pfr::tuple_size_v<T> == 1 && std::is_integral_v<boost::pfr::tuple_element_t<0, T>> && !std::is_same_v<boost::pfr::tuple_element_t<0, T>, bool> && sizeof(T) == sizeof(boost::pfr::tuple_element_t<0, T>);
+
 		// Added in 64 bits, where a range ending near the top of a 32-bit memory cannot wrap round
 		inline bool IsInMemory(Memory in_memory, uint64_t in_address, uint64_t in_size)
 		{
@@ -227,8 +232,9 @@ namespace solar::modules
 		};
 
 		// Read in place, which only works because a number is laid out the same in a module as in the
-		// engine. A struct is not, so a span of structs would have to be copied field by field
-		template <Number T>
+		// engine. A struct of several fields is not, so a span of those would have to be copied field by field
+		template <typename T>
+			requires Number<T> || WrappedInteger<T>
 		struct Layout<std::span<const T>>
 		{
 			static_assert(!std::is_same_v<T, bool>, "A span of bool cannot cross the module boundary, since each would need checking");
@@ -439,6 +445,21 @@ namespace solar::modules
 
 			static bool Decode(Raw in_raw, T& out_value)
 			{
+				// Passed on its own a narrow number is widened by the module's compiler, but as the only field of a
+				// struct the bits above it are left as they were, so they say nothing about the value
+				if constexpr (std::is_same_v<FieldType, bool>)
+				{
+					in_raw = static_cast<Raw>(static_cast<uint8_t>(in_raw));
+				}
+				else if constexpr (std::is_integral_v<FieldType> && sizeof(FieldType) < 4)
+				{
+					in_raw = static_cast<Raw>(static_cast<FieldType>(in_raw));
+				}
+				else if constexpr (std::is_enum_v<FieldType> && sizeof(FieldType) < 4)
+				{
+					in_raw = static_cast<Raw>(static_cast<std::underlying_type_t<FieldType>>(in_raw));
+				}
+
 				return Direct<FieldType>::Decode(in_raw, boost::pfr::get<0>(out_value));
 			}
 

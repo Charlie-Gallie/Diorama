@@ -8,9 +8,14 @@
 #include <memory>
 #include <string_view>
 
+namespace solar::player
+{
+	struct LocalPlayer;
+}
+
 namespace solar::world
 {
-	class EntityStore;
+	struct WorldState;
 }
 
 namespace solar
@@ -32,8 +37,8 @@ namespace solar
 		ModuleRuntime(const ModuleRuntime&) = delete;
 		ModuleRuntime& operator=(const ModuleRuntime&) = delete;
 
-		// Modules spawn into in_entities, which has to outlive this
-		[[nodiscard]] Error Initialize(world::EntityStore& inout_entities);
+		// Modules act on this world and this player, which have to outlive this
+		[[nodiscard]] Error Initialize(world::WorldState& inout_world, player::LocalPlayer& inout_player);
 
 		// Loads a module by name, such as "base/sponge" for sponge.wasm in the base package. One that fails to load is reported
 		// and then watched, so the next good build loads by itself without restarting

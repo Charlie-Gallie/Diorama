@@ -5,7 +5,8 @@
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
 #include "solar/text/Format.hpp"
-#include "world/EntityStore.hpp"
+#include "world/CallContext.hpp"
+#include "world/WorldState.hpp"
 
 #include <SDL3/SDL_stdinc.h>
 #include <wasmtime.hh>
@@ -88,7 +89,11 @@ namespace solar
 		// The engine functions a module may import, shared by every module and every reload
 		wasmtime::Linker linker{ engine };
 
-		world::EntityStore* entities = nullptr;
+		// What every module acts on, and as whom is filled in for each call
+		world::WorldState* world = nullptr;
+		player::LocalPlayer* player = nullptr;
+
+		world::CallContext ContextFor(world::OwnerId in_owner) const { return { .world = world, .player = player, .owner = in_owner }; }
 
 		// A store owns a module's memory and everything it made, so replacing it whole is what gives a
 		// rebuilt module a clean start
@@ -214,13 +219,18 @@ namespace solar
 				return Error::MODULE_FAILURE;
 			}
 
-			// Instantiating can run module code too, and a new store's limit starts already used up
+			// Everything from here on can run module code, instantiating included, so it is all done as this build
+			const world::OwnerId owner = world->entities.AddOwner(fileName);
+			world::CallScope scope(ContextFor(owner));
+
+			// A new store's limit starts already used up
 			StartCallTimer(store.context());
 			auto instantiated = linker.instantiate(store.context(), compiled.ok());
 
 			if (!instantiated)
 			{
 				SOLAR_LOG_ERR(MODULES, "{} failed to start: {}", fileName, DescribeFailure(instantiated.err()));
+				world->entities.DestroyOwnedBy(owner);
 				return Error::INVALID_DATA;
 			}
 
@@ -238,32 +248,27 @@ namespace solar
 				FindExport(inout_module, instance, store.context(), "OnTick", onTick) != Error::NONE ||
 				FindExport(inout_module, instance, store.context(), "OnGenerateChunk", onGenerateChunk) != Error::NONE)
 			{
+				world->entities.DestroyOwnedBy(owner);
 				return Error::INVALID_DATA;
 			}
 
-			const world::OwnerId owner = entities->AddOwner(fileName);
-
+			for (const std::optional<LifecycleFunc>& func : { initialize, onInit })
 			{
-				world::OwnerScope scope(owner);
-
-				for (const std::optional<LifecycleFunc>& func : { initialize, onInit })
+				if (func.has_value() == false)
 				{
-					if (func.has_value() == false)
-					{
-						continue;
-					}
+					continue;
+				}
 
-					StartCallTimer(store.context());
-					auto called = func->call(store.context(), {});
+				StartCallTimer(store.context());
+				auto called = func->call(store.context(), {});
 
-					if (!called)
-					{
-						SOLAR_LOG_ERR(MODULES, "{} stopped while starting: {}", fileName, DescribeFailure(called.err()));
+				if (!called)
+				{
+					SOLAR_LOG_ERR(MODULES, "{} stopped while starting: {}", fileName, DescribeFailure(called.err()));
 
-						// Whatever it spawned before stopping goes, and the build still running keeps its own
-						entities->DestroyOwnedBy(owner);
-						return Error::INVALID_DATA;
-					}
+					// Whatever it spawned before stopping goes, and the build still running keeps its own
+					world->entities.DestroyOwnedBy(owner);
+					return Error::INVALID_DATA;
 				}
 			}
 
@@ -271,7 +276,7 @@ namespace solar
 			// tick, so nothing is ever drawn with neither or both
 			if (inout_module.running.has_value())
 			{
-				entities->DestroyOwnedBy(inout_module.running->owner);
+				world->entities.DestroyOwnedBy(inout_module.running->owner);
 			}
 
 			inout_module.running.emplace(std::move(store), onTick, onGenerateChunk, owner);
@@ -328,10 +333,11 @@ namespace solar
 	ModuleRuntime::ModuleRuntime() = default;
 	ModuleRuntime::~ModuleRuntime() = default;
 
-	Error ModuleRuntime::Initialize(world::EntityStore& inout_entities)
+	Error ModuleRuntime::Initialize(world::WorldState& inout_world, player::LocalPlayer& inout_player)
 	{
 		state = std::make_unique<State>();
-		state->entities = &inout_entities;
+		state->world = &inout_world;
+		state->player = &inout_player;
 
 		state->epochClock = std::jthread([&engine = state->engine](std::stop_token in_stop)
 		{
@@ -399,7 +405,7 @@ namespace solar
 			}
 
 			State::Running& running = *module->running;
-			world::OwnerScope scope(running.owner);
+			world::CallScope scope(state->ContextFor(running.owner));
 
 			StartCallTimer(running.store.context());
 			auto called = running.onTick->call(running.store.context(), {});
@@ -440,7 +446,7 @@ namespace solar
 		}
 
 		State::Running& running = *module->running;
-		world::OwnerScope scope(running.owner);
+		world::CallScope scope(state->ContextFor(running.owner));
 
 		StartCallTimer(running.store.context());
 		auto called = running.onGenerateChunk->call(running.store.context(), { in_coord.x, in_coord.y, in_coord.z });

@@ -60,6 +60,9 @@ namespace solar
 			// The camera should be where the settings say at once rather than gliding there
 			bool snapsCamera = false;
 
+			// Where to put the player first, if anywhere
+			std::optional<DVec3> teleport;
+
 			// Where to save it, or empty
 			std::string picture;
 		};

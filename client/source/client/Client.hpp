@@ -1,20 +1,22 @@
 #pragma once
 
-#include "Benchmark.hpp"
+#include "client/Benchmark.hpp"
+#include "client/DebugSettings.hpp"
+#include "client/DevScript.hpp"
 #include "cutaway/Cutaway.hpp"
-#include "DebugSettings.hpp"
-#include "DevScript.hpp"
 #include "player/Controls.hpp"
 #include "player/FollowCamera.hpp"
 #include "player/Steering.hpp"
-#include "solar/core/DebugUiHook.hpp"
+#include "solar/client/DebugUiHook.hpp"
 #include "solar/core/Error.hpp"
+#include "solar/platform/Window.hpp"
 #include "solar/player/Player.hpp"
 #include "solar/render/Camera.hpp"
+#include "solar/render/Renderer.hpp"
 #include "solar/render/VoxelModel.hpp"
 #include "solar/world/Block.hpp"
 #include "world/CharacterMotor.hpp"
-#include "world/TerrainStreamer.hpp"
+#include "world/TerrainView.hpp"
 
 #include <cstdint>
 #include <string>
@@ -23,42 +25,49 @@
 
 namespace solar::world
 {
-	class EntityStore;
-	class Terrain;
+	struct WorldState;
 }
 
 namespace solar
 {
-	class ModuleRuntime;
-	class Renderer;
-	class Window;
+	class Server;
 
-	// A stand-in for the client, which doesn't exist yet. It owns the camera, turns the keys and the
-	// cursor into the player's input, loads the test models and fills in the DebugUiContext the devtools
-	// panel draws.
+	struct WindowOptions
+	{
+		const char* title = "";
+		int32_t width = 1280;
+		int32_t height = 720;
+		bool isMaximised = false;
+	};
+
+	// One player's game: the window, their input, the camera and everything drawn. It decides nothing about
+	// the world. It asks the server for what the player wants, and draws what the server says there is.
 	//
-	// It only lives in the engine because nothing else can hold it yet. Keeping it in one place
-	// instead of scattered through Engine::Run means it can move to the client in one go.
-	class DebugClient
+	// It also still holds what stands in for things that do not exist yet: the test models, the models the
+	// entities use and the switches the devtools panel changes
+	class Client
 	{
 	public:
-		[[nodiscard]] Error Initialize(Renderer& inout_renderer, world::Terrain& inout_terrain);
+		// Opens the window and sets up drawing
+		[[nodiscard]] Error Initialize(const WindowOptions& in_window, DebugUiCallback in_debugUi);
 
-		// Reads input, moves the camera, applies anything the debug panel changed last frame and builds
-		// this frame's instances from the scene and the entities. The alpha is how far between the last
-		// two ticks this frame lands, for drawing what moves in ticks
-		void Update(Window& inout_window, Renderer& inout_renderer, const world::EntityStore& in_entities, const world::Terrain& in_terrain, const ModuleRuntime& in_modules, float in_deltaTime, float in_alpha);
+		// Loads what is needed to draw the server's world. The server has to outlive this
+		[[nodiscard]] Error Join(Server& inout_server);
 
-		// What the player asks for this tick, from the keys as they are now, any presses since the last
-		// tick and the block under the cursor. Called once a tick, so a tap between two frames is not
+		// Tells the server what the player asks for in the coming tick: the keys as they are now, any presses
+		// since the last tick and the block under the cursor. Once a tick, so a tap between two frames is not
 		// lost or doubled
-		player::Input SamplePlayerInput(const world::EntityStore& in_entities);
+		void Tick();
 
-		const Camera& GetCamera() const { return camera; }
+		// Tells the server which chunks are needed, around the player or where the fly camera is looking
+		void FollowTerrain();
 
-		const VoxelInstance* GetInstances() const { return instances.data(); }
-		int GetInstanceCount() const { return static_cast<int>(instances.size()); }
-		DebugUiContext& GetDebugUi() { return debugUi; }
+		// Puts chunks that have arrived on the GPU
+		void UpdateTerrain();
+
+		// Moves the camera, applies anything the debug panel changed last frame and draws. The alpha is how far
+		// between the last two ticks this frame lands, for drawing what moves in ticks
+		void Draw(float in_deltaTime, float in_alpha);
 
 		// Moves to the first camera preset and times a fixed list of shading setups from it, with the
 		// camera and the debug keys ignored until it is done. in_quitAfter ends the run once it has
@@ -70,48 +79,54 @@ namespace solar
 		[[nodiscard]] Error StartScript(std::string_view in_path);
 		bool IsScripted() const { return script.IsRunning(); }
 
-		bool WantsToQuit() const { return (quitAfterBenchmark && benchmark.IsFinished()) || script.IsFinished(); }
-
-		// True once, after the panel asked for the terrain to be generated again
-		bool ConsumeRegenerateRequest();
+		bool IsMinimised() const { return window.IsMinimised(); }
+		bool WantsToQuit() const { return wasClosed || (quitAfterBenchmark && benchmark.IsFinished()) || script.IsFinished(); }
 
 		// Writes the settings if they have changed. They are saved while running too, so this only catches
 		// what was changed in the last moment before closing
 		void SaveSettings();
 
-		// Where the terrain should be streamed around: the player while following, or where the fly
-		// camera is looking
-		DVec3 GetStreamingFocus(const world::EntityStore& in_entities, const world::Terrain& in_terrain) const;
-
-		// For the panel's readouts
-		void SetStreamingStatus(const world::TerrainStreamer::Status& in_status) { streamingStatus = in_status; }
-
 	private:
+		// The entity the player controls
+		world::Entity GetPlayer() const;
+
+		// Where the terrain is needed: the player while following, or where the fly camera is looking
+		DVec3 GetTerrainFocus() const;
+
 		void UpdateDebugKeys();
 
 		// Holding the right button while flying or Alt while following turns the camera, hiding the cursor. True while it does
-		bool UpdateLook(Window& inout_window);
+		bool UpdateLook();
 
 		void UpdateSettings(float in_deltaTime);
-		void UpdateScript(Renderer& inout_renderer, const world::EntityStore& in_entities);
+		void UpdateScript();
 
 		void UpdateFlyCamera(const Vec2& in_look, float in_deltaTime);
-		void UpdateFollowCamera(const Window& in_window, const Vec2& in_mouseDelta, const world::EntityStore& in_entities, float in_deltaTime, float in_alpha);
+		void UpdateFollowCamera(const Vec2& in_mouseDelta, float in_deltaTime, float in_alpha);
 
-		void UpdateCutaway(const world::EntityStore& in_entities, const world::Terrain& in_terrain, float in_deltaTime, float in_alpha);
-		void UpdateCursor(Window& inout_window, const world::Terrain& in_terrain);
-		void UpdateSelection(Renderer& inout_renderer);
-		void UpdateHotReload(Renderer& inout_renderer, float in_deltaTime);
-		void UpdateReadouts(const world::EntityStore& in_entities, const world::Terrain& in_terrain, const ModuleRuntime& in_modules);
-		void BuildInstances(const world::EntityStore& in_entities, float in_alpha);
+		void UpdateCutaway(float in_deltaTime, float in_alpha);
+		void UpdateCursor();
+		void UpdateSelection();
+		void UpdateHotReload(float in_deltaTime);
+		void UpdateReadouts();
+		void BuildInstances(float in_alpha);
 
 		// Uploads every model the scene and the entities use, then places the test props. Called again
 		// whenever the panel picks a different model, or what is shown changes
-		[[nodiscard]] Error LoadScene(Renderer& inout_renderer);
+		[[nodiscard]] Error LoadScene();
 
-		// Registers the block types and uploads their patterns. A stand-in for packages registering their
-		// own blocks
-		[[nodiscard]] Error LoadTerrain(Renderer& inout_renderer, world::Terrain& inout_terrain);
+		// The renderer draws into the window, so it is declared after and goes first
+		Window window;
+		Renderer renderer;
+
+		// Closed while it was still minimised, before anything could be drawn
+		bool wasClosed = false;
+
+		// Set by Join. The world is the server's own until there are messages to build a copy from
+		Server* server = nullptr;
+		const world::WorldState* gameWorld = nullptr;
+
+		world::TerrainView terrainView;
 
 		Camera camera;
 
@@ -177,7 +192,6 @@ namespace solar
 		std::string cursorBlockName;
 
 		std::vector<DebugUiContext::Module> moduleReadouts;
-		world::TerrainStreamer::Status streamingStatus;
 
 		bool smoothNormalsKeyWasDown = false;
 		bool shadowsKeyWasDown = false;

@@ -141,28 +141,4 @@ namespace solar::world
 		std::vector<std::string> modelNames;
 		std::unordered_map<std::string, ModelId> modelIds;
 	};
-
-	// The store and caller the functions in solar/world/World.hpp act on. The module runtime sets the
-	// owner around every call into a module, so a module never says who it is and cannot claim to be
-	// another one
-	void SetCurrentStore(EntityStore* in_store);
-	void SetCurrentOwner(OwnerId in_owner);
-	OwnerId GetCurrentOwner();
-
-	// Whatever runs while this exists is done as in_owner, so the entities it spawns are known to be its own
-	struct OwnerScope
-	{
-		explicit OwnerScope(OwnerId in_owner) :
-			previous(GetCurrentOwner())
-		{
-			SetCurrentOwner(in_owner);
-		}
-
-		~OwnerScope() { SetCurrentOwner(previous); }
-
-		OwnerScope(const OwnerScope&) = delete;
-		OwnerScope& operator=(const OwnerScope&) = delete;
-
-		OwnerId previous;
-	};
 }

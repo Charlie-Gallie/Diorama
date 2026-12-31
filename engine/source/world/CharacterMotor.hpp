@@ -25,7 +25,7 @@ namespace solar::world
 
 	struct BlockHit
 	{
-		// The solid block the ray reached, in whole blocks
+		// The block the ray reached, in whole blocks
 		int64_t block[3] = { 0, 0, 0 };
 
 		// The face it entered through, as a unit step along one axis
@@ -36,7 +36,7 @@ namespace solar::world
 		double distance = 0.0;
 	};
 
-	// The first solid block along a ray, walked a block at a time. in_direction need not be normalised.
+	// The first block along a ray that is not air, solid or not, walked a block at a time. in_direction need not be normalised.
 	// Blocks in_isIgnored returns true for are passed through, if it is given
 	bool RaycastBlocks(
 		const Terrain& in_terrain,

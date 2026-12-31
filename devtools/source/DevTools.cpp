@@ -2,7 +2,7 @@
 
 #include "DebugPanel.hpp"
 #include "Performance.hpp"
-#include "solar/core/DebugUiHook.hpp"
+#include "solar/client/DebugUiHook.hpp"
 
 namespace solar::devtools
 {
