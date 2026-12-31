@@ -18,6 +18,7 @@
 #include "solar/world/Block.hpp"
 #include "world/BlockTypes.hpp"
 #include "world/CharacterMotor.hpp"
+#include "world/EntityView.hpp"
 #include "world/TerrainView.hpp"
 #include "world/WorldState.hpp"
 
@@ -53,10 +54,13 @@ namespace solar
 
 		// Loads what is needed whatever the world is and asks to join the server. All three have to outlive this. The
 		// conditions are for the debug panel to change
-		[[nodiscard]] Error Join(Server& inout_server, net::Connection& inout_connection, net::FakeConditions& inout_conditions);
+		[[nodiscard]] Error Join(const Server& in_server, net::Connection& inout_connection, net::FakeConditions& inout_conditions);
 
 		// Acts on whatever the server has said
 		void ReadMessages();
+
+		// Moves the entities on by one tick, to where the server has said they are. After ReadMessages, once a tick
+		void MoveEntities();
 
 		// Tells the server what the player asks for in the coming tick: the keys as they are now, any presses
 		// since the last tick and the block under the cursor. Once a tick, so a tap between two frames is not
@@ -93,6 +97,7 @@ namespace solar
 		void Handle(const net::Goodbye& in_message);
 		void Handle(const net::TerrainArea& in_message);
 		void Handle(const net::ChunkBlocks& in_message);
+		void Handle(const net::Entities& in_message);
 		void Handle(const net::Pong& in_message);
 
 		// The server has said something it never should, so there is no telling what else is wrong
@@ -102,7 +107,7 @@ namespace solar
 		void UpdateTraffic();
 
 		// The entity the player controls
-		world::Entity GetPlayer() const;
+		world::Entity GetPlayer() const { return entityView.GetPlayer(); }
 
 		// Where the terrain is needed: the player while following, or where the fly camera is looking
 		DVec3 GetTerrainFocus() const;
@@ -152,9 +157,8 @@ namespace solar
 		std::vector<net::Traffic> trafficBefore;
 		std::chrono::steady_clock::time_point trafficMeasured;
 
-		// Set by Join. Entities are still read from the server's own world, until there are messages about them
-		Server* server = nullptr;
-		const world::WorldState* serverWorld = nullptr;
+		// Set by Join when the server is in the same process, and only for the debug panel to show more about it
+		const Server* server = nullptr;
 
 		// What the server has told us there is. A block has the same number here as there
 		world::BlockTypes blockTypes;
@@ -164,6 +168,10 @@ namespace solar
 		std::optional<DVec3> toldFocus;
 
 		world::TerrainView terrainView;
+		world::EntityView entityView;
+
+		// The last news of the entities the server was told has arrived
+		uint64_t acknowledgedTick = 0;
 
 		Camera camera;
 

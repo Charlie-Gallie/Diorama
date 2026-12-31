@@ -116,6 +116,9 @@ namespace solar
 		// From asking the server something to its answer
 		float roundTripMilliseconds = 0.0f;
 
+		// How far behind the newest news of them entities are drawn, to keep them moving evenly
+		float smoothingMilliseconds = 0.0f;
+
 		struct Message
 		{
 			const char* name = "";

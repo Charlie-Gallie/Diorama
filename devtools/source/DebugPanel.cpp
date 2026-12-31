@@ -769,6 +769,7 @@ namespace solar::devtools
 		{
 			ImGui::SeparatorText("Connection");
 			ImGui::Text("Round trip  %.1f ms", inout_context.roundTripMilliseconds);
+			ImGui::Text("Smoothing   %.1f ms", inout_context.smoothingMilliseconds);
 
 			if (inout_context.fakeConditions != nullptr)
 			{

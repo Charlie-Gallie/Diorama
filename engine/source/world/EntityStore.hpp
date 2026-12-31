@@ -19,6 +19,38 @@ namespace solar::world
 	using ModelId = uint32_t;
 	inline constexpr ModelId noModel = 0;
 
+	Transform Interpolate(const Transform& in_from, const Transform& in_to, float in_alpha);
+
+	// Everything about an entity that somebody drawing it has to know
+	struct EntityState
+	{
+		Entity entity;
+		Transform transform;
+		ModelId model = noModel;
+
+		// How many times it has been moved without drawing the journey, so that one of those can be told from a long step
+		uint32_t teleports = 0;
+
+		// Every AddClimb added up, so that the difference is what it has climbed since
+		double climbed = 0.0;
+
+		bool operator==(const EntityState&) const = default;
+	};
+
+	struct ModelName
+	{
+		ModelId model = noModel;
+		std::string name;
+	};
+
+	// What has happened since some tick. Each is what it is now, however many times it has changed
+	struct EntityChanges
+	{
+		std::vector<ModelName> models;
+		std::vector<EntityState> changed;
+		std::vector<Entity> destroyed;
+	};
+
 	// Every entity, in one array of slots. Deliberately simple: what is fixed is the interface in
 	// solar/world/World.hpp, so the storage behind it can be replaced without callers noticing
 	class EntityStore
@@ -62,6 +94,15 @@ namespace solar::world
 		// Before anything runs in a tick, so what each entity was at the end of the last one is kept
 		// to draw from
 		void BeginTick();
+
+		// Everything that has changed in the ticks after in_tick, up to the last one that ended. All there is if that is zero
+		void CollectChanges(uint64_t in_tick, EntityChanges& out_changes) const;
+
+		// What was destroyed is remembered for CollectChanges, until nobody will ask about in_tick or before it any more
+		void ForgetDestroyed(uint64_t in_tick);
+
+		// How many ticks have ended
+		uint64_t GetTick() const { return tick - 1; }
 
 		// Applies what was queued during the tick, destroys first and then spawns, each in the order
 		// they were asked for
@@ -114,6 +155,11 @@ namespace solar::world
 			Transform previous;
 			CharacterState character;
 
+			// The last tick that anything in its EntityState changed in
+			uint64_t changedTick = 0;
+			uint32_t teleports = 0;
+			double climbed = 0.0;
+
 			// How far below that it is drawn, in metres, now and a tick ago
 			double climb = 0.0;
 			double previousClimb = 0.0;
@@ -126,8 +172,6 @@ namespace solar::world
 			bool hasBeenWarned = false;
 		};
 
-		static Transform Interpolate(const Transform& in_from, const Transform& in_to, float in_alpha);
-
 		Slot* Find(Entity in_entity);
 		const Slot* Find(Entity in_entity) const;
 
@@ -137,8 +181,23 @@ namespace solar::world
 		std::vector<uint32_t> pendingDestroys;
 		std::vector<Owner> owners;
 
+		struct Destroyed
+		{
+			uint64_t tick = 0;
+			Entity entity;
+		};
+
+		// In the order they went
+		std::vector<Destroyed> destroyed;
+
+		// The one under way, or the next one between ticks. From one, so that every change is after tick zero
+		uint64_t tick = 1;
+
 		// Index zero is noModel's empty name
 		std::vector<std::string> modelNames;
+
+		// The tick each was first used in
+		std::vector<uint64_t> modelTicks;
 		std::unordered_map<std::string, ModelId> modelIds;
 	};
 }

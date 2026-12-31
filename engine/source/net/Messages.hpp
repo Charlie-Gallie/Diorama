@@ -10,6 +10,7 @@
 #include "solar/core/DVec3.hpp"
 #include "solar/player/Player.hpp"
 #include "world/ChunkBox.hpp"
+#include "world/EntityStore.hpp"
 
 #include <cstdint>
 #include <span>
@@ -21,7 +22,7 @@
 namespace solar::net
 {
 	// Changed whenever a message is, so that two builds that would misunderstand each other say so instead
-	inline constexpr uint32_t protocolVersion = 2;
+	inline constexpr uint32_t protocolVersion = 3;
 
 	// --- To the server ---
 
@@ -72,6 +73,16 @@ namespace solar::net
 
 		bool isElsewhere = false;
 		DVec3 position;
+	};
+
+	// The last Entities that has arrived, so that the server need not repeat what was in it. One that is lost does no harm, as
+	// the next says the same and more
+	struct GotEntities
+	{
+		static constexpr std::string_view name = "Got entities";
+		static constexpr Lane lane = Lane::LOOSE;
+
+		uint64_t tick = 0;
 	};
 
 	// Asks for all of the terrain to be made again
@@ -148,6 +159,22 @@ namespace solar::net
 		std::vector<uint8_t> packed;
 	};
 
+	// Every entity that has changed since the last of these the client is known to have, once a tick. Nothing waits for one
+	// that is lost, since the next has all that was in it
+	struct Entities
+	{
+		static constexpr std::string_view name = "Entities";
+		static constexpr Lane lane = Lane::LOOSE;
+
+		// How many ticks the world has been through
+		uint64_t tick = 0;
+		world::EntityChanges changes;
+
+		// The one the client's own player controls, and how it is moving. Goes once walking is worked out on their machine
+		world::Entity player;
+		world::CharacterState character;
+	};
+
 	struct Pong
 	{
 		static constexpr std::string_view name = "Pong";
@@ -157,8 +184,8 @@ namespace solar::net
 	};
 
 	// A message's place in its list is how it is told apart on the way
-	using ToServer = std::variant<Join, Ready, PlayerInput, Teleport, Watch, RemakeTerrain, Ping>;
-	using ToClient = std::variant<Welcome, Goodbye, TerrainArea, ChunkBlocks, Pong>;
+	using ToServer = std::variant<Join, Ready, PlayerInput, Teleport, Watch, GotEntities, RemakeTerrain, Ping>;
+	using ToClient = std::variant<Welcome, Goodbye, TerrainArea, ChunkBlocks, Entities, Pong>;
 
 	// Replaces what is in out_bytes
 	void Encode(const ToServer& in_message, std::vector<uint8_t>& out_bytes);

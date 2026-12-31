@@ -40,6 +40,8 @@ namespace solar::world
 		DVec3 position;
 		Quat rotation;
 		float scale = 1.0f;
+
+		bool operator==(const Transform&) const = default;
 	};
 
 	// Creates an entity with no model at the origin. Returns an invalid entity if the caller has

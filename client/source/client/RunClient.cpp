@@ -146,7 +146,7 @@ namespace solar
 			.loss = static_cast<float>(options.loss),
 		};
 
-		// The client reads the server's entities, so it is declared after and goes first
+		// The client shows what the server knows in the debug panel, so it is declared after and goes first
 		Server server;
 		Client client;
 
@@ -210,7 +210,6 @@ namespace solar
 			}
 
 			accumulator += frameTime;
-			link.Advance(frameTime);
 
 			isRunning = UpdateEvents();
 
@@ -218,12 +217,17 @@ namespace solar
 			{
 				client.Tick();
 				server.Tick();
+				link.Advance(fixedDeltaTime);
+
+				// Straight after, so that whatever the server says is read in the tick it was said
+				client.ReadMessages();
+				client.MoveEntities();
+
 				accumulator -= fixedDeltaTime;
 			}
 
 			server.LoadChunks();
 
-			// After both, so that whatever the server says is read in the frame it was said
 			client.ReadMessages();
 			client.UpdateTerrain();
 

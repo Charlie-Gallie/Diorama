@@ -1,6 +1,7 @@
 #include "world/EntityStore.hpp"
 
 #include "solar/core/Log.hpp"
+#include "world/WorldLimits.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -33,13 +34,13 @@ namespace solar::world
 		}
 
 		// NaN or infinity anywhere in a transform would reach the renderer, which sorts by distance, and
-		// a sort given NaN is undefined behaviour rather than merely wrong
-		bool IsFinite(const Transform& in_transform)
+		// a sort given NaN is undefined behaviour rather than merely wrong. Too far away would be more than the
+		// renderer can count to
+		bool IsUsable(const Transform& in_transform)
 		{
-			const DVec3& p = in_transform.position;
 			const Quat& r = in_transform.rotation;
 
-			return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) &&
+			return IsInWorld(in_transform.position) &&
 				std::isfinite(r.x) && std::isfinite(r.y) && std::isfinite(r.z) && std::isfinite(r.w) &&
 				std::isfinite(in_transform.scale);
 		}
@@ -49,6 +50,7 @@ namespace solar::world
 	{
 		owners.push_back({ .name = "the engine" });
 		modelNames.emplace_back();
+		modelTicks.push_back(0);
 	}
 
 	OwnerId EntityStore::AddOwner(std::string_view in_name)
@@ -98,6 +100,9 @@ namespace solar::world
 		slot.character = {};
 		slot.climb = 0.0;
 		slot.previousClimb = 0.0;
+		slot.changedTick = tick;
+		slot.teleports = 0;
+		slot.climbed = 0.0;
 
 		pendingSpawns.push_back(index);
 
@@ -138,12 +143,17 @@ namespace solar::world
 	{
 		Slot* slot = Find(in_entity);
 
-		if (slot == nullptr || IsFinite(in_transform) == false)
+		if (slot == nullptr || IsUsable(in_transform) == false)
 		{
 			return;
 		}
 
-		slot->current = in_transform;
+		// Many things are put where they already are every tick, which is not worth telling anybody
+		if (slot->current != in_transform)
+		{
+			slot->current = in_transform;
+			slot->changedTick = tick;
+		}
 
 		// Something placed in the tick it was spawned appears there rather than sliding in from the origin
 		if (slot->state == SlotState::SPAWNING)
@@ -162,8 +172,14 @@ namespace solar::world
 	{
 		Slot* slot = Find(in_entity);
 
-		if (slot != nullptr && IsFinite(in_transform))
+		if (slot != nullptr && IsUsable(in_transform))
 		{
+			if (slot->current != in_transform || slot->previous != in_transform)
+			{
+				++slot->teleports;
+				slot->changedTick = tick;
+			}
+
 			slot->current = in_transform;
 			slot->previous = in_transform;
 			slot->character = {};
@@ -206,6 +222,8 @@ namespace solar::world
 		if (Slot* slot = Find(in_entity))
 		{
 			slot->climb += in_height;
+			slot->climbed += in_height;
+			slot->changedTick = tick;
 		}
 	}
 
@@ -221,8 +239,9 @@ namespace solar::world
 	{
 		Slot* slot = Find(in_entity);
 
-		if (slot != nullptr)
+		if (slot != nullptr && slot->model != in_model)
 		{
+			slot->changedTick = tick;
 			slot->model = in_model;
 		}
 	}
@@ -241,6 +260,7 @@ namespace solar::world
 
 		const ModelId model = static_cast<ModelId>(modelNames.size());
 		modelNames.push_back(name);
+		modelTicks.push_back(tick);
 		modelIds.emplace(std::move(name), model);
 
 		return model;
@@ -269,6 +289,13 @@ namespace solar::world
 		for (uint32_t index : pendingDestroys)
 		{
 			Slot& slot = slots[index];
+
+			// Nobody else ever saw one that did not last a tick
+			if (slot.state == SlotState::ALIVE)
+			{
+				destroyed.push_back({ .tick = tick, .entity = MakeEntity(index, slot.generation) });
+			}
+
 			slot.state = SlotState::FREE;
 			slot.isDestroying = false;
 			slot.model = noModel;
@@ -301,9 +328,53 @@ namespace solar::world
 		{
 			owner.spawnedThisTick = 0;
 		}
+
+		++tick;
 	}
 
-	Transform EntityStore::Interpolate(const Transform& in_from, const Transform& in_to, float in_alpha)
+	void EntityStore::CollectChanges(uint64_t in_tick, EntityChanges& out_changes) const
+	{
+		out_changes = {};
+
+		for (size_t index = 0; index < modelNames.size(); ++index)
+		{
+			if (modelTicks[index] > in_tick)
+			{
+				out_changes.models.push_back({ .model = static_cast<ModelId>(index), .name = modelNames[index] });
+			}
+		}
+
+		for (size_t index = 0; index < slots.size(); ++index)
+		{
+			const Slot& slot = slots[index];
+
+			if (slot.state == SlotState::ALIVE && slot.changedTick > in_tick)
+			{
+				out_changes.changed.push_back({
+					.entity = MakeEntity(static_cast<uint32_t>(index), slot.generation),
+					.transform = slot.current,
+					.model = slot.model,
+					.teleports = slot.teleports,
+					.climbed = slot.climbed,
+				});
+			}
+		}
+
+		for (const Destroyed& gone : destroyed)
+		{
+			if (gone.tick > in_tick)
+			{
+				out_changes.destroyed.push_back(gone.entity);
+			}
+		}
+	}
+
+	void EntityStore::ForgetDestroyed(uint64_t in_tick)
+	{
+		std::erase_if(destroyed, [in_tick](const Destroyed& in_gone) { return in_gone.tick <= in_tick; });
+	}
+
+	Transform Interpolate(const Transform& in_from, const Transform& in_to, float in_alpha)
 	{
 		return {
 			.position = Lerp(in_from.position, in_to.position, in_alpha),

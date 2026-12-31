@@ -226,10 +226,9 @@ namespace solar
 		return Error::NONE;
 	}
 
-	Error Client::Join(Server& inout_server, net::Connection& inout_connection, net::FakeConditions& inout_conditions)
+	Error Client::Join(const Server& in_server, net::Connection& inout_connection, net::FakeConditions& inout_conditions)
 	{
-		server = &inout_server;
-		serverWorld = &inout_server.GetWorld();
+		server = &in_server;
 
 		// Loaded here rather than on the first frame, so a missing asset fails at startup with a
 		// clear message instead of giving us a black first frame
@@ -349,6 +348,28 @@ namespace solar
 		hasLostServer = true;
 	}
 
+	void Client::Handle(const net::Entities& in_message)
+	{
+		if (hasJoined == false)
+		{
+			Leave("It sent entities before welcoming us");
+			return;
+		}
+
+		entityView.Receive(in_message);
+	}
+
+	void Client::MoveEntities()
+	{
+		entityView.Step(world.entities);
+
+		if (entityView.GetNewestTick() > acknowledgedTick)
+		{
+			acknowledgedTick = entityView.GetNewestTick();
+			connection.Send(net::GotEntities{ .tick = acknowledgedTick });
+		}
+	}
+
 	void Client::Handle(const net::Pong& in_message)
 	{
 		// One that took so long that another has been sent since is no use
@@ -371,16 +392,11 @@ namespace solar
 		connection.Send(net::Ping{ .number = ++pingNumber });
 	}
 
-	world::Entity Client::GetPlayer() const
-	{
-		return server->GetPlayer();
-	}
-
 	DVec3 Client::GetTerrainFocus() const
 	{
 		if (followPlayer && GetPlayer().IsValid())
 		{
-			return serverWorld->entities.GetTransform(GetPlayer()).position;
+			return world.entities.GetTransform(GetPlayer()).position;
 		}
 
 		// Flying, it is what the middle of the view rests on, since the camera itself may be far back
@@ -537,15 +553,15 @@ namespace solar
 	{
 		const world::Entity controlled = GetPlayer();
 
-		if (script.IsRunning() == false || serverWorld->entities.IsAlive(controlled) == false)
+		if (script.IsRunning() == false || world.entities.IsAlive(controlled) == false)
 		{
 			return;
 		}
 
 		const DevScript::Frame frame = script.Update(
 			{
-				.position = serverWorld->entities.GetTransform(controlled).position,
-				.isOnGround = serverWorld->entities.GetCharacterState(controlled).onGround,
+				.position = world.entities.GetTransform(controlled).position,
+				.isOnGround = world.entities.GetCharacterState(controlled).onGround,
 				.isTerrainLoaded = terrainView.GetStatus().IsComplete(),
 			},
 			settings
@@ -628,12 +644,12 @@ namespace solar
 
 		if (script.IsRunning())
 		{
-			sampled = script.GetInput(serverWorld->entities.GetTransform(controlled).position);
+			sampled = script.GetInput(world.entities.GetTransform(controlled).position);
 			walk = { .keys = script.GetWalkKeys(), .isJumping = sampled.jump, .isSprinting = sampled.sprint };
 		}
 
 		// Really stopped, as going from one key to another often leaves a moment with neither pressed
-		const DVec3 velocity = serverWorld->entities.GetCharacterState(controlled).velocity;
+		const DVec3 velocity = world.entities.GetCharacterState(controlled).velocity;
 		const bool isStopped = steering.IsMoving() == false && std::hypot(velocity.x, velocity.z) < 0.1;
 
 		if (isStopped && player::ChooseWay(walk.keys, { 0, 0 }) != IVec2(0, 0))
@@ -641,7 +657,7 @@ namespace solar
 			followCamera.SetOff(steering, settings.follow);
 		}
 
-		steering.Tick(walk.keys, serverWorld->entities.GetCharacterState(controlled), settings.follow);
+		steering.Tick(walk.keys, world.entities.GetCharacterState(controlled), settings.follow);
 
 		if (steering.HasChanged())
 		{
@@ -810,9 +826,9 @@ namespace solar
 
 		const world::Entity controlled = GetPlayer();
 
-		serverWorld->entities.ForEachDrawn(in_alpha, [&](world::Entity in_entity, const world::Transform& in_transform, world::ModelId in_model)
+		world.entities.ForEachDrawn(in_alpha, [&](world::Entity in_entity, const world::Transform& in_transform, world::ModelId in_model)
 		{
-			const std::string_view name = serverWorld->entities.GetModelName(in_model);
+			const std::string_view name = world.entities.GetModelName(in_model);
 			const auto named = std::find_if(std::begin(namedModels), std::end(namedModels), [&](const NamedModel& in_named)
 			{
 				return in_named.name == name;
@@ -879,7 +895,7 @@ namespace solar
 		const world::Entity controlled = GetPlayer();
 		world::Transform followed;
 
-		if (serverWorld->entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
+		if (world.entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
 		{
 			return;
 		}
@@ -901,7 +917,7 @@ namespace solar
 			asked.turn = -script.GetArrows();
 		}
 
-		followCamera.Update(asked, { .position = followed.position, .character = serverWorld->entities.GetCharacterState(controlled) }, steering, settings.follow, in_deltaTime, in_alpha);
+		followCamera.Update(asked, { .position = followed.position, .character = world.entities.GetCharacterState(controlled) }, steering, settings.follow, in_deltaTime, in_alpha);
 		camera = followCamera.GetCamera();
 
 		settings.follow.yawDegrees = std::remainder(steering.GetRest(), 360.0f);
@@ -949,7 +965,7 @@ namespace solar
 		world::Transform followed;
 
 		// Flying and the benchmark show the world as it is
-		if (settings.follow.seeThrough == false || followPlayer == false || benchmark.IsRunning() || serverWorld->entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
+		if (settings.follow.seeThrough == false || followPlayer == false || benchmark.IsRunning() || world.entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
 		{
 			cutaway.Reset();
 			return;
@@ -971,7 +987,7 @@ namespace solar
 			.outline = settings.follow.roomOutline,
 		};
 
-		cutaway.Update(world.terrain, followed.position, serverWorld->entities.GetCharacterState(controlled).onGround, from, look, in_deltaTime);
+		cutaway.Update(world.terrain, followed.position, world.entities.GetCharacterState(controlled).onGround, from, look, in_deltaTime);
 
 		if (script.IsRunning())
 		{
@@ -1046,18 +1062,19 @@ namespace solar
 		debugUi.messages = messageReadouts.data();
 		debugUi.messageCount = static_cast<int>(messageReadouts.size());
 		debugUi.roundTripMilliseconds = roundTripMilliseconds;
+		debugUi.smoothingMilliseconds = static_cast<float>(entityView.GetTicksBehind() * world::tickSeconds * 1000.0);
 
 		debugUi.isBenchmarking = benchmark.IsRunning();
 		debugUi.instanceCount = static_cast<int>(instances.size());
 
 		const world::Entity controlled = GetPlayer();
-		debugUi.hasPlayer = serverWorld->entities.IsAlive(controlled);
+		debugUi.hasPlayer = world.entities.IsAlive(controlled);
 
 		if (debugUi.hasPlayer)
 		{
-			const world::CharacterState state = serverWorld->entities.GetCharacterState(controlled);
+			const world::CharacterState state = world.entities.GetCharacterState(controlled);
 
-			debugUi.playerPosition = serverWorld->entities.GetTransform(controlled).position;
+			debugUi.playerPosition = world.entities.GetTransform(controlled).position;
 			debugUi.playerVelocity = state.velocity;
 			debugUi.playerOnGround = state.onGround;
 		}
@@ -1074,7 +1091,7 @@ namespace solar
 			debugUi.cursorDistance = cursorHit.distance;
 		}
 
-		debugUi.seed = serverWorld->seed;
+		debugUi.seed = server->GetWorld().seed;
 		debugUi.chunkCount = 0;
 		world.terrain.ForEachChunk([this](const world::ChunkCoord&, const world::Chunk&)
 		{
@@ -1090,7 +1107,7 @@ namespace solar
 		debugUi.terrainSize[2] = static_cast<int>(terrain.box.size.z);
 		debugUi.pendingChunks = terrain.pending;
 		debugUi.lastFillMilliseconds = terrain.lastFillMilliseconds;
-		debugUi.entityCount = serverWorld->entities.GetAliveCount();
+		debugUi.entityCount = world.entities.GetAliveCount();
 
 		const ModuleRuntime& modules = server->GetModules();
 		moduleReadouts.resize(static_cast<size_t>(modules.GetModuleCount()));

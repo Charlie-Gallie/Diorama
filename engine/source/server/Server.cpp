@@ -3,10 +3,10 @@
 #include "solar/core/Log.hpp"
 #include "world/ChunkBox.hpp"
 #include "world/ChunkPacking.hpp"
+#include "world/WorldLimits.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -16,9 +16,6 @@ namespace solar
 {
 	namespace
 	{
-		// Further out than anybody could go, and still small enough for every sum done with a position
-		constexpr double furthestPosition = 1.0e8;
-
 		// Kept loaded around the origin, where players start, while nobody is there
 		constexpr world::ChunkBox spawnBox = { .min = { -4, -2, -4 }, .size = { 8, 4, 8 } };
 
@@ -29,11 +26,6 @@ namespace solar
 
 		// How many chunks are sent at a time, which takes up to about a tenth of a millisecond each
 		constexpr size_t mostChunksSent = 32;
-
-		bool IsInWorld(const DVec3& in_position)
-		{
-			return std::abs(in_position.x) <= furthestPosition && std::abs(in_position.y) <= furthestPosition && std::abs(in_position.z) <= furthestPosition;
-		}
 	}
 
 	Error Server::Initialize(std::span<const std::string_view> in_packages, uint64_t in_seed)
@@ -85,6 +77,8 @@ namespace solar
 		modules.Tick();
 		world.entities.EndTick();
 		++world.tick;
+
+		SendEntities();
 	}
 
 	void Server::LoadChunks()
@@ -113,23 +107,8 @@ namespace solar
 
 	DVec3 Server::GetTerrainFocus() const
 	{
-		DVec3 focus = { 0.0, 0.0, 0.0 };
-
-		if (watched)
-		{
-			focus = *watched;
-		}
-		else if (world.entities.IsAlive(player.controlled))
-		{
-			focus = world.entities.GetTransform(player.controlled).position;
-		}
-
-		// A module can put a player anywhere at all
-		return {
-			std::clamp(focus.x, -furthestPosition, furthestPosition),
-			std::clamp(focus.y, -furthestPosition, furthestPosition),
-			std::clamp(focus.z, -furthestPosition, furthestPosition),
-		};
+		// The origin if there is no player, as reads of an entity that does not exist give defaults
+		return watched ? *watched : world.entities.GetTransform(player.controlled).position;
 	}
 
 	void Server::SendChunks()
@@ -160,6 +139,22 @@ namespace solar
 			world::PackChunk(chunk != nullptr ? chunk->blocks : air, message.packed);
 			client.Send(std::move(message));
 		}
+	}
+
+	void Server::SendEntities()
+	{
+		if (isReady)
+		{
+			net::Entities message;
+			message.tick = world.entities.GetTick();
+			message.player = player.controlled;
+			message.character = world.entities.GetCharacterState(player.controlled);
+			world.entities.CollectChanges(knownTick, message.changes);
+			client.Send(std::move(message));
+		}
+
+		// Whoever joins later is told of everything there is instead
+		world.entities.ForgetDestroyed(isReady ? knownTick : world.entities.GetTick());
 	}
 
 	void Server::ReadMessages()
@@ -231,6 +226,7 @@ namespace solar
 
 		isReady = true;
 		sentArea = {};
+		knownTick = 0;
 		chunks.HandOnAll(world.terrain);
 	}
 
@@ -239,7 +235,7 @@ namespace solar
 		player::Input input = in_message.input;
 		input.forward = std::clamp(input.forward, -1.0f, 1.0f);
 		input.right = std::clamp(input.right, -1.0f, 1.0f);
-		input.cursorOnBlock = input.cursorOnBlock && IsInWorld(input.cursorPoint) && IsInWorld(input.cursorNormal);
+		input.cursorOnBlock = input.cursorOnBlock && world::IsInWorld(input.cursorPoint) && world::IsInWorld(input.cursorNormal);
 
 		// Several arrive at once when the connection is uneven. The last says which way to go, but a jump in any counts
 		input.jump = input.jump || (hasInput && player.input.jump);
@@ -250,7 +246,7 @@ namespace solar
 
 	void Server::Handle(const net::Teleport& in_message)
 	{
-		if (IsInWorld(in_message.position) == false)
+		if (world::IsInWorld(in_message.position) == false)
 		{
 			return;
 		}
@@ -262,10 +258,16 @@ namespace solar
 	{
 		watched.reset();
 
-		if (in_message.isElsewhere && IsInWorld(in_message.position))
+		if (in_message.isElsewhere && world::IsInWorld(in_message.position))
 		{
 			watched = in_message.position;
 		}
+	}
+
+	void Server::Handle(const net::GotEntities& in_message)
+	{
+		// They can overtake each other, and one from the future is nonsense
+		knownTick = std::max(knownTick, std::min(in_message.tick, world.entities.GetTick()));
 	}
 
 	void Server::Handle(const net::RemakeTerrain&)

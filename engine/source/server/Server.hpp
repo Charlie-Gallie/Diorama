@@ -21,8 +21,8 @@ namespace solar
 	// The world and the rules it runs by. It draws nothing and knows of no window, so it runs the same
 	// beside a client in one process as it does by itself on a machine with no screen.
 	//
-	// What a client asks for comes as messages, and what it is told about the terrain goes as messages. For now one in the
-	// same process still reads the entities directly
+	// Clients ask for things and are told about the world in messages, and never see the world itself, whether or not they
+	// are in the same process
 	class Server
 	{
 	public:
@@ -44,11 +44,7 @@ namespace solar
 		// several at a time to catch up and terrain can wait. Called once a frame beside a client, and once a tick without one
 		void LoadChunks();
 
-		// The entity the player controls
-		world::Entity GetPlayer() const { return player.controlled; }
-
 		const world::WorldState& GetWorld() const { return world; }
-		const world::BlockTypes& GetBlockTypes() const { return blockTypes; }
 		const ModuleRuntime& GetModules() const { return modules; }
 
 	private:
@@ -59,6 +55,7 @@ namespace solar
 		void Handle(const net::PlayerInput& in_message);
 		void Handle(const net::Teleport& in_message);
 		void Handle(const net::Watch& in_message);
+		void Handle(const net::GotEntities& in_message);
 		void Handle(const net::RemakeTerrain& in_message);
 		void Handle(const net::Ping& in_message);
 
@@ -66,6 +63,7 @@ namespace solar
 		DVec3 GetTerrainFocus() const;
 
 		void SendChunks();
+		void SendEntities();
 
 		// Tells the client why, and ends the connection
 		void Disconnect(std::string_view in_reason);
@@ -80,6 +78,9 @@ namespace solar
 		bool isReady = false;
 		world::ChunkCoord viewSize;
 		world::ChunkBox sentArea;
+
+		// The last tick it is known to have heard about every entity in
+		uint64_t knownTick = 0;
 
 		// Where it is looking, if that is not at the player
 		std::optional<DVec3> watched;

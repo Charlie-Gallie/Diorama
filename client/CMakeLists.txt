@@ -26,6 +26,7 @@ add_library(solar_client STATIC
 	"source/render/Renderer.cpp"
 	"source/voxel/VoxImport.cpp"
 	"source/world/RoomMap.cpp"
+	"source/world/EntityView.cpp"
 	"source/world/TerrainView.cpp"
 )
 add_library(solar::client ALIAS solar_client)
