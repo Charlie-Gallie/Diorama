@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <string>
+#include <system_error>
 
 namespace solar
 {
@@ -111,40 +112,37 @@ namespace solar
 	Error filesystem::GetNewestModifiedTime(const char* in_directory, int64_t& out_time)
 	{
 		const std::string fullPath = ResolvePath(in_directory);
+		const std::filesystem::path folder(std::u8string(fullPath.begin(), fullPath.end()));
 
-		SDL_PathInfo info{};
-
-		if (SDL_GetPathInfo(fullPath.c_str(), &info) == false)
-		{
-			return Error::FILESYSTEM_FAILURE;
-		}
+		std::error_code error;
 
 		// The folder's own time counts too, and so do every subfolder's, because deleting a file
 		// changes the time of the folder it was in and nothing else
-		int64_t newest = static_cast<int64_t>(info.modify_time);
+		std::filesystem::file_time_type newest = std::filesystem::last_write_time(folder, error);
 
-		int count = 0;
-		char** entries = SDL_GlobDirectory(fullPath.c_str(), nullptr, 0, &count);
-
-		if (entries == nullptr)
+		if (error)
 		{
 			return Error::FILESYSTEM_FAILURE;
 		}
 
-		for (int index = 0; index < count; ++index)
+		// Windows gives the times along with the names, which is about ten times faster than asking for each file's
+		for (std::filesystem::recursive_directory_iterator entry(folder, error); !error && entry != std::filesystem::end(entry); entry.increment(error))
 		{
-			const std::string entryPath = fullPath + "/" + entries[index];
+			std::error_code unreadable;
+			const std::filesystem::file_time_type time = entry->last_write_time(unreadable);
 
-			if (SDL_GetPathInfo(entryPath.c_str(), &info))
+			if (!unreadable)
 			{
-				newest = std::max(newest, static_cast<int64_t>(info.modify_time));
+				newest = std::max(newest, time);
 			}
 		}
 
-		// One allocation holds the array and every string in it
-		SDL_free(entries);
+		if (error)
+		{
+			return Error::FILESYSTEM_FAILURE;
+		}
 
-		out_time = newest;
+		out_time = static_cast<int64_t>(newest.time_since_epoch().count());
 
 		return Error::NONE;
 	}

@@ -360,7 +360,7 @@ namespace solar
 		state->linker.allow_shadowing(true);
 
 #if SOLAR_MODULE_REBUILD_ENABLED
-		builder.Initialize();
+		builder.Start();
 #endif
 
 		return Error::NONE;
@@ -418,10 +418,6 @@ namespace solar
 				module->isStopped = true;
 			}
 		}
-
-#if SOLAR_MODULE_REBUILD_ENABLED
-		builder.Update();
-#endif
 
 		if (++state->ticksSincePoll >= ticksBetweenPolls)
 		{

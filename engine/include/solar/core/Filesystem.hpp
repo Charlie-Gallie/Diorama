@@ -24,7 +24,8 @@ namespace solar
 		[[nodiscard]] Error GetModifiedTime(const char* in_path, int64_t& out_time);
 
 		// The newest modification time of a folder and everything inside it, all the way down, for
-		// noticing that anything in it has changed. Resolved exactly as ReadFile resolves a path
+		// noticing that anything in it has changed. Only to be compared with another from here, as it counts
+		// from a different moment than GetModifiedTime. Resolved exactly as ReadFile resolves a path
 		[[nodiscard]] Error GetNewestModifiedTime(const char* in_directory, int64_t& out_time);
 
 		void FreeBuffer(Buffer& inout_buffer);
