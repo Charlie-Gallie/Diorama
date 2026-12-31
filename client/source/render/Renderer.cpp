@@ -900,6 +900,49 @@ namespace solar
 			}
 		};
 
+		// Joins boxes that fit together into a larger one, for as long as any two do. Whatever has to be done some way around each
+		// is then done once rather than again for every neighbour
+		void JoinBoxes(std::vector<TerrainBox>& inout_boxes)
+		{
+			const auto volumeOf = [](const TerrainBox& in_box)
+			{
+				const IVec3 size = in_box.high - in_box.low;
+				return size.x * size.y * size.z;
+			};
+
+			for (size_t index = 0; index < inout_boxes.size();)
+			{
+				TerrainBox& box = inout_boxes[index];
+				bool hasGrown = false;
+
+				for (size_t other = index + 1; other < inout_boxes.size(); ++other)
+				{
+					TerrainBox both = box;
+					both.Add(inout_boxes[other].low, inout_boxes[other].high);
+
+					// Only when there is nothing in it that was in neither
+					if (volumeOf(both) == volumeOf(box) + volumeOf(inout_boxes[other]))
+					{
+						box = both;
+						inout_boxes[other] = inout_boxes.back();
+						inout_boxes.pop_back();
+						hasGrown = true;
+						break;
+					}
+				}
+
+				if (hasGrown)
+				{
+					// One that did not fit an earlier box may do now
+					index = 0;
+				}
+				else
+				{
+					++index;
+				}
+			}
+		}
+
 		shader::TerrainPassConstants MakeTerrainPass(const GpuResources& in_gpu)
 		{
 			shader::TerrainPassConstants data{};
@@ -2264,20 +2307,31 @@ namespace solar
 			return TerrainBox{ low, low + world::chunkBlocks };
 		};
 
-		// They arrive whole
 		std::vector<TerrainBox> boxes;
+		std::vector<TerrainBox> reaching;
+		std::vector<TerrainBox> alone;
 
 		for (const ChangedChunk& changed : in_changedChunks)
 		{
 			boxes.push_back(getBox(changed));
+			(changed.reachesNeighbours ? reaching : alone).push_back(boxes.back());
 		}
 
+		// They arrive whole
 		(void)FadeTerrain(*gpu, commandBuffer, boxes, true);
 
-		// A block's distance can change as far away as the limit, so it is redone that far around each chunk
-		for (const ChangedChunk& changed : in_changedChunks)
+		JoinBoxes(reaching);
+		JoinBoxes(alone);
+
+		// A block's distance can change as far away as the limit, so it is redone that far around what has changed
+		for (const TerrainBox& box : reaching)
 		{
-			FindTerrainDistances(*gpu, commandBuffer, getBox(changed), changed.reachesNeighbours ? blockDistanceLimit : 0);
+			FindTerrainDistances(*gpu, commandBuffer, box, blockDistanceLimit);
+		}
+
+		for (const TerrainBox& box : alone)
+		{
+			FindTerrainDistances(*gpu, commandBuffer, box, 0);
 		}
 
 		SDL_SubmitGPUCommandBuffer(commandBuffer);
