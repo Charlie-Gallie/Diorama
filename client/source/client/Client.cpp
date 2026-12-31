@@ -14,10 +14,13 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace solar
@@ -97,6 +100,8 @@ namespace solar
 		// How often the model files are checked for having been written. Often enough to feel
 		// immediate, rarely enough that the cost of asking the OS never matters
 		constexpr float hotReloadInterval = 0.25f;
+
+		constexpr std::chrono::milliseconds pingInterval{ 500 };
 
 		constexpr int cameraPresetCount = 6;
 		constexpr int modelCount = 2;
@@ -211,7 +216,7 @@ namespace solar
 		return Error::NONE;
 	}
 
-	Error Client::Join(Server& inout_server)
+	Error Client::Join(Server& inout_server, net::Connection& inout_connection, net::FakeConditions& inout_conditions)
 	{
 		server = &inout_server;
 		gameWorld = &inout_server.GetWorld();
@@ -225,7 +230,66 @@ namespace solar
 
 		appliedModelIndex = settings.modelIndex;
 
-		return LoadBlockPatterns(inout_server.GetBlockTypes(), renderer);
+		if (const Error error = LoadBlockPatterns(inout_server.GetBlockTypes(), renderer); error != Error::NONE)
+		{
+			return error;
+		}
+
+		debugUi.fakeConditions = &inout_conditions;
+
+		connection.Connect(inout_connection);
+		connection.Send(net::Join{});
+
+		return Error::NONE;
+	}
+
+	void Client::ReadMessages()
+	{
+		net::ToClient message;
+
+		while (connection.Receive(message))
+		{
+			std::visit([this](const auto& in_message) { Handle(in_message); }, message);
+		}
+
+		if (connection.IsOpen() == false && hasLostServer == false)
+		{
+			SOLAR_LOG_ERR(NETWORK, "Lost the server");
+			hasLostServer = true;
+		}
+	}
+
+	void Client::Handle(const net::Welcome& in_message)
+	{
+		SOLAR_LOG_INFO(NETWORK, "Joined at tick {}", in_message.tick);
+		hasJoined = true;
+	}
+
+	void Client::Handle(const net::Goodbye& in_message)
+	{
+		SOLAR_LOG_ERR(NETWORK, "The server said goodbye: {}", in_message.reason);
+	}
+
+	void Client::Handle(const net::Pong& in_message)
+	{
+		// One that took so long that another has been sent since is no use
+		if (in_message.number == pingNumber)
+		{
+			roundTripMilliseconds = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - pingSent).count();
+		}
+	}
+
+	void Client::SendPing()
+	{
+		const auto now = std::chrono::steady_clock::now();
+
+		if (now - pingSent < pingInterval)
+		{
+			return;
+		}
+
+		pingSent = now;
+		connection.Send(net::Ping{ .number = ++pingNumber });
 	}
 
 	world::Entity Client::GetPlayer() const
@@ -261,7 +325,7 @@ namespace solar
 		if (regenerateRequested)
 		{
 			regenerateRequested = false;
-			server->ReloadChunks();
+			connection.Send(net::RemakeTerrain{});
 		}
 
 		terrainView.Follow(GetTerrainFocus(), renderer);
@@ -402,7 +466,7 @@ namespace solar
 
 		if (frame.teleport)
 		{
-			server->TeleportPlayer(*frame.teleport);
+			connection.Send(net::Teleport{ .position = *frame.teleport });
 		}
 
 		if (frame.snapsCamera)
@@ -515,7 +579,11 @@ namespace solar
 			sampled.cursorNormal = { static_cast<double>(cursorHit.normal[0]), static_cast<double>(cursorHit.normal[1]), static_cast<double>(cursorHit.normal[2]) };
 		}
 
-		server->SetPlayerInput(sampled);
+		if (hasJoined)
+		{
+			connection.Send(net::PlayerInput{ .input = sampled });
+			SendPing();
+		}
 	}
 
 	void Client::UpdateDebugKeys()
@@ -855,8 +923,43 @@ namespace solar
 		cursorOnBlock = cutaway.Raycast(gameWorld->terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, cursorHit);
 	}
 
+	void Client::UpdateTraffic()
+	{
+		const auto now = std::chrono::steady_clock::now();
+		const std::chrono::duration<float> elapsed = now - trafficMeasured;
+
+		if (elapsed < std::chrono::seconds(1))
+		{
+			return;
+		}
+
+		std::vector<net::Traffic> traffic(connection.GetSent().begin(), connection.GetSent().end());
+		traffic.insert(traffic.end(), connection.GetReceived().begin(), connection.GetReceived().end());
+		trafficBefore.resize(traffic.size());
+		messageReadouts.clear();
+
+		for (size_t index = 0; index < traffic.size(); ++index)
+		{
+			messageReadouts.push_back({
+				.name = traffic[index].name.data(),
+				.isSent = index < connection.GetSent().size(),
+				.perSecond = static_cast<float>(traffic[index].count - trafficBefore[index].count) / elapsed.count(),
+				.bytesPerSecond = static_cast<float>(traffic[index].bytes - trafficBefore[index].bytes) / elapsed.count(),
+				.total = traffic[index].count,
+			});
+		}
+
+		trafficBefore = std::move(traffic);
+		trafficMeasured = now;
+	}
+
 	void Client::UpdateReadouts()
 	{
+		UpdateTraffic();
+		debugUi.messages = messageReadouts.data();
+		debugUi.messageCount = static_cast<int>(messageReadouts.size());
+		debugUi.roundTripMilliseconds = roundTripMilliseconds;
+
 		debugUi.isBenchmarking = benchmark.IsRunning();
 		debugUi.instanceCount = static_cast<int>(instances.size());
 

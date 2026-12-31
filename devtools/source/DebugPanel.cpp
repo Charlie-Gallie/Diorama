@@ -2,6 +2,7 @@
 
 #include "solar/client/DebugUiHook.hpp"
 #include "solar/core/Log.hpp"
+#include "solar/net/FakeConditions.hpp"
 #include "solar/render/AtmosphereSettings.hpp"
 #include "solar/render/Camera.hpp"
 #include "solar/render/LightSettings.hpp"
@@ -763,6 +764,59 @@ namespace solar::devtools
 				DrawRadioRow(inout_context.modelNames, inout_context.modelCount, inout_context.modelIndex);
 			}
 		}
+
+		void DrawNetworkTab(DebugUiContext& inout_context)
+		{
+			ImGui::SeparatorText("Connection");
+			ImGui::Text("Round trip  %.1f ms", inout_context.roundTripMilliseconds);
+
+			if (inout_context.fakeConditions != nullptr)
+			{
+				net::FakeConditions& conditions = *inout_context.fakeConditions;
+				const net::FakeConditions defaults;
+
+				Hint("Pretends the server is far away. Not saved.");
+				ImGui::SliderFloat("Ping", &conditions.ping, 0.0f, 500.0f, "%.0f ms");
+				OfferReset(conditions.ping, defaults.ping);
+				ImGui::SliderFloat("Unevenness", &conditions.unevenness, 0.0f, 200.0f, "%.0f ms");
+				OfferReset(conditions.unevenness, defaults.unevenness);
+				ImGui::SliderFloat("Loss", &conditions.loss, 0.0f, 50.0f, "%.0f%%");
+				OfferReset(conditions.loss, defaults.loss);
+
+				if (ImGui::Button("Perfect", ImVec2(buttonWidth, 0.0f)))
+				{
+					conditions = defaults;
+				}
+			}
+
+			ImGui::SeparatorText("Messages");
+
+			if (ImGui::BeginTable("messages", 4, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg))
+			{
+				ImGui::TableSetupColumn("Message");
+				ImGui::TableSetupColumn("A second");
+				ImGui::TableSetupColumn("Bytes a second");
+				ImGui::TableSetupColumn("In all");
+				ImGui::TableHeadersRow();
+
+				for (int index = 0; index < inout_context.messageCount; ++index)
+				{
+					const DebugUiContext::Message& message = inout_context.messages[index];
+
+					ImGui::TableNextRow();
+					ImGui::TableNextColumn();
+					ImGui::Text("%s %s", message.isSent ? "Sent" : "Got", message.name);
+					ImGui::TableNextColumn();
+					ImGui::Text("%.0f", message.perSecond);
+					ImGui::TableNextColumn();
+					ImGui::Text("%.0f", message.bytesPerSecond);
+					ImGui::TableNextColumn();
+					ImGui::Text("%llu", static_cast<unsigned long long>(message.total));
+				}
+
+				ImGui::EndTable();
+			}
+		}
 	}
 
 	void DrawDebugPanel(DebugUiContext& inout_context)
@@ -828,6 +882,12 @@ namespace solar::devtools
 			if (ImGui::BeginTabItem("World"))
 			{
 				DrawWorldTab(inout_context);
+				ImGui::EndTabItem();
+			}
+
+			if (ImGui::BeginTabItem("Network"))
+			{
+				DrawNetworkTab(inout_context);
 				ImGui::EndTabItem();
 			}
 

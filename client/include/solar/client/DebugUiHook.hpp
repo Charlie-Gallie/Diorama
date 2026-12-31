@@ -4,6 +4,11 @@
 
 #include <cstdint>
 
+namespace solar::net
+{
+	struct FakeConditions;
+}
+
 namespace solar
 {
 	struct AtmosphereSettings;
@@ -102,6 +107,26 @@ namespace solar
 
 		const Module* modules = nullptr;
 		int moduleCount = 0;
+
+		// --- Network ---
+
+		// How bad to pretend the connection is
+		net::FakeConditions* fakeConditions = nullptr;
+
+		// From asking the server something to its answer
+		float roundTripMilliseconds = 0.0f;
+
+		struct Message
+		{
+			const char* name = "";
+			bool isSent = false;
+			float perSecond = 0.0f;
+			float bytesPerSecond = 0.0f;
+			uint64_t total = 0;
+		};
+
+		const Message* messages = nullptr;
+		int messageCount = 0;
 	};
 
 	using DebugUiCallback = void (*)(DebugUiContext& inout_context);

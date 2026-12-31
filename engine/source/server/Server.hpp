@@ -1,6 +1,7 @@
 #pragma once
 
 #include "modules/ModuleRuntime.hpp"
+#include "net/Endpoint.hpp"
 #include "packages/Package.hpp"
 #include "player/LocalPlayer.hpp"
 #include "solar/core/DVec3.hpp"
@@ -19,8 +20,8 @@ namespace solar
 	// The world and the rules it runs by. It draws nothing and knows of no window, so it runs the same
 	// beside a client in one process as it does by itself on a machine with no screen.
 	//
-	// For now a client in the same process reads its world directly. That ends once they talk through
-	// messages, when each has a world of its own
+	// What a client asks for comes as messages. For now one in the same process still reads the world directly,
+	// which ends when each has a world of its own
 	class Server
 	{
 	public:
@@ -32,7 +33,10 @@ namespace solar
 		// Loads the packages in the order given and starts their modules
 		[[nodiscard]] Error Initialize(std::span<const std::string_view> in_packages, uint64_t in_seed);
 
-		// One step of the simulation, world::tickSeconds long
+		// Somebody to play. There is one until others can join. The connection has to outlive this
+		void Connect(net::Connection& inout_connection) { client.Connect(inout_connection); }
+
+		// One step of the simulation, world::tickSeconds long, starting with whatever has arrived
 		void Tick();
 
 		// The chunks the player needs, and the one it is in
@@ -48,21 +52,31 @@ namespace solar
 		int GetPendingChunkCount() const { return chunks.GetPendingCount(); }
 		bool IsFillingAllChunks() const { return chunks.IsFillingAll(); }
 
-		// Makes every chunk again
-		void ReloadChunks() { chunks.ReloadAll(); }
-
-		// What the player asks for in the coming tick, and the entity it controls
-		void SetPlayerInput(const player::Input& in_input) { player.input = in_input; }
+		// The entity the player controls
 		world::Entity GetPlayer() const { return player.controlled; }
-
-		// Puts the player somewhere at once, facing as it was
-		void TeleportPlayer(const DVec3& in_position);
 
 		const world::WorldState& GetWorld() const { return world; }
 		const world::BlockTypes& GetBlockTypes() const { return blockTypes; }
 		const ModuleRuntime& GetModules() const { return modules; }
 
 	private:
+		void ReadMessages();
+
+		void Handle(const net::Join& in_message);
+		void Handle(const net::PlayerInput& in_message);
+		void Handle(const net::Teleport& in_message);
+		void Handle(const net::RemakeTerrain& in_message);
+		void Handle(const net::Ping& in_message);
+
+		// Tells the client why, and ends the connection
+		void Disconnect(std::string_view in_reason);
+
+		net::ServerEndpoint client;
+
+		// Whether it has asked to join and been let in, and whether any input of its has been read this tick
+		bool hasJoined = false;
+		bool hasInput = false;
+
 		// Each is used by what is declared after it, so they are destroyed in the opposite order
 		world::BlockTypes blockTypes;
 		world::WorldState world{ blockTypes };

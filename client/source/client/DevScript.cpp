@@ -159,8 +159,10 @@ namespace solar
 
 		if (in_command.name == "teleport")
 		{
-			// Put back until there is something to stand on, as it falls while it waits
-			if (frames < 4 || in_state.isTerrainLoaded == false)
+			// Put back until there is something to stand on, as it falls while it waits. The server may take a while to do it
+			const bool isThere = DistanceTo(in_state.position, { numbers[0], 0.0, numbers[2] }) < 0.01;
+
+			if (frames < 4 || isThere == false || in_state.isTerrainLoaded == false)
 			{
 				destination.reset();
 				inout_frame.teleport = DVec3{ numbers[0], numbers[1], numbers[2] };

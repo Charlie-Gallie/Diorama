@@ -78,6 +78,9 @@ namespace solar::log
 			case Category::WORLD:
 				return "WORLD";
 
+			case Category::NETWORK:
+				return "NETWORK";
+
 			default:
 				return "UNKNOWN";
 			}

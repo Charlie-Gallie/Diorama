@@ -18,6 +18,8 @@ target_sources(solar_engine PRIVATE
 	"source/core/Log.cpp"
 	"source/modules/ModuleApi.cpp"
 	"source/modules/ModuleBuilder.cpp"
+	"source/net/LoopbackLink.cpp"
+	"source/net/Messages.cpp"
 	"source/packages/Package.cpp"
 	"source/platform/Platform.cpp"
 	"source/player/Player.cpp"
@@ -82,5 +84,5 @@ target_link_libraries(solar_engine PUBLIC glm::glm)
 target_link_libraries(solar_engine PRIVATE SDL3::SDL3) # Keep SDL out of public headers
 target_link_libraries(solar_engine PRIVATE spdlog::spdlog) # Backend for solar::Log*, never exposed
 target_link_libraries(solar_engine PRIVATE wasmtime::wasmtime) # Only source/modules/ includes it
-target_link_libraries(solar_engine PRIVATE pfr) # Reads struct fields for the module API
+target_link_libraries(solar_engine PRIVATE pfr) # Reads struct fields for the module API and for messages
 target_link_libraries(solar_engine PRIVATE tomlplusplus) # Only source/packages/ includes it

@@ -4,6 +4,7 @@
 #include "client/DebugSettings.hpp"
 #include "client/DevScript.hpp"
 #include "cutaway/Cutaway.hpp"
+#include "net/Endpoint.hpp"
 #include "player/Controls.hpp"
 #include "player/FollowCamera.hpp"
 #include "player/Steering.hpp"
@@ -18,6 +19,7 @@
 #include "world/CharacterMotor.hpp"
 #include "world/TerrainView.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -51,8 +53,12 @@ namespace solar
 		// Opens the window and sets up drawing
 		[[nodiscard]] Error Initialize(const WindowOptions& in_window, DebugUiCallback in_debugUi);
 
-		// Loads what is needed to draw the server's world. The server has to outlive this
-		[[nodiscard]] Error Join(Server& inout_server);
+		// Loads what is needed to draw the server's world and asks to join it. All three have to outlive this. The
+		// conditions are for the debug panel to change
+		[[nodiscard]] Error Join(Server& inout_server, net::Connection& inout_connection, net::FakeConditions& inout_conditions);
+
+		// Acts on whatever the server has said
+		void ReadMessages();
 
 		// Tells the server what the player asks for in the coming tick: the keys as they are now, any presses
 		// since the last tick and the block under the cursor. Once a tick, so a tap between two frames is not
@@ -80,13 +86,20 @@ namespace solar
 		bool IsScripted() const { return script.IsRunning(); }
 
 		bool IsMinimised() const { return window.IsMinimised(); }
-		bool WantsToQuit() const { return wasClosed || (quitAfterBenchmark && benchmark.IsFinished()) || script.IsFinished(); }
+		bool WantsToQuit() const { return wasClosed || hasLostServer || (quitAfterBenchmark && benchmark.IsFinished()) || script.IsFinished(); }
 
 		// Writes the settings if they have changed. They are saved while running too, so this only catches
 		// what was changed in the last moment before closing
 		void SaveSettings();
 
 	private:
+		void Handle(const net::Welcome& in_message);
+		void Handle(const net::Goodbye& in_message);
+		void Handle(const net::Pong& in_message);
+
+		void SendPing();
+		void UpdateTraffic();
+
 		// The entity the player controls
 		world::Entity GetPlayer() const;
 
@@ -121,6 +134,22 @@ namespace solar
 
 		// Closed while it was still minimised, before anything could be drawn
 		bool wasClosed = false;
+
+		net::ClientEndpoint connection;
+
+		// Whether the server has let us in, and whether it has gone since
+		bool hasJoined = false;
+		bool hasLostServer = false;
+
+		// The ping being timed, or the last one, and how long that took
+		uint32_t pingNumber = 0;
+		std::chrono::steady_clock::time_point pingSent;
+		float roundTripMilliseconds = 0.0f;
+
+		// Every kind of message in both directions, over the last second, and what the totals were before it
+		std::vector<DebugUiContext::Message> messageReadouts;
+		std::vector<net::Traffic> trafficBefore;
+		std::chrono::steady_clock::time_point trafficMeasured;
 
 		// Set by Join. The world is the server's own until there are messages to build a copy from
 		Server* server = nullptr;

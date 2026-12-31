@@ -45,6 +45,7 @@ namespace solar::log
 		RENDER,
 		MODULES,
 		WORLD,
+		NETWORK,
 
 		COUNT_ // Used for the logger array size
 	};

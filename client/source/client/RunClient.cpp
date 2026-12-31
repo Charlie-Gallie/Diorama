@@ -3,6 +3,7 @@
 #include "client/Client.hpp"
 #include "core/Arguments.hpp"
 #include "core/LogScope.hpp"
+#include "net/LoopbackLink.hpp"
 #include "platform/Platform.hpp"
 #include "server/Server.hpp"
 #include "solar/core/Log.hpp"
@@ -32,6 +33,9 @@ namespace solar
 		constexpr std::string_view scriptArgument = "--script=";
 		constexpr std::string_view seedArgument = "--seed=";
 		constexpr std::string_view benchmarkArgument = "--benchmark";
+		constexpr std::string_view pingArgument = "--ping=";
+		constexpr std::string_view unevennessArgument = "--unevenness=";
+		constexpr std::string_view lossArgument = "--loss=";
 
 		// What the command line asks for, over what the executable did
 		struct Options
@@ -40,6 +44,11 @@ namespace solar
 			uint64_t seed = world::defaultSeed;
 			bool isBenchmarking = false;
 			std::string_view script;
+
+			// As in net::FakeConditions
+			uint64_t ping = 0;
+			uint64_t unevenness = 0;
+			uint64_t loss = 0;
 		};
 
 		// Reads the =640x360 of --windowed=640x360. Leaves the size alone if there is none that makes sense
@@ -93,7 +102,10 @@ namespace solar
 					options.script = argument.substr(scriptArgument.size());
 				}
 #endif
-				else if (ReadArgument(argument, seedArgument, options.seed) == false)
+				else if (ReadArgument(argument, seedArgument, options.seed) == false &&
+					ReadArgument(argument, pingArgument, options.ping) == false &&
+					ReadArgument(argument, unevennessArgument, options.unevenness) == false &&
+					ReadArgument(argument, lossArgument, options.loss) == false)
 				{
 					SOLAR_LOG_WARN(CORE, "Ignoring unknown argument {}", argument);
 				}
@@ -127,6 +139,13 @@ namespace solar
 
 		InputScope inputScope;
 
+		net::LoopbackLink link;
+		link.GetConditions() = {
+			.ping = static_cast<float>(options.ping),
+			.unevenness = static_cast<float>(options.unevenness),
+			.loss = static_cast<float>(options.loss),
+		};
+
 		// The client reads the server's world, so it is declared after and goes first
 		Server server;
 		Client client;
@@ -149,7 +168,9 @@ namespace solar
 			return 1;
 		}
 
-		if (client.Join(server) != Error::NONE)
+		server.Connect(link.GetServerEnd());
+
+		if (client.Join(server, link.GetClientEnd(), link.GetConditions()) != Error::NONE)
 		{
 			SOLAR_LOG_FATAL(CORE, "Failed to join the game");
 			return 1;
@@ -189,6 +210,7 @@ namespace solar
 			}
 
 			accumulator += frameTime;
+			link.Advance(frameTime);
 
 			isRunning = UpdateEvents();
 
@@ -198,6 +220,9 @@ namespace solar
 				server.Tick();
 				accumulator -= fixedDeltaTime;
 			}
+
+			// After the ticks, so that an answer is read in the frame it was asked for
+			client.ReadMessages();
 
 			client.FollowTerrain();
 			server.LoadChunks();
