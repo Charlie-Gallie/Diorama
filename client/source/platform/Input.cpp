@@ -38,6 +38,7 @@ namespace solar::input
 			case Key::Z:          return SDL_SCANCODE_Z;
 			case Key::X:          return SDL_SCANCODE_X;
 			case Key::F1:         return SDL_SCANCODE_F1;
+			case Key::F11:        return SDL_SCANCODE_F11;
 			case Key::SPACE:      return SDL_SCANCODE_SPACE;
 			case Key::LEFT_SHIFT: return SDL_SCANCODE_LSHIFT;
 			case Key::LEFT_CTRL:  return SDL_SCANCODE_LCTRL;

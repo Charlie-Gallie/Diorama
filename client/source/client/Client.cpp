@@ -718,6 +718,12 @@ namespace solar
 			// clang-format on
 		}
 
+		// Not for typing with, so it works whatever has the keyboard
+		if (input::ConsumePresses(input::Key::F11) % 2 == 1)
+		{
+			window.SetFullscreen(window.IsFullscreen() == false);
+		}
+
 		if (input::ConsumePresses(input::Key::F1) > 0 && keyboardFree)
 		{
 			isPanelVisible = !isPanelVisible;

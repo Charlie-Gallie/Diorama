@@ -62,6 +62,19 @@ namespace solar
 		SDL_GetWindowSize(handle, &out_width, &out_height);
 	}
 
+	void Window::SetFullscreen(bool in_enabled)
+	{
+		if (SDL_SetWindowFullscreen(handle, in_enabled) == false)
+		{
+			SOLAR_LOG_WARN(PLATFORM, "Couldn't change whether the window is fullscreen: {}", SDL_GetError());
+		}
+	}
+
+	bool Window::IsFullscreen() const
+	{
+		return (SDL_GetWindowFlags(handle) & SDL_WINDOW_FULLSCREEN) != 0;
+	}
+
 	bool Window::WaitUntilRestored()
 	{
 		SDL_PumpEvents();

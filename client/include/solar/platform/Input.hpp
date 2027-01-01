@@ -18,6 +18,7 @@ namespace solar::input
 		Z,
 		X,
 		F1,
+		F11,
 		SPACE,
 		LEFT_SHIFT,
 		LEFT_CTRL,

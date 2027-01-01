@@ -32,6 +32,11 @@ namespace solar
 
 		bool IsMinimised() const;
 
+		// Covers the whole screen, or goes back to how the window was. Windows then shows the picture as it is rather than
+		// combining it with the desktop first, which can save a few milliseconds a frame
+		void SetFullscreen(bool in_enabled);
+		bool IsFullscreen() const;
+
 		// The window's size in the units the cursor position is reported in, which are not always pixels
 		void GetSize(int& out_width, int& out_height) const;
 

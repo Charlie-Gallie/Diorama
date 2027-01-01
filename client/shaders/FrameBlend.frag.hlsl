@@ -169,7 +169,9 @@ float4 main(PSInput in_input) : SV_Target
 	// so less is kept of it whenever the view is moving
 	const float kept = isInstance && isViewMoving ? min(sceneSize.z, 0.5f) : sceneSize.z;
 
-	float3 history = Compress(SampleHistory(lastUv));
+	// There is nothing to filter while the view is still
+	const bool isInPlace = all(abs((lastUv - in_input.uv) * sceneSize.xy) < 0.01f);
+	float3 history = Compress(isInPlace ? historyTexture.Load(int3(texel, 0)).rgb : SampleHistory(lastUv));
 
 	// The same surface in the same light can be trusted as it is. One ray a pixel often misses a thin line, and
 	// cutting that out of the history for not being around the pixel now is what brings the pattern back

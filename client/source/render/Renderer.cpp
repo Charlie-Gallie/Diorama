@@ -2830,8 +2830,9 @@ namespace solar
 		{
 			SDL_GPUColorTargetInfo target{};
 			target.texture = in_target;
-			target.clear_color = { 0.0f, 0.0f, 0.0f, 1.0f };
-			target.load_op = SDL_GPU_LOADOP_CLEAR;
+
+			// All of it is drawn over, and clearing it first takes about 0.6 ms on an integrated graphics card
+			target.load_op = SDL_GPU_LOADOP_DONT_CARE;
 			target.store_op = SDL_GPU_STOREOP_STORE;
 
 			SDL_GPURenderPass* presentPass = SDL_BeginGPURenderPass(commandBuffer, &target, 1, nullptr);

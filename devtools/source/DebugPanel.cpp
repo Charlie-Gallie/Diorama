@@ -85,6 +85,7 @@ namespace solar::devtools
 				{ "Right drag (flying)",  "Look, with WASD and Q / E to move" },
 				{ "1 2 3 4",              "Smooth normals, shadows, AO, heatmap" },
 				{ "F1",                   "Hide this panel" },
+				{ "F11",                  "Fullscreen" },
 			};
 			// clang-format on
 
