@@ -4,6 +4,7 @@ add_library(solar_client STATIC
 	"source/client/Benchmark.cpp"
 	"source/client/BlockPatterns.cpp"
 	"source/client/Client.cpp"
+	"source/client/Console.cpp"
 	"source/client/DebugSettings.cpp"
 	"source/client/DevScript.cpp"
 	"source/client/RunClient.cpp"

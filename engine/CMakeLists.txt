@@ -18,6 +18,7 @@ target_sources(solar_engine PRIVATE
 	"source/core/Filesystem.cpp"
 	"source/core/Log.cpp"
 	"source/core/LogFile.cpp"
+	"source/core/LogHistory.cpp"
 	"source/modules/ModuleApi.cpp"
 	"source/modules/ModuleBuilder.cpp"
 	"source/net/LoopbackLink.cpp"

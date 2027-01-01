@@ -1,6 +1,8 @@
 add_library(solar_devtools STATIC
+	"source/ConsoleWindow.cpp"
 	"source/DebugPanel.cpp"
 	"source/DevTools.cpp"
+	"source/KeepOnScreen.cpp"
 	"source/Performance.cpp"
 )
 add_library(solar::devtools ALIAS solar_devtools)

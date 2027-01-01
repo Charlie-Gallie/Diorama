@@ -1,5 +1,6 @@
 #include "DebugPanel.hpp"
 
+#include "KeepOnScreen.hpp"
 #include "solar/client/DebugUiHook.hpp"
 #include "solar/core/Log.hpp"
 #include "solar/net/FakeConditions.hpp"
@@ -86,6 +87,7 @@ namespace solar::devtools
 				{ "1 2 3 4",              "Smooth normals, shadows, AO, heatmap" },
 				{ "F1",                   "Hide this panel" },
 				{ "F11",                  "Fullscreen" },
+				{ "The key left of 1",    "Open or close the console" },
 			};
 			// clang-format on
 
@@ -858,17 +860,7 @@ namespace solar::devtools
 		ImGui::SetNextWindowSize(ImVec2(panelWidth, viewport->WorkSize.y - 20.0f), ImGuiCond_FirstUseEver);
 		ImGui::Begin("Debug  (F1 hides)###DebugPanelTabs");
 
-		// A position saved from a larger window can leave the panel off screen, so pull it back in
-		const ImVec2 position = ImGui::GetWindowPos();
-		const ImVec2 size = ImGui::GetWindowSize();
-		const float maxX = viewport->WorkPos.x + viewport->WorkSize.x - size.x;
-		const float maxY = viewport->WorkPos.y + viewport->WorkSize.y - ImGui::GetFrameHeight();
-		const ImVec2 clamped(std::fmax(viewport->WorkPos.x, std::fmin(position.x, maxX)), std::fmax(viewport->WorkPos.y, std::fmin(position.y, maxY)));
-
-		if (clamped.x != position.x || clamped.y != position.y)
-		{
-			ImGui::SetWindowPos(clamped);
-		}
+		KeepOnScreen();
 
 		// Fields take what is left after room for a label, so labels are never cut off however the
 		// window is sized or the font scaled

@@ -19,6 +19,9 @@ namespace solar::input
 		X,
 		F1,
 		F11,
+
+		// Left of 1, whatever that types on this keyboard
+		GRAVE,
 		SPACE,
 		LEFT_SHIFT,
 		LEFT_CTRL,

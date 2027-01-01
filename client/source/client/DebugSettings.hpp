@@ -1,5 +1,6 @@
 #pragma once
 
+#include "solar/client/Console.hpp"
 #include "solar/render/AtmosphereSettings.hpp"
 #include "solar/render/Camera.hpp"
 #include "solar/render/LightSettings.hpp"
@@ -18,6 +19,7 @@ namespace solar
 		AtmosphereSettings atmosphere;
 		PostSettings post;
 		FollowCameraSettings follow;
+		ConsoleSettings console;
 
 		bool showTestProps = true;
 

@@ -71,6 +71,8 @@ namespace solar::log
 	void Initialize(std::string_view in_fileName = {});
 	void Shutdown();
 
+	std::string_view GetName(Category in_category);
+
 	// Per-category minimum level to discard lower level messages
 	void SetLevel(Category in_category, Level in_level);
 

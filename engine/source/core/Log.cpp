@@ -1,18 +1,17 @@
 #include "solar/core/Log.hpp"
 
 #include "core/LogFile.hpp"
+#include "core/LogHistory.hpp"
 #include "core/LogMute.hpp"
+#include "solar/core/LogMessages.hpp"
 
 #include <spdlog/spdlog.h>
-#include <spdlog/sinks/ringbuffer_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
 
 #include <array>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -26,71 +25,11 @@ namespace solar::log
 		// This means we get an interleaved output in the right order
 		std::array<std::shared_ptr<spdlog::logger>, categoryCount> loggers;
 
-		// For devtools console panel to read recent messages back
-		std::shared_ptr<spdlog::sinks::ringbuffer_sink_mt> ringBufferSink;
-
-		// The ring buffer keeps a message's file name as a pointer and formats it later, so the name has
-		// to outlive the call. A module's lives in its own memory, which is gone once it reloads, so
-		// every name is copied here once and kept. Capped, since a module decides what it passes
-		constexpr size_t maxFileNames = 1024;
-		std::mutex fileNamesMutex;
-		std::unordered_set<std::string> fileNames;
-
-		const char* KeepFileName(std::string_view in_file)
-		{
-			if (in_file.empty())
-			{
-				return "";
-			}
-
-			const std::lock_guard lock(fileNamesMutex);
-
-			std::string name(in_file);
-			const auto found = fileNames.find(name);
-
-			if (found != fileNames.end())
-			{
-				return found->c_str();
-			}
-
-			if (fileNames.size() >= maxFileNames)
-			{
-				return "?";
-			}
-
-			// Elements of an unordered_set never move, so the pointer stays valid as it grows
-			return fileNames.insert(std::move(name)).first->c_str();
-		}
+		// For showing in the game
+		std::shared_ptr<LogHistory> history;
 
 		// How many MuteScopes there are on this thread
 		thread_local int muteCount = 0;
-
-		constexpr const char* CategoryName(Category in_category)
-		{
-			switch (in_category)
-			{
-			case Category::CORE:
-				return "CORE";
-
-			case Category::PLATFORM:
-				return "PLATFORM";
-
-			case Category::RENDER:
-				return "RENDER";
-
-			case Category::MODULES:
-				return "MODULES";
-
-			case Category::WORLD:
-				return "WORLD";
-
-			case Category::NETWORK:
-				return "NETWORK";
-
-			default:
-				return "UNKNOWN";
-			}
-		}
 
 		constexpr spdlog::level::level_enum ToSpdlogLevel(Level in_level)
 		{
@@ -129,6 +68,33 @@ namespace solar::log
 		--muteCount;
 	}
 
+	std::string_view GetName(Category in_category)
+	{
+		switch (in_category)
+		{
+		case Category::CORE:
+			return "CORE";
+
+		case Category::PLATFORM:
+			return "PLATFORM";
+
+		case Category::RENDER:
+			return "RENDER";
+
+		case Category::MODULES:
+			return "MODULES";
+
+		case Category::WORLD:
+			return "WORLD";
+
+		case Category::NETWORK:
+			return "NETWORK";
+
+		default:
+			return "UNKNOWN";
+		}
+	}
+
 	void Initialize(std::string_view in_fileName)
 	{
 		auto consoleSink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
@@ -139,20 +105,17 @@ namespace solar::log
 		// Location is populated, which it is not in Shipping
 		constexpr const char* consolePattern = "%^[%T.%e] %n [%l]%$: %v";
 #if SOLAR_LOG_LOCATION_ENABLED
-		constexpr const char* bufferPattern = "[%T.%e] %n [%l] %s:%#: %v";
 		constexpr const char* filePattern = "[%Y-%m-%d %T.%e] %n [%l] %s:%#: %v";
 #else
-		constexpr const char* bufferPattern = "[%T.%e] %n [%l]: %v";
 		constexpr const char* filePattern = "[%Y-%m-%d %T.%e] %n [%l]: %v";
 #endif
 
 		consoleSink->set_pattern(consolePattern);
 		consoleSink->set_level(spdlog::level::info);
 
-		ringBufferSink = std::make_shared<spdlog::sinks::ringbuffer_sink_mt>(2048);
-		ringBufferSink->set_pattern(bufferPattern);
+		history = std::make_shared<LogHistory>();
 
-		std::vector<spdlog::sink_ptr> sinks = { consoleSink, ringBufferSink };
+		std::vector<spdlog::sink_ptr> sinks = { consoleSink, history };
 
 		const auto logFile = std::make_shared<LogFile>();
 		const bool hasFile = in_fileName.empty() == false && logFile->Open(in_fileName);
@@ -166,7 +129,7 @@ namespace solar::log
 		for (size_t index = 0; index < categoryCount; ++index)
 		{
 			auto logger = std::make_shared<spdlog::logger>(
-				CategoryName(static_cast<Category>(index)),
+				std::string(GetName(static_cast<Category>(index))),
 				sinks.begin(),
 				sinks.end()
 			);
@@ -200,9 +163,19 @@ namespace solar::log
 			logger.reset();
 		}
 
-		ringBufferSink.reset();
+		history.reset();
 
 		spdlog::shutdown();
+	}
+
+	void ReadSince(uint64_t& inout_number, std::vector<Message>& out_messages)
+	{
+		out_messages.clear();
+
+		if (history != nullptr)
+		{
+			history->ReadSince(inout_number, out_messages);
+		}
 	}
 
 	void SetLevel(Category in_category, Level in_level)
@@ -224,8 +197,10 @@ namespace solar::log
 			return; // Logged before Initialize, after Shutdown or while muted.
 		}
 
+		// Everything that is given this is finished with it by the time the call returns
+		const std::string file(in_location.file);
 		const spdlog::source_loc sourceLocation{
-			KeepFileName(in_location.file),
+			file.c_str(),
 			in_location.line,
 			""
 		};

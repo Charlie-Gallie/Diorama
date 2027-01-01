@@ -11,9 +11,11 @@ namespace solar::net
 
 namespace solar
 {
+	class Console;
 	struct AtmosphereSettings;
 	struct Camera;
 	struct CameraPreset;
+	struct ConsoleSettings;
 	struct FollowCameraSettings;
 	struct LightSettings;
 	struct PostSettings;
@@ -31,6 +33,10 @@ namespace solar
 
 		// Puts everything the panel saves back to how it was written in the code
 		bool* resetSettings = nullptr;
+
+		// Drawn whether or not the panel is
+		Console* console = nullptr;
+		ConsoleSettings* consoleSettings = nullptr;
 
 		// --- Camera ---
 

@@ -84,6 +84,14 @@ namespace solar
 			SOLAR_VISIT_SETTING(follow.seeAhead);
 			SOLAR_VISIT_SETTING(follow.roomOutline);
 
+			SOLAR_VISIT_SETTING(console.showDetails);
+			SOLAR_VISIT_SETTING(console.showCore);
+			SOLAR_VISIT_SETTING(console.showPlatform);
+			SOLAR_VISIT_SETTING(console.showRender);
+			SOLAR_VISIT_SETTING(console.showModules);
+			SOLAR_VISIT_SETTING(console.showWorld);
+			SOLAR_VISIT_SETTING(console.showNetwork);
+
 			SOLAR_VISIT_SETTING(showTestProps);
 			SOLAR_VISIT_SETTING(modelIndex);
 #undef SOLAR_VISIT_SETTING

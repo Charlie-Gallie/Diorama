@@ -8,6 +8,7 @@
 #include "player/Controls.hpp"
 #include "player/FollowCamera.hpp"
 #include "player/Steering.hpp"
+#include "solar/client/Console.hpp"
 #include "solar/client/DebugUiHook.hpp"
 #include "solar/core/Error.hpp"
 #include "solar/platform/Window.hpp"
@@ -192,6 +193,7 @@ namespace solar
 
 		DebugSettings settings;
 		DebugUiContext debugUi;
+		Console console;
 		Benchmark benchmark;
 		bool quitAfterBenchmark = false;
 		DevScript script;

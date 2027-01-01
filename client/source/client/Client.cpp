@@ -195,6 +195,8 @@ namespace solar
 		followCamera.Reset(settings.follow);
 
 		debugUi.isPanelVisible = &isPanelVisible;
+		debugUi.console = &console;
+		debugUi.consoleSettings = &settings.console;
 		debugUi.camera = &camera;
 		debugUi.followPlayer = &followPlayer;
 		debugUi.follow = &settings.follow;
@@ -724,6 +726,11 @@ namespace solar
 			window.SetFullscreen(window.IsFullscreen() == false);
 		}
 
+		if (input::ConsumePresses(input::Key::GRAVE) % 2 == 1)
+		{
+			console.isOpen = console.isOpen == false;
+		}
+
 		if (input::ConsumePresses(input::Key::F1) > 0 && keyboardFree)
 		{
 			isPanelVisible = !isPanelVisible;
@@ -787,6 +794,7 @@ namespace solar
 		UpdateHotReload(in_deltaTime);
 		BuildInstances(in_alpha);
 		UpdateReadouts();
+		console.Update();
 
 		renderer.SetShadingSettings(settings.shading);
 		renderer.SetLightSettings(settings.lights);
