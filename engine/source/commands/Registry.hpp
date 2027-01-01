@@ -67,6 +67,13 @@ namespace solar::commands
 		// Tells whoever wrote it in the log if it makes no sense, and leaves it out
 		void Add(std::string_view in_package, world::OwnerId in_owner, std::string_view in_name, const Description& in_description, std::span<const detail::Parameter> in_parameters, detail::Handler in_handler);
 
+		// Takes out everything somebody added, for when a module goes or is replaced
+		void RemoveAllOf(world::OwnerId in_owner);
+
+		// Says so in the log if anything this owner added is also there from another. While a new build of a module starts the old
+		// one's are still there, so this is for once it has gone
+		void ReportShared(world::OwnerId in_owner) const;
+
 		// Finds what was typed, checks that the asker may do it and that it makes sense, and runs it. Anything wrong is a
 		// refusal to them. The function it runs acts on in_context
 		void Run(std::string_view in_line, const Asker& in_asker, world::CallContext in_context, const Replies::Sink& in_sink);
@@ -78,7 +85,8 @@ namespace solar::commands
 		uint64_t GetRevision() const { return revision; }
 
 	private:
-		// Shared, so that one that changes what there is can finish
+		// In the order they were added. Two with the same full name are from two modules of one package, or two builds of one
+		// module, and the last counts. Shared, so that one that changes what there is can finish
 		std::vector<std::shared_ptr<Command>> commands;
 		uint64_t revision = 1;
 	};

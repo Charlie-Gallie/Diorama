@@ -13,6 +13,7 @@
 // whoever typed it is allowed to
 
 #include "solar/core/DVec3.hpp"
+#include "solar/modules/ModuleFunction.hpp"
 #include "solar/text/Format.hpp"
 #include "solar/world/World.hpp"
 
@@ -31,6 +32,9 @@
 
 namespace solar::commands
 {
+	// How many things one command can take
+	inline constexpr size_t mostParameters = 10;
+
 	// Each can do everything those before it can
 	enum class Access : uint8_t
 	{
@@ -69,10 +73,10 @@ namespace solar::commands
 	struct Description
 	{
 		// What it does, in a sentence
-		std::string_view help;
+		std::string_view help = {};
 
 		// What to call the parameters in the help, in order with a comma between them, as C++ does not say
-		std::string_view parameters;
+		std::string_view parameters = {};
 
 		Access access = Access::ADMIN;
 
@@ -122,6 +126,16 @@ namespace solar::commands
 		using Handler = std::function<void(const Caller&, std::span<const uint8_t>)>;
 
 		void Register(std::string_view in_name, const Description& in_description, std::span<const Parameter> in_parameters, Handler in_handler);
+		// What Register comes down to in a module, where the handler stays. The kinds are those of the parameters, and the first
+		// in_requiredCount have to be there
+		void RegisterFunction(
+			std::string_view in_name,
+			const Description& in_description,
+			std::span<const uint8_t> in_kinds,
+			uint32_t in_requiredCount,
+			modules::ModuleFunction in_function
+		);
+
 		void SendReply(ReplyKind in_kind, std::string_view in_text);
 
 		template <typename T>
@@ -213,6 +227,7 @@ namespace solar::commands
 		template <bool takesCaller, typename... Args, typename Function>
 		void AddAs(std::string_view in_name, Function in_function, const Description& in_description)
 		{
+			static_assert(sizeof...(Args) <= mostParameters, "A command cannot take this many things. See mostParameters in Commands.hpp");
 			static_assert(AreOptionalLast<Args...>(), "Only the last parameters of a command can be optional");
 
 			static constexpr std::array<Parameter, sizeof...(Args)> parameters = { ParameterOf<Args>()... };

@@ -12,7 +12,6 @@ namespace solar::commands
 	{
 		constexpr size_t mostNameBytes = 32;
 		constexpr size_t mostHelpBytes = 300;
-		constexpr size_t mostParameters = 10;
 
 		// Of one owner
 		constexpr size_t mostCommands = 500;
@@ -146,6 +145,12 @@ namespace solar::commands
 			return;
 		}
 
+		if ((in_description.help.empty() || IsPlainLine(in_description.help)) == false || (in_description.parameters.empty() || IsPlainLine(in_description.parameters)) == false)
+		{
+			SOLAR_LOG_ERR(COMMANDS, "{} has something in its description that cannot be shown, so it was left out", name);
+			return;
+		}
+
 		commands.push_back(std::make_shared<Command>(Command{
 			.name = name,
 			.owner = in_owner,
@@ -157,6 +162,30 @@ namespace solar::commands
 		}));
 
 		++revision;
+	}
+
+	void Registry::RemoveAllOf(world::OwnerId in_owner)
+	{
+		if (std::erase_if(commands, [&](const auto& in_command) { return in_command->owner == in_owner; }) > 0)
+		{
+			++revision;
+		}
+	}
+
+	void Registry::ReportShared(world::OwnerId in_owner) const
+	{
+		for (const std::shared_ptr<Command>& command : commands)
+		{
+			const bool isShared = std::any_of(commands.begin(), commands.end(), [&](const auto& in_other)
+			{
+				return in_other->owner != in_owner && in_other->name == command->name;
+			});
+
+			if (command->owner == in_owner && isShared)
+			{
+				SOLAR_LOG_WARN(COMMANDS, "Two modules both add {}, so only the last one to start counts", command->name);
+			}
+		}
 	}
 
 	void Registry::Run(std::string_view in_line, const Asker& in_asker, world::CallContext in_context, const Replies::Sink& in_sink)
@@ -185,8 +214,13 @@ namespace solar::commands
 		{
 			if (IsNamed(command->name, typed))
 			{
-				others += found != nullptr ? " or " : "";
-				others += command->name;
+				// The same full name again only means that a later one counts instead
+				if (found == nullptr || found->name != command->name)
+				{
+					others += found != nullptr ? " or " : "";
+					others += command->name;
+				}
+
 				found = command;
 			}
 		}
@@ -253,7 +287,11 @@ namespace solar::commands
 			}
 		}
 
-		std::sort(list.begin(), list.end(), [](const CommandInfo& in_left, const CommandInfo& in_right) { return in_left.name < in_right.name; });
+		// Of those with the same full name only the last is left, as that is the one that runs
+		std::reverse(list.begin(), list.end());
+		std::stable_sort(list.begin(), list.end(), [](const CommandInfo& in_left, const CommandInfo& in_right) { return in_left.name < in_right.name; });
+		list.erase(std::unique(list.begin(), list.end(), [](const CommandInfo& in_left, const CommandInfo& in_right) { return in_left.name == in_right.name; }), list.end());
+
 		return list;
 	}
 

@@ -39,5 +39,8 @@ namespace solar::net
 
 		// Stays true after the other end closes it until everything sent before that has been received
 		virtual bool IsOpen() const = 0;
+
+		// Whether the other end is in this very program, which nobody joining from elsewhere can ever be
+		virtual bool IsInProcess() const { return false; }
 	};
 }

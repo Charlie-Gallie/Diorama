@@ -1,6 +1,7 @@
 #include "modules/ModuleApi.hpp"
 
 #include "modules/ModuleBinding.hpp"
+#include "solar/commands/Commands.hpp"
 #include "solar/core/Log.hpp"
 #include "solar/player/Player.hpp"
 #include "solar/world/World.hpp"

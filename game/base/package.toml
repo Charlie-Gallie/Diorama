@@ -1,7 +1,7 @@
 version = "0.1.0"
 
 # Started and ticked in this order
-modules = ["sponge", "worldgen", "player"]
+modules = ["sponge", "worldgen", "player", "commands"]
 
 # The one that answers OnGenerateChunk
 generator = "worldgen"

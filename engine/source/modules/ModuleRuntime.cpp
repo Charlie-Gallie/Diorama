@@ -1,7 +1,9 @@
 #include "modules/ModuleRuntime.hpp"
 
+#include "commands/Registry.hpp"
 #include "core/LogMute.hpp"
 #include "modules/ModuleApi.hpp"
+#include "modules/ModuleFunctions.hpp"
 #include "modules/TickTimer.hpp"
 #include "solar/core/Assert.hpp"
 #include "solar/core/Filesystem.hpp"
@@ -16,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -37,12 +40,16 @@ namespace solar
 		// rarely enough that asking the OS never matters
 		constexpr int ticksBetweenPolls = 15;
 
-		// What the engine calls in a module. None of them returns anything
+		// What the engine calls in a module. None of those a module may define returns anything
 		template <typename... Params>
 		using ExportFunc = wasmtime::TypedFunc<std::tuple<Params...>, std::monostate>;
 
 		using LifecycleFunc = ExportFunc<>;
 		using GenerateChunkFunc = ExportFunc<int64_t, int64_t, int64_t>;
+
+		// The SDK's, for calling a function the module gave the engine
+		using MakeRoomFunc = wasmtime::TypedFunc<std::tuple<uint32_t>, uint32_t>;
+		using CallFunctionFunc = ExportFunc<uint32_t>;
 
 		// How often a background thread moves Wasmtime's clock on, and how many of those steps one call
 		// into a module may take. A module stuck in a loop is stopped after about a second instead of
@@ -109,10 +116,43 @@ namespace solar
 			wasmtime::Store store;
 			std::optional<LifecycleFunc> onTick;
 			std::optional<GenerateChunkFunc> onGenerateChunk;
+			std::optional<MakeRoomFunc> makeRoom;
+			std::optional<CallFunctionFunc> callFunction;
 			std::optional<wasmtime::Memory> memory;
 
 			// In bytes. It only ever grows
 			uint64_t GetMemory() { return memory.has_value() ? memory->data(store.context()).size() : 0; }
+
+			// Calls a function it gave the engine. What went wrong, if anything did
+			std::optional<std::string> CallFunction(modules::ModuleFunction in_function, std::span<const uint8_t> in_values)
+			{
+				if (makeRoom.has_value() == false || callFunction.has_value() == false || memory.has_value() == false)
+				{
+					return "it gave the engine a function, but was not built with the SDK that lets it be called";
+				}
+
+				StartCallTimer(store.context());
+				auto made = makeRoom->call(store.context(), { static_cast<uint32_t>(in_values.size()) });
+
+				if (!made)
+				{
+					return DescribeFailure(made.err());
+				}
+
+				// Only looked at now, as making room may have moved it. Where to put them is the module's word, so it is checked
+				const wasmtime::Span<uint8_t> bytes = memory->data(store.context());
+				const size_t address = made.ok();
+
+				if (address > bytes.size() || in_values.size() > bytes.size() - address)
+				{
+					return "it asked for values to be put outside of its memory";
+				}
+
+				std::copy(in_values.begin(), in_values.end(), bytes.data() + address);
+
+				auto called = callFunction->call(store.context(), { in_function.number });
+				return called ? std::nullopt : std::optional(DescribeFailure(called.err()));
+			}
 		};
 
 		class WasmGenerator final : public ModuleGenerator
@@ -182,12 +222,35 @@ namespace solar
 		// What every module acts on, and as whom is filled in for each call
 		world::WorldState* world = nullptr;
 		player::LocalPlayer* player = nullptr;
-
-		world::CallContext ContextFor(world::OwnerId in_owner) const { return { .world = world, .player = player, .owner = in_owner }; }
+		commands::Registry* commands = nullptr;
 
 		// One loaded module, and the file it is watched through
-		struct Module
+		struct Module final : modules::ModuleFunctions
 		{
+			bool HasStopped() const override { return isStopped || running.has_value() == false; }
+
+			bool Call(modules::ModuleFunction in_function, std::span<const uint8_t> in_values) override
+			{
+				if (HasStopped())
+				{
+					return false;
+				}
+
+				world::CallContext context = world::GetCallContext();
+				context.functions = this;
+				const world::CallScope scope(context);
+
+				const std::optional<std::string> problem = running->CallFunction(in_function, in_values);
+
+				if (problem.has_value())
+				{
+					SOLAR_LOG_ERR(MODULES, "{} stopped: {}", fileName, *problem);
+					isStopped = true;
+				}
+
+				return problem.has_value() == false;
+			}
+
 			std::optional<Running> running;
 
 			// Owns what this build spawned. A rebuild is a new owner, so its entities and the old build's can be told apart
@@ -215,6 +278,26 @@ namespace solar
 			int64_t lastSeenTime = 0;
 		};
 
+		world::CallContext ContextFor(Module& inout_module, world::OwnerId in_owner) const
+		{
+			return {
+				.world = world,
+				.player = player,
+				.owner = in_owner,
+				.commands = commands,
+				.package = std::string_view(inout_module.name).substr(0, inout_module.name.find('/')),
+				.functions = &inout_module,
+			};
+		}
+
+		~State()
+		{
+			for (const std::unique_ptr<Module>& module : modules)
+			{
+				commands->RemoveAllOf(module->owner);
+			}
+		}
+
 		// Behind pointers so a module stays where it is as more are loaded
 		std::vector<std::unique_ptr<Module>> modules;
 
@@ -230,8 +313,8 @@ namespace solar
 
 		// Looks up a function the module may or may not define. Leaving one out is fine, but one
 		// defined with the wrong signature is an error, since calling it would be meaningless
-		template <typename... Params>
-		static Error FindExport(const Module& in_module, wasmtime::Instance& in_instance, wasmtime::Store::Context in_context, std::string_view in_name, std::optional<ExportFunc<Params...>>& out_func)
+		template <typename Params, typename Result>
+		static Error FindExport(const Module& in_module, wasmtime::Instance& in_instance, wasmtime::Store::Context in_context, std::string_view in_name, std::optional<wasmtime::TypedFunc<Params, Result>>& out_func)
 		{
 			out_func.reset();
 
@@ -250,7 +333,7 @@ namespace solar
 				return Error::INVALID_DATA;
 			}
 
-			auto typed = func->typed<std::tuple<Params...>, std::monostate>(in_context);
+			auto typed = func->typed<Params, Result>(in_context);
 
 			if (!typed)
 			{
@@ -327,10 +410,11 @@ namespace solar
 			const world::OwnerId owner = world->entities.AddOwner(inout_module.fileName);
 			std::optional<Running> running;
 
-			if (const Error error = StartCopy(inout_module, in_compiled, ContextFor(owner), modules::mostMemory, running); error != Error::NONE)
+			if (const Error error = StartCopy(inout_module, in_compiled, ContextFor(inout_module, owner), modules::mostMemory, running); error != Error::NONE)
 			{
-				// Whatever it spawned before stopping goes, and the build still running keeps its own
+				// Whatever it made before stopping goes, and the build still running keeps its own
 				world->entities.DestroyOwnedBy(owner);
+				commands->RemoveAllOf(owner);
 				return error;
 			}
 
@@ -340,6 +424,7 @@ namespace solar
 
 			inout_module.running = std::move(running);
 			inout_module.owner = owner;
+			commands->ReportShared(owner);
 
 			return Error::NONE;
 		}
@@ -399,6 +484,7 @@ namespace solar
 			if (inout_module.running.has_value())
 			{
 				world->entities.DestroyOwnedBy(inout_module.owner);
+				commands->RemoveAllOf(inout_module.owner);
 			}
 
 			inout_module.running.reset();
@@ -453,11 +539,15 @@ namespace solar
 			std::optional<LifecycleFunc> onInit;
 			std::optional<LifecycleFunc> onTick;
 			std::optional<GenerateChunkFunc> onGenerateChunk;
+			std::optional<MakeRoomFunc> makeRoom;
+			std::optional<CallFunctionFunc> callFunction;
 
 			if (FindExport(in_module, instance, store.context(), "_initialize", initialize) != Error::NONE ||
 				FindExport(in_module, instance, store.context(), "OnInit", onInit) != Error::NONE ||
 				FindExport(in_module, instance, store.context(), "OnTick", onTick) != Error::NONE ||
-				FindExport(in_module, instance, store.context(), "OnGenerateChunk", onGenerateChunk) != Error::NONE)
+				FindExport(in_module, instance, store.context(), "OnGenerateChunk", onGenerateChunk) != Error::NONE ||
+				FindExport(in_module, instance, store.context(), "SolarMakeRoom", makeRoom) != Error::NONE ||
+				FindExport(in_module, instance, store.context(), "SolarCallFunction", callFunction) != Error::NONE)
 			{
 				return Error::INVALID_DATA;
 			}
@@ -489,7 +579,7 @@ namespace solar
 				}
 			}
 
-			out_running.emplace(std::move(store), onTick, onGenerateChunk, memory);
+			out_running.emplace(std::move(store), onTick, onGenerateChunk, makeRoom, callFunction, memory);
 
 			return Error::NONE;
 		}
@@ -608,11 +698,12 @@ namespace solar
 	ModuleRuntime::ModuleRuntime() = default;
 	ModuleRuntime::~ModuleRuntime() = default;
 
-	Error ModuleRuntime::Initialize(world::WorldState& inout_world, player::LocalPlayer& inout_player)
+	Error ModuleRuntime::Initialize(world::WorldState& inout_world, player::LocalPlayer& inout_player, commands::Registry& inout_commands)
 	{
 		state = std::make_unique<State>();
 		state->world = &inout_world;
 		state->player = &inout_player;
+		state->commands = &inout_commands;
 
 		state->epochClock = std::jthread([&engine = state->engine](std::stop_token in_stop)
 		{
@@ -682,7 +773,7 @@ namespace solar
 			}
 
 			Running& running = *module->running;
-			world::CallScope scope(state->ContextFor(module->owner));
+			world::CallScope scope(state->ContextFor(*module, module->owner));
 
 			StartCallTimer(running.store.context());
 			const auto started = std::chrono::steady_clock::now();

@@ -2,3 +2,4 @@
 solar_add_module(sponge "sponge/Sponge.cpp")
 solar_add_module(worldgen "worldgen/WorldGen.cpp" "worldgen/Village.cpp" "worldgen/TestHouse.cpp" "worldgen/Underground.cpp")
 solar_add_module(player "player/Player.cpp")
+solar_add_module(commands "commands/Commands.cpp")

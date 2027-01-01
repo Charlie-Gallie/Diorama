@@ -157,6 +157,13 @@ namespace solar
 			return Error::INVALID_DATA;
 		}
 
+		// Their commands are called that, as in server:stop
+		if (in_name == "server" || in_name == "client")
+		{
+			SOLAR_LOG_ERR(CORE, "A package cannot be called {}, as that is what the game's own commands go by", in_name);
+			return Error::INVALID_DATA;
+		}
+
 		const std::string folder = "game/" + std::string(in_name);
 		const std::string path = folder + "/package.toml";
 

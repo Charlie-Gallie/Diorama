@@ -1,5 +1,6 @@
 #include "modules/ModuleRuntime.hpp"
 
+#include "commands/Registry.hpp"
 #include "modules/TickTimer.hpp"
 #include "solar/core/Assert.hpp"
 #include "solar/core/Log.hpp"
@@ -94,8 +95,28 @@ namespace solar
 		// What every module acts on, and as whom is filled in for each call
 		world::WorldState* world = nullptr;
 		player::LocalPlayer* player = nullptr;
+		commands::Registry* commands = nullptr;
 
-		world::CallContext ContextFor(world::OwnerId in_owner) const { return { .world = world, .player = player, .owner = in_owner }; }
+		// They call the engine as any other part of it does, so the functions they give it need nothing more
+		world::CallContext ContextFor(const Module& in_module) const
+		{
+			return {
+				.world = world,
+				.player = player,
+				.owner = in_module.owner,
+				.commands = commands,
+				.package = std::string_view(in_module.name).substr(0, in_module.name.find('/')),
+			};
+		}
+
+		~State()
+		{
+			// Before the libraries go, as what their commands do is in them
+			for (const std::unique_ptr<Module>& module : modules)
+			{
+				commands->RemoveAllOf(module->owner);
+			}
+		}
 
 		// Behind pointers so a module stays where it is as more are loaded
 		std::vector<std::unique_ptr<Module>> modules;
@@ -117,11 +138,12 @@ namespace solar
 	ModuleRuntime::ModuleRuntime() = default;
 	ModuleRuntime::~ModuleRuntime() = default;
 
-	Error ModuleRuntime::Initialize(world::WorldState& inout_world, player::LocalPlayer& inout_player)
+	Error ModuleRuntime::Initialize(world::WorldState& inout_world, player::LocalPlayer& inout_player, commands::Registry& inout_commands)
 	{
 		state = std::make_unique<State>();
 		state->world = &inout_world;
 		state->player = &inout_player;
+		state->commands = &inout_commands;
 
 		return Error::NONE;
 	}
@@ -148,7 +170,7 @@ namespace solar
 
 		// Loading it runs its static constructors, which can call the engine as OnInit can
 		module.owner = state->world->entities.AddOwner(module.fileName);
-		world::CallScope scope(state->ContextFor(module.owner));
+		world::CallScope scope(state->ContextFor(module));
 
 		module.library = SDL_LoadObject(path.c_str());
 
@@ -166,7 +188,7 @@ namespace solar
 		const auto build = std::make_shared<world::GeneratorBuild>();
 		build->name = module.fileName;
 
-		world::CallContext context = state->ContextFor(module.owner);
+		world::CallContext context = state->ContextFor(module);
 		world::GeneratorCall call{ .build = *build };
 
 		if (onGenerateChunk != nullptr)
@@ -188,6 +210,8 @@ namespace solar
 			onInit();
 		}
 
+		state->commands->ReportShared(module.owner);
+
 		SOLAR_LOG_INFO(MODULES, "Started {} natively, with no sandbox", module.fileName);
 
 		return Error::NONE;
@@ -201,7 +225,7 @@ namespace solar
 		{
 			if (module->onTick != nullptr)
 			{
-				world::CallScope scope(state->ContextFor(module->owner));
+				world::CallScope scope(state->ContextFor(*module));
 				const auto started = std::chrono::steady_clock::now();
 				module->onTick();
 				module->timer.Add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());

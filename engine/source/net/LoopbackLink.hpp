@@ -55,6 +55,7 @@ namespace solar::net
 			[[nodiscard]] bool Receive(std::vector<uint8_t>& out_bytes) override;
 			void Close() override { link.isClosed = true; }
 			bool IsOpen() const override { return link.isClosed == false || arriving.empty() == false; }
+			bool IsInProcess() const override { return true; }
 
 			End* other = nullptr;
 

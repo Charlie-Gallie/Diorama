@@ -36,9 +36,11 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     target_include_directories(solar_module SYSTEM INTERFACE "${SOLAR_GLM_INCLUDE_DIR}")
     target_compile_options(solar_module INTERFACE -fno-exceptions -gline-tables-only -Wall -Wextra -Wpedantic -Wundef)
 
-    # What a failed assert and running out of memory do inside a module, compiled into each one
+    # The SDK's own half of what crosses between a module and the engine, compiled into each one
     target_sources(solar_module INTERFACE
         "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/source/Assert.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/source/Commands.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/source/Functions.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/source/Memory.cpp"
     )
 

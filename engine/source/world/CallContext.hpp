@@ -16,6 +16,11 @@ namespace solar::commands
 	class Replies;
 }
 
+namespace solar::modules
+{
+	class ModuleFunctions;
+}
+
 namespace solar::player
 {
 	struct LocalPlayer;
@@ -67,6 +72,9 @@ namespace solar::world
 		// Where the commands it adds go, and who they are from
 		commands::Registry* commands = nullptr;
 		std::string_view package;
+
+		// For calling back into the module that is running, if one is
+		modules::ModuleFunctions* functions = nullptr;
 
 		// Only while it is running a command
 		commands::Replies* replies = nullptr;

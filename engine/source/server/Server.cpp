@@ -52,7 +52,7 @@ namespace solar
 			packages.push_back(std::move(package));
 		}
 
-		if (const Error error = modules.Initialize(world, player); error != Error::NONE)
+		if (const Error error = modules.Initialize(world, player, commands); error != Error::NONE)
 		{
 			return error;
 		}
@@ -93,6 +93,13 @@ namespace solar
 	{
 		client.Connect(inout_connection);
 		access = in_access;
+
+		if (access == commands::Access::OWNER && inout_connection.IsInProcess() == false)
+		{
+			SOLAR_LOG_ERR(NETWORK, "Somebody joining from elsewhere cannot own the server, so they have been let in as any other player");
+			access = commands::Access::EVERYONE;
+		}
+
 		commandAllowance = mostCommandsAtOnce;
 	}
 
@@ -343,7 +350,7 @@ namespace solar
 
 	void Server::Handle(const net::Teleport& in_message)
 	{
-		if (world::IsInWorld(in_message.position) == false)
+		if (IsOwner() == false || world::IsInWorld(in_message.position) == false)
 		{
 			return;
 		}
@@ -355,7 +362,7 @@ namespace solar
 	{
 		watched.reset();
 
-		if (in_message.isElsewhere && world::IsInWorld(in_message.position))
+		if (IsOwner() && in_message.isElsewhere && world::IsInWorld(in_message.position))
 		{
 			watched = in_message.position;
 		}
@@ -369,7 +376,10 @@ namespace solar
 
 	void Server::Handle(const net::RemakeTerrain&)
 	{
-		chunks.ReloadAll();
+		if (IsOwner())
+		{
+			chunks.ReloadAll();
+		}
 	}
 
 	void Server::Handle(const net::Ping& in_message)

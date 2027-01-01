@@ -13,6 +13,9 @@
 
 SOLAR_API_ANYWHERE(solar::log::Write)
 
+SOLAR_API(solar::commands::detail::RegisterFunction)
+SOLAR_API(solar::commands::detail::SendReply)
+
 SOLAR_API(solar::world::Spawn)
 SOLAR_API(solar::world::Destroy)
 SOLAR_API(solar::world::IsAlive)

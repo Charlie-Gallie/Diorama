@@ -9,6 +9,11 @@
 #include <string_view>
 #include <vector>
 
+namespace solar::commands
+{
+	class Registry;
+}
+
 namespace solar::player
 {
 	struct LocalPlayer;
@@ -38,8 +43,8 @@ namespace solar
 		ModuleRuntime(const ModuleRuntime&) = delete;
 		ModuleRuntime& operator=(const ModuleRuntime&) = delete;
 
-		// Modules act on this world and this player, which have to outlive this
-		[[nodiscard]] Error Initialize(world::WorldState& inout_world, player::LocalPlayer& inout_player);
+		// Modules act on this world and this player and add their commands to these, all of which have to outlive this
+		[[nodiscard]] Error Initialize(world::WorldState& inout_world, player::LocalPlayer& inout_player, commands::Registry& inout_commands);
 
 		// Loads a module by name, such as "base/sponge" for sponge.wasm in the base package. One that fails to load is reported
 		// and then watched, so the next good build loads by itself without restarting

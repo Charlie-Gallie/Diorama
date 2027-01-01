@@ -38,8 +38,8 @@ namespace solar
 		// Loads the packages in the order given and starts their modules
 		[[nodiscard]] Error Initialize(std::span<const std::string_view> in_packages, uint64_t in_seed);
 
-		// Somebody to play, and what they may do. Only whoever runs the server can be its owner. There is one until others can
-		// join. The connection has to outlive this
+		// Somebody to play, and what they may do. Only somebody in this very program can be the owner, whatever is
+		// asked for here. There is one until others can join. The connection has to outlive this
 		void Connect(net::Connection& inout_connection, commands::Access in_access);
 
 		// Runs something typed where the server was started in the next tick, and answers in the log
@@ -73,6 +73,9 @@ namespace solar
 
 		// Where the terrain is needed: around the player, or wherever the client is looking instead
 		DVec3 GetTerrainFocus() const;
+
+		// Whether they may do what only the owner can, for messages that are there for our own tools
+		bool IsOwner() const { return access == commands::Access::OWNER; }
 
 		void AddCommands();
 
