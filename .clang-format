@@ -8,12 +8,14 @@ TabWidth: 4
 IndentWidth: 4
 ContinuationIndentWidth: 4
 
-# No limit, so line breaks stay where they were written and comments are never rewrapped
+# Line breaks stay where they were written, so the limit of 120 characters is kept by hand.
+# A limit here would also pull arguments and lambdas onto lines of its own choosing.
 ColumnLimit: 0
 ReflowComments: false
 
 BreakBeforeBraces: Allman
-NamespaceIndentation: All
+BreakTemplateDeclarations: Yes
+NamespaceIndentation: None
 FixNamespaceComments: false
 IndentPPDirectives: BeforeHash
 AlignEscapedNewlines: DontAlign
@@ -24,15 +26,13 @@ AccessModifierOffset: -4
 AlignAfterOpenBracket: BlockIndent
 AlignOperands: DontAlign
 
-AllowShortFunctionsOnASingleLine: Inline
-AllowShortBlocksOnASingleLine: Always
-AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortFunctionsOnASingleLine: None
+AllowShortBlocksOnASingleLine: Never
+AllowShortIfStatementsOnASingleLine: Never
 AllowShortLoopsOnASingleLine: false
 AllowShortLambdasOnASingleLine: None
 LambdaBodyIndentation: OuterScope
-AllowShortCaseLabelsOnASingleLine: true
-AlignConsecutiveShortCaseStatements:
-  Enabled: true
+AllowShortCaseLabelsOnASingleLine: false
 
 PointerAlignment: Left
 SpaceBeforeParens: ControlStatements
@@ -49,5 +49,5 @@ MaxEmptyLinesToKeep: 1
 KeepEmptyLinesAtTheStartOfBlocks: false
 InsertNewlineAtEOF: true
 
-# Kept by hand: own header first, then third-party, then the standard library
+# Kept by hand: own header, standard library, other libraries, then the project, each group alphabetical
 SortIncludes: Never
