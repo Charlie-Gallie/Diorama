@@ -31,6 +31,8 @@ namespace solar
 	//   turn yaw                  glides to a yaw as Q and E do, without waiting for it
 	//   orbit degrees seconds     turns steadily by so much, as the arrow keys do, and waits
 	//   set name value            any setting as the settings file writes it
+	//   point right down          holds the cursor at a place in the window, from 0 to 1 each.
+	//                             Until then there is no cursor.
 	//   command anything         as typed into the console
 	//   wait seconds
 	//   screenshot name           not while recording, which has the frame already
@@ -77,6 +79,12 @@ namespace solar
 		// Adds a line about the frame that was just built to the recording, if there is one, or to the log for a screenshot
 		void Describe(std::string_view in_line);
 
+		// Where the cursor is, across and down the window from 0 to 1, if the script has set it.
+		const std::optional<Vec2>& GetPointer() const
+		{
+			return pointer;
+		}
+
 		// What the player is asked to do this tick
 		player::Input GetInput(const DVec3& in_position);
 
@@ -108,6 +116,7 @@ namespace solar
 		void StopRecording();
 
 		std::vector<Command> commands;
+		std::optional<Vec2> pointer;
 		size_t next = 0;
 		bool isRunning = false;
 		bool isFinished = false;

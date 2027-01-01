@@ -24,7 +24,7 @@
 namespace solar::net
 {
 	// Changed whenever a message is, so that two builds that would misunderstand each other say so instead
-	inline constexpr uint32_t protocolVersion = 4;
+	inline constexpr uint32_t protocolVersion = 5;
 
 	// --- To the server ---
 

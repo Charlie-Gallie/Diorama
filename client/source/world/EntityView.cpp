@@ -84,6 +84,21 @@ namespace solar::world
 		inout_entities.EndTick();
 	}
 
+	Entity EntityView::FindServerEntity(Entity in_entity) const
+	{
+		if (in_entity.IsValid() == false)
+		{
+			return {};
+		}
+
+		const auto found = std::find_if(copies.begin(), copies.end(), [in_entity](const auto& in_entry)
+		{
+			return in_entry.second.entity == in_entity;
+		});
+
+		return found != copies.end() ? Entity{ found->first } : Entity{};
+	}
+
 	void EntityView::ChooseTick()
 	{
 		// Both clocks run at the same rate, so this only changes when something is held up or lost

@@ -100,13 +100,74 @@ namespace solar
 		{
 			std::string_view name;
 			int model;
+
+			// Whether the cursor can select it, rather than whatever is behind it.
+			bool isSelectable = true;
 		};
 
 		constexpr NamedModel namedModels[] = {
 			{ "base:character", CHARACTER },
 			{ "base:menger", MENGER },
-			{ "base:block_outline", BLOCK_OUTLINE },
+			{ "base:block_outline", BLOCK_OUTLINE, false },
 		};
+
+		// Returns null if no loaded model has the name.
+		const NamedModel* FindNamedModel(std::string_view in_name)
+		{
+			const auto hasName = [in_name](const NamedModel& in_named)
+			{
+				return in_named.name == in_name;
+			};
+
+			const auto* const found = std::find_if(std::begin(namedModels), std::end(namedModels), hasName);
+
+			return found != std::end(namedModels) ? found : nullptr;
+		}
+
+		// Returns how far along a ray it enters the box of a model, or nothing if that is not within reach.
+		// The distance is 0 if the ray starts inside.
+		std::optional<double> TryIntersectModel(
+			const DVec3& in_origin,
+			const DVec3& in_direction,
+			const world::Transform& in_transform,
+			const Vec3& in_extentMeters,
+			double in_reachMeters
+		)
+		{
+			constexpr int axisCount = 3;
+			constexpr int upAxis = 1;
+			const double sine = std::sin(in_transform.rotation.GetYaw());
+			const double cosine = std::cos(in_transform.rotation.GetYaw());
+
+			// Undoes the yaw of the model, which aligns its box with the axes.
+			const auto turnBack = [sine, cosine](const DVec3& in_vector)
+			{
+				return std::array{
+					cosine * in_vector.x - sine * in_vector.z,
+					in_vector.y,
+					sine * in_vector.x + cosine * in_vector.z,
+				};
+			};
+
+			const std::array<double, axisCount> origin = turnBack(in_origin - in_transform.position);
+			const std::array<double, axisCount> direction = turnBack(in_direction);
+			double enter = 0.0;
+			double leave = in_reachMeters;
+
+			for (int axis = 0; axis < axisCount; ++axis)
+			{
+				// The position of a model is the center of its base.
+				const double low = axis == upAxis ? 0.0 : -0.5 * in_extentMeters[axis];
+				const double high = low + in_extentMeters[axis];
+				const double first = (low - origin[axis]) / direction[axis];
+				const double second = (high - origin[axis]) / direction[axis];
+
+				enter = std::max(enter, std::min(first, second));
+				leave = std::min(leave, std::max(first, second));
+			}
+
+			return enter < leave ? std::optional(enter) : std::nullopt;
+		}
 
 		// How often the model files are checked for having been written. Often enough to feel
 		// immediate, rarely enough that the cost of asking the OS never matters
@@ -586,6 +647,11 @@ namespace solar
 			return uploadError;
 		}
 
+		for (size_t index = 0; index < SCENE_MODEL_COUNT; ++index)
+		{
+			modelExtentsMeters[index] = Vec3(grids[index].size) * sources[index].voxelSize;
+		}
+
 		sceneInstanceCount = 0;
 
 		if (settings.showTestProps)
@@ -764,6 +830,7 @@ namespace solar
 		}
 
 		sampled.cursorOnBlock = cursorOnBlock;
+		sampled.cursorEntity = entityView.FindServerEntity(cursorEntity);
 
 		if (cursorOnBlock)
 		{
@@ -930,12 +997,9 @@ namespace solar
 		world.entities.ForEachDrawn(in_alpha, [&](world::Entity in_entity, const world::Transform& in_transform, world::ModelId in_model)
 		{
 			const std::string_view name = world.entities.GetModelName(in_model);
-			const auto named = std::find_if(std::begin(namedModels), std::end(namedModels), [&](const NamedModel& in_named)
-			{
-				return in_named.name == name;
-			});
+			const NamedModel* const named = FindNamedModel(name);
 
-			if (named == std::end(namedModels))
+			if (named == nullptr)
 			{
 				if (std::find(unknownModels.begin(), unknownModels.end(), in_model) == unknownModels.end())
 				{
@@ -1099,8 +1163,23 @@ namespace solar
 	void Client::UpdateCursor()
 	{
 		// Nothing under a panel, or under a cursor that is hidden for looking
-		cursorOnBlock = isLooking == false && input::IsUiCapturingMouse() == false && script.IsRunning() == false &&
-			FindBlockAt(input::GetCursorPosition(), cursorHit);
+		bool isPointing = isLooking == false && input::IsUiCapturingMouse() == false;
+		Vec2 position = input::GetCursorPosition();
+
+		if (script.IsRunning())
+		{
+			int width = 0;
+			int height = 0;
+			window.GetSize(width, height);
+
+			isPointing = script.GetPointer().has_value();
+			position = script.GetPointer().value_or(Vec2(0.0f)) * Vec2(width, height);
+		}
+
+		cursorOnBlock = isPointing && FindBlockAt(position, cursorHit);
+
+		const double reachMeters = cursorOnBlock ? cursorHit.distance : cursorReach;
+		cursorEntity = isPointing ? FindEntityAt(position, reachMeters) : world::Entity{};
 	}
 
 	void Client::ReadClicks()
@@ -1130,7 +1209,7 @@ namespace solar
 		}
 	}
 
-	bool Client::FindBlockAt(const Vec2& in_position, world::BlockHit& out_hit) const
+	std::optional<DVec3> Client::TryGetDirectionAt(Vec2 in_position) const
 	{
 		int width = 0;
 		int height = 0;
@@ -1138,7 +1217,7 @@ namespace solar
 
 		if (width <= 0 || height <= 0)
 		{
-			return false;
+			return std::nullopt;
 		}
 
 		// The ray through it, built as the renderer builds a pixel's: across the view by the
@@ -1152,9 +1231,61 @@ namespace solar
 		const CameraBasis basis = GetCameraBasis(camera);
 		const Vec3 direction = basis.forward + basis.right * (ndcX * tanHalf * aspect) + basis.up * (ndcY * tanHalf);
 
+		const Vec3 normalized = glm::normalize(direction);
+		return DVec3{ normalized.x, normalized.y, normalized.z };
+	}
+
+	bool Client::FindBlockAt(const Vec2& in_position, world::BlockHit& out_hit) const
+	{
+		const std::optional<DVec3> direction = TryGetDirectionAt(in_position);
 		const DVec3 origin = { camera.position.x, camera.position.y, camera.position.z };
 
-		return cutaway.Raycast(world.terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, out_hit);
+		return direction.has_value() && cutaway.Raycast(world.terrain, origin, *direction, cursorReach, out_hit);
+	}
+
+	world::Entity Client::FindEntityAt(Vec2 in_position, double in_reachMeters) const
+	{
+		const std::optional<DVec3> direction = TryGetDirectionAt(in_position);
+		const DVec3 origin = { camera.position.x, camera.position.y, camera.position.z };
+		world::Entity nearest;
+		double nearestMeters = in_reachMeters;
+
+		if (direction.has_value() == false)
+		{
+			return nearest;
+		}
+
+		const auto testEntity = [&](
+			world::Entity in_entity,
+			const world::Transform& in_transform,
+			world::ModelId in_model
+		)
+		{
+			const NamedModel* const named = FindNamedModel(world.entities.GetModelName(in_model));
+
+			if (named == nullptr || named->isSelectable == false || in_entity == GetPlayer())
+			{
+				return;
+			}
+
+			if (cutaway.IsDrawn(in_transform.position, true) == false)
+			{
+				return;
+			}
+
+			const Vec3 extent = modelExtentsMeters[static_cast<size_t>(named->model)] * in_transform.scale;
+			const std::optional<double> meters =
+				TryIntersectModel(origin, *direction, in_transform, extent, nearestMeters);
+
+			if (meters.has_value())
+			{
+				nearest = in_entity;
+				nearestMeters = *meters;
+			}
+		};
+
+		world.entities.ForEachDrawn(1.0f, testEntity);
+		return nearest;
 	}
 
 	void Client::UpdateTraffic()

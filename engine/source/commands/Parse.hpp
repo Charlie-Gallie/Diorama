@@ -22,6 +22,31 @@ namespace solar::commands
 	// The first word, without the spaces before it. inout_line keeps the rest
 	std::string_view TakeName(std::string_view& inout_line);
 
+	// Puts quotes around text for use in an error message, and shortens it if it is long.
+	std::string Quote(std::string_view in_text);
+
+	void SkipSpaces(std::string_view& inout_text);
+
+	// Takes the next word and the spaces after it, or everything between quotes.
+	// Inside quotes, \" stands for " and \\ stands for \.
+	// Fails if the quotes never end.
+	[[nodiscard]] bool TryTakeWord(std::string_view& inout_text, std::string& out_word);
+
+	// Accepts any integer type, float or double.
+	// NaN and infinity are refused.
+	template <typename T>
+	[[nodiscard]] bool TryParseNumber(std::string_view in_word, T& out_value, std::string& out_problem);
+
+	[[nodiscard]] bool TryParseSwitch(std::string_view in_word, bool& out_value, std::string& out_problem);
+
+	// Accepts a number, or ~ followed by an optional distance from in_origin.
+	[[nodiscard]] bool TryParseCoordinate(
+		std::string_view in_word,
+		std::optional<double> in_origin,
+		double& out_value,
+		std::string& out_problem
+	);
+
 	// A parameter as it is shown in the help, such as <place>
 	struct NamedParameter
 	{

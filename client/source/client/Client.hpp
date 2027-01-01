@@ -24,6 +24,7 @@
 #include "world/TerrainView.hpp"
 #include "world/WorldState.hpp"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -149,6 +150,15 @@ namespace solar
 
 		// The block drawn at a place in the window, in the units of input::GetCursorPosition
 		bool FindBlockAt(const Vec2& in_position, world::BlockHit& out_hit) const;
+
+		// Finds the entity drawn at a place in the window, at most in_reachMeters away.
+		// Uses the box around its model, so a hole in the model counts as part of it.
+		world::Entity FindEntityAt(Vec2 in_position, double in_reachMeters) const;
+
+		// The unit vector from the camera towards a place in the window.
+		// Returns nothing if the window has no area.
+		std::optional<DVec3> TryGetDirectionAt(Vec2 in_position) const;
+
 		void UpdateSelection();
 		void UpdateHotReload(float in_deltaTime);
 		void UpdateReadouts();
@@ -234,6 +244,9 @@ namespace solar
 		// The scene followed by every entity with a model, rebuilt each frame
 		std::vector<VoxelInstance> instances;
 
+		// The size of each model that LoadScene uploaded.
+		std::array<Vec3, maxModels> modelExtentsMeters{};
+
 		// Model names an entity has asked for that nothing here has loaded, so each is reported once
 		std::vector<uint32_t> unknownModels;
 
@@ -266,6 +279,7 @@ namespace solar
 		// The block face under the cursor this frame, handed to the player each tick
 		bool cursorOnBlock = false;
 		world::BlockHit cursorHit;
+		world::Entity cursorEntity;
 		std::string cursorBlockName;
 		std::string clickedBlockName;
 

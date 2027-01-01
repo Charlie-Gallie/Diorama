@@ -31,6 +31,10 @@ namespace solar::world
 		// The entity the player controls, as a handle into the copy
 		Entity GetPlayer() const { return player; }
 
+		// Converts an entity of the copy to the handle the server has for it.
+		// Returns an invalid entity if it is not in the copy.
+		Entity FindServerEntity(Entity in_entity) const;
+
 		// How far behind the newest news the copy is, in ticks
 		double GetTicksBehind() const { return newestTick > 0 ? static_cast<double>(newestTick) - playedTick : 0.0; }
 

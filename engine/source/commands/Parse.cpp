@@ -19,63 +19,6 @@ namespace solar::commands
 		// Everything that wrong text is quoted in is for one line
 		constexpr size_t mostQuoted = 40;
 
-		std::string Quote(std::string_view in_text)
-		{
-			if (in_text.size() <= mostQuoted)
-			{
-				return text::Format("\"{}\"", in_text);
-			}
-
-			size_t end = mostQuoted;
-
-			// Not in the middle of a letter that takes several bytes
-			while (end > 0 && (static_cast<unsigned char>(in_text[end]) & 0xC0) == 0x80)
-			{
-				--end;
-			}
-
-			return text::Format("\"{}...\"", in_text.substr(0, end));
-		}
-
-		void SkipSpaces(std::string_view& inout_text)
-		{
-			inout_text.remove_prefix(std::min(inout_text.find_first_not_of(' '), inout_text.size()));
-		}
-
-		// The next word, or everything between quotes, where \" and \\ stand for " and \. False if the quotes never end
-		bool TakeWord(std::string_view& inout_text, std::string& out_word)
-		{
-			SkipSpaces(inout_text);
-			out_word.clear();
-
-			if (inout_text.starts_with('"') == false)
-			{
-				const size_t length = std::min(inout_text.find(' '), inout_text.size());
-				out_word = inout_text.substr(0, length);
-				inout_text.remove_prefix(length);
-				SkipSpaces(inout_text);
-				return true;
-			}
-
-			for (size_t index = 1; index < inout_text.size(); ++index)
-			{
-				const char letter = inout_text[index];
-
-				if (letter == '"')
-				{
-					inout_text.remove_prefix(index + 1);
-					SkipSpaces(inout_text);
-					return true;
-				}
-
-				const bool isEscape = letter == '\\' && index + 1 < inout_text.size() && (inout_text[index + 1] == '"' || inout_text[index + 1] == '\\');
-				index += isEscape ? 1 : 0;
-				out_word += inout_text[index];
-			}
-
-			return false;
-		}
-
 		template <typename T>
 		void Write(const T& in_value, std::vector<uint8_t>& inout_values)
 		{
@@ -84,66 +27,11 @@ namespace solar::commands
 		}
 
 		template <typename T>
-		bool ParseNumber(std::string_view in_word, T& out_value, std::string& out_problem)
-		{
-			constexpr bool isWhole = std::is_integral_v<T>;
-
-			const char* const end = in_word.data() + in_word.size();
-			const std::from_chars_result result = std::from_chars(in_word.data(), end, out_value);
-			bool isNumber = in_word.empty() == false && result.ptr == end && (result.ec == std::errc{} || result.ec == std::errc::result_out_of_range);
-
-			if constexpr (isWhole == false)
-			{
-				// It also reads "inf" and "nan", which no command should have to think about
-				isNumber = isNumber && (result.ec != std::errc{} || std::isfinite(out_value));
-			}
-
-			// Has no sign to read for these, so it would only say that -5 is not a number
-			if constexpr (std::is_unsigned_v<T>)
-			{
-				int64_t negative = 0;
-				const std::from_chars_result asSigned = std::from_chars(in_word.data(), end, negative);
-
-				if (in_word.starts_with('-') && in_word.size() > 1 && asSigned.ptr == end)
-				{
-					out_problem = text::Format("{} is less than 0", Quote(in_word));
-					return false;
-				}
-			}
-
-			if (isNumber == false)
-			{
-				double decimal = 0.0;
-				const std::from_chars_result asDecimal = std::from_chars(in_word.data(), end, decimal);
-				const bool isDecimal = in_word.empty() == false && asDecimal.ptr == end && asDecimal.ec == std::errc{} && std::isfinite(decimal);
-
-				out_problem = text::Format("{}{}", Quote(in_word), std::string_view(isDecimal ? " is not a whole number" : " is not a number"));
-				return false;
-			}
-
-			if (result.ec != std::errc{})
-			{
-				if constexpr (isWhole)
-				{
-					out_problem = text::Format("{} is not between {} and {}", Quote(in_word), std::numeric_limits<T>::min(), std::numeric_limits<T>::max());
-				}
-				else
-				{
-					out_problem = text::Format("{} is too large or too small a number", Quote(in_word));
-				}
-
-				return false;
-			}
-
-			return true;
-		}
-
-		template <typename T>
 		bool AddNumber(std::string_view in_word, std::vector<uint8_t>& inout_values, std::string& out_problem)
 		{
 			T value{};
 
-			if (ParseNumber(in_word, value, out_problem) == false)
+			if (TryParseNumber(in_word, value, out_problem) == false)
 			{
 				return false;
 			}
@@ -154,11 +42,10 @@ namespace solar::commands
 
 		bool AddSwitch(std::string_view in_word, std::vector<uint8_t>& inout_values, std::string& out_problem)
 		{
-			const bool isOn = in_word == "on" || in_word == "true" || in_word == "yes" || in_word == "1";
+			bool isOn = false;
 
-			if (isOn == false && in_word != "off" && in_word != "false" && in_word != "no" && in_word != "0")
+			if (TryParseSwitch(in_word, isOn, out_problem) == false)
 			{
-				out_problem = text::Format("{} is neither on nor off", Quote(in_word));
 				return false;
 			}
 
@@ -180,39 +67,23 @@ namespace solar::commands
 
 			for (size_t axis = 0; axis < numbers.size(); ++axis)
 			{
-				if (axis > 0 && (inout_text.empty() || TakeWord(inout_text, inout_word) == false))
+				if (axis > 0 && (inout_text.empty() || TryTakeWord(inout_text, inout_word) == false))
 				{
 					out_problem = "a position is three numbers";
 					return false;
 				}
 
-				std::string_view word = inout_word;
+				std::optional<double> start;
 
-				if (word.starts_with('~'))
+				if (in_origin.has_value())
 				{
-					if (in_origin.has_value() == false)
-					{
-						out_problem = "~ is measured from your character, and you have none";
-						return false;
-					}
-
-					word.remove_prefix(1);
-					numbers[axis] = origins[axis];
-
-					if (word.empty())
-					{
-						continue;
-					}
+					start = origins[axis];
 				}
 
-				double number = 0.0;
-
-				if (ParseNumber(word, number, out_problem) == false)
+				if (TryParseCoordinate(inout_word, start, numbers[axis], out_problem) == false)
 				{
 					return false;
 				}
-
-				numbers[axis] += number;
 			}
 
 			const Position position = { numbers[0], numbers[1], numbers[2] };
@@ -310,6 +181,174 @@ namespace solar::commands
 		}
 	}
 
+	std::string Quote(std::string_view in_text)
+	{
+		// The top two bits of a byte are 10 when it continues a UTF-8 character.
+		constexpr unsigned char continuationMask = 0xC0;
+		constexpr unsigned char continuationBits = 0x80;
+		size_t end = mostQuoted;
+
+		if (in_text.size() <= mostQuoted)
+		{
+			return text::Format("\"{}\"", in_text);
+		}
+
+		while (end > 0 && (static_cast<unsigned char>(in_text[end]) & continuationMask) == continuationBits)
+		{
+			--end;
+		}
+
+		return text::Format("\"{}...\"", in_text.substr(0, end));
+	}
+
+	void SkipSpaces(std::string_view& inout_text)
+	{
+		inout_text.remove_prefix(std::min(inout_text.find_first_not_of(' '), inout_text.size()));
+	}
+
+	bool TryTakeWord(std::string_view& inout_text, std::string& out_word)
+	{
+		SkipSpaces(inout_text);
+		out_word.clear();
+
+		if (inout_text.starts_with('"') == false)
+		{
+			const size_t length = std::min(inout_text.find(' '), inout_text.size());
+			out_word = inout_text.substr(0, length);
+			inout_text.remove_prefix(length);
+			SkipSpaces(inout_text);
+			return true;
+		}
+
+		for (size_t index = 1; index < inout_text.size(); ++index)
+		{
+			const std::string_view rest = inout_text.substr(index);
+			const bool isEscape = rest.starts_with("\\\"") || rest.starts_with("\\\\");
+
+			if (rest.starts_with('"'))
+			{
+				inout_text.remove_prefix(index + 1);
+				SkipSpaces(inout_text);
+				return true;
+			}
+
+			index += isEscape ? 1 : 0;
+			out_word += inout_text[index];
+		}
+
+		return false;
+	}
+
+	template <typename T>
+	bool TryParseNumber(std::string_view in_word, T& out_value, std::string& out_problem)
+	{
+		constexpr bool isWhole = std::is_integral_v<T>;
+		const char* const end = in_word.data() + in_word.size();
+		const std::from_chars_result result = std::from_chars(in_word.data(), end, out_value);
+		const bool isOutOfRange = result.ec == std::errc::result_out_of_range;
+		bool isNumber = in_word.empty() == false && result.ptr == end && (result.ec == std::errc{} || isOutOfRange);
+
+		// from_chars also accepts "inf" and "nan", which no command should have to handle.
+		if constexpr (isWhole == false)
+		{
+			isNumber = isNumber && (isOutOfRange || std::isfinite(out_value));
+		}
+
+		// from_chars accepts no sign for an unsigned type, which would report that -5 is not a number.
+		if constexpr (std::is_unsigned_v<T>)
+		{
+			int64_t negative = 0;
+			const std::from_chars_result asSigned = std::from_chars(in_word.data(), end, negative);
+
+			if (in_word.starts_with('-') && in_word.size() > 1 && asSigned.ptr == end)
+			{
+				out_problem = text::Format("{} is less than 0", Quote(in_word));
+				return false;
+			}
+		}
+
+		if (isNumber == false)
+		{
+			double decimal = 0.0;
+			const std::from_chars_result asDecimal = std::from_chars(in_word.data(), end, decimal);
+			const bool isWholeWord = in_word.empty() == false && asDecimal.ptr == end;
+			const bool isDecimal = isWholeWord && asDecimal.ec == std::errc{} && std::isfinite(decimal);
+
+			out_problem = text::Format("{} is not a {}", Quote(in_word), isDecimal ? "whole number" : "number");
+			return false;
+		}
+
+		if (isOutOfRange)
+		{
+			if constexpr (isWhole)
+			{
+				constexpr T least = std::numeric_limits<T>::min();
+				constexpr T most = std::numeric_limits<T>::max();
+				out_problem = text::Format("{} is not between {} and {}", Quote(in_word), least, most);
+			}
+			else
+			{
+				out_problem = text::Format("{} is too large or too small a number", Quote(in_word));
+			}
+
+			return false;
+		}
+
+		return true;
+	}
+
+	template bool TryParseNumber(std::string_view, int8_t&, std::string&);
+	template bool TryParseNumber(std::string_view, int16_t&, std::string&);
+	template bool TryParseNumber(std::string_view, int32_t&, std::string&);
+	template bool TryParseNumber(std::string_view, int64_t&, std::string&);
+	template bool TryParseNumber(std::string_view, uint8_t&, std::string&);
+	template bool TryParseNumber(std::string_view, uint16_t&, std::string&);
+	template bool TryParseNumber(std::string_view, uint32_t&, std::string&);
+	template bool TryParseNumber(std::string_view, uint64_t&, std::string&);
+	template bool TryParseNumber(std::string_view, float&, std::string&);
+	template bool TryParseNumber(std::string_view, double&, std::string&);
+
+	bool TryParseSwitch(std::string_view in_word, bool& out_value, std::string& out_problem)
+	{
+		out_value = in_word == "on" || in_word == "true" || in_word == "yes" || in_word == "1";
+
+		if (out_value == false && in_word != "off" && in_word != "false" && in_word != "no" && in_word != "0")
+		{
+			out_problem = text::Format("{} is neither on nor off", Quote(in_word));
+			return false;
+		}
+
+		return true;
+	}
+
+	bool TryParseCoordinate(
+		std::string_view in_word,
+		std::optional<double> in_origin,
+		double& out_value,
+		std::string& out_problem
+	)
+	{
+		const bool isRelative = in_word.starts_with('~');
+		const std::string_view number = in_word.substr(isRelative ? 1 : 0);
+
+		if (isRelative && in_origin.has_value() == false)
+		{
+			out_problem = "~ is measured from your character, and you have none";
+			return false;
+		}
+
+		out_value = 0.0;
+
+		// A ~ by itself is no distance from the origin.
+		if ((isRelative == false || number.empty() == false) && TryParseNumber(number, out_value, out_problem) == false)
+		{
+			return false;
+		}
+
+		out_value += isRelative ? *in_origin : 0.0;
+		return true;
+	}
+
 	bool IsPlainLine(std::string_view in_text)
 	{
 		if (in_text.size() > mostLineBytes)
@@ -375,7 +414,7 @@ namespace solar::commands
 
 			const std::string_view rest = in_text;
 
-			if (TakeWord(in_text, word) == false)
+			if (TryTakeWord(in_text, word) == false)
 			{
 				out_problem = "the quotes never end";
 				return false;

@@ -12,6 +12,7 @@ else()
 endif()
 
 target_sources(solar_engine PRIVATE
+	"source/commands/Call.cpp"
 	"source/commands/Commands.cpp"
 	"source/commands/Parse.cpp"
 	"source/commands/Registry.cpp"

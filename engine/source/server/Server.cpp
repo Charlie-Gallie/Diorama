@@ -1,5 +1,6 @@
 #include "server/Server.hpp"
 
+#include "commands/Call.hpp"
 #include "solar/core/Log.hpp"
 #include "world/ChunkBox.hpp"
 #include "world/ChunkPacking.hpp"
@@ -116,6 +117,8 @@ namespace solar
 		{
 			commands::ReplyWithHelp(commands.List({ .caller = { .access = commands::Access::OWNER }, .isTerminal = true }), in_command);
 		}, { .help = "Shows every command, or one", .parameters = "command", .access = commands::Access::OWNER, .isTerminalOnly = true });
+
+		commands::AddCall();
 
 		commands::Add("stop", [this]
 		{
@@ -340,6 +343,7 @@ namespace solar
 		input.forward = std::clamp(input.forward, -1.0f, 1.0f);
 		input.right = std::clamp(input.right, -1.0f, 1.0f);
 		input.cursorOnBlock = input.cursorOnBlock && world::IsInWorld(input.cursorPoint) && world::IsInWorld(input.cursorNormal);
+		input.cursorEntity = world.entities.IsAlive(input.cursorEntity) ? input.cursorEntity : world::Entity{};
 
 		// Several arrive at once when the connection is uneven. The last says which way to go, but a jump in any counts
 		input.jump = input.jump || (hasInput && player.input.jump);

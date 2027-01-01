@@ -173,6 +173,13 @@ void OnTick()
 {
 	const player::Input input = player::GetInput();
 
+	// Another module or a command may have destroyed the character.
+	if (world::IsAlive(character) == false)
+	{
+		Spawn({ .position = { spawnX, 0.0, spawnZ }, .rotation = {} });
+		isPlaced = false;
+	}
+
 	if (isPlaced == false || world::GetTransform(character).position.y < fallLimit)
 	{
 		isPlaced = Respawn();

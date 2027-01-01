@@ -30,6 +30,10 @@ namespace solar::player
 		bool cursorOnBlock = false;
 		DVec3 cursorPoint;
 		DVec3 cursorNormal;
+
+		// The entity under the cursor, unless terrain is in front of it.
+		// Never the character of the player.
+		world::Entity cursorEntity;
 	};
 
 	Input GetInput();

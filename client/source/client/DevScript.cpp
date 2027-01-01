@@ -47,6 +47,7 @@ namespace solar
 			{ "turn", 1, true },
 			{ "orbit", 2, true },
 			{ "set", 2, false },
+			{ "point", 2, true },
 			{ "command", anyWords, false },
 			{ "wait", 1, true },
 			{ "screenshot", 1, false },
@@ -272,6 +273,12 @@ namespace solar
 				SOLAR_LOG_WARN(CORE, "Line {}: there is no setting {} that can be {}", in_command.line, in_command.words[0], in_command.words[1]);
 			}
 
+			return true;
+		}
+
+		if (in_command.name == "point")
+		{
+			pointer = Vec2(static_cast<float>(numbers[0]), static_cast<float>(numbers[1]));
 			return true;
 		}
 
