@@ -259,6 +259,7 @@ struct GpuResources
 	GpuHandle<SDL_GPUGraphicsPipeline> scenePipeline;
 	GpuHandle<SDL_GPUGraphicsPipeline> blendPipeline;
 	GpuHandle<SDL_GPUGraphicsPipeline> presentPipeline;
+	GpuHandle<SDL_GPUGraphicsPipeline> heldBlockPipeline;
 
 	// The scene renders here at a fixed internal height, then is upscaled to the window by the present pass
 	GpuHandle<SDL_GPUTexture> sceneTexture;

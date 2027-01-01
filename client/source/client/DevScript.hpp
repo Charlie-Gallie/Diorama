@@ -33,6 +33,8 @@ struct DebugSettings;
 //   set name value            any setting as the settings file writes it
 //   point right down          holds the cursor at a place in the window, from 0 to 1 each.
 //                             Until then there is no cursor.
+//   click left                a click of the left or right button wherever the cursor points
+//   pick                      picks the block there, as C does
 //   command anything         as typed into the console
 //   wait seconds
 //   screenshot name           not while recording, which has the frame already
@@ -74,6 +76,9 @@ public:
 
 		// Where to save it, or empty
 		std::string picture;
+
+		// What to do where the cursor points.
+		std::vector<player::ActionKind> actions;
 
 		// What to type into the console
 		std::vector<std::string> typed;

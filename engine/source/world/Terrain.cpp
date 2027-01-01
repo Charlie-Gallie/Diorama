@@ -1,9 +1,11 @@
 #include "world/Terrain.hpp"
 
-#include "solar/core/Assert.hpp"
-
 #include <algorithm>
+#include <array>
 #include <utility>
+
+#include "solar/core/Assert.hpp"
+#include "world/ChunkPacking.hpp"
 
 namespace solar::world
 {
@@ -55,18 +57,27 @@ void Terrain::SetBlock(int64_t in_x, int64_t in_y, int64_t in_z, BlockEntry in_e
 {
 	const BlockLocation location = Locate(in_x, in_y, in_z);
 
+	if (GetBlock(in_x, in_y, in_z) == in_entry)
+	{
+		return;
+	}
+
 	std::unique_ptr<Chunk>& chunk = chunks[location.chunk];
 
 	if (chunk == nullptr)
 	{
 		chunk = MakeChunk();
 		chunk->blocks.fill(MakeBlock(airBlock));
+		airChunks.erase(location.chunk);
 	}
 
-	if (chunk->blocks[location.index] != in_entry)
+	chunk->blocks[location.index] = in_entry;
+	chunk->revision = ++lastRevision;
+	edited.try_emplace(location.chunk);
+
+	if (std::find(changed.begin(), changed.end(), location.chunk) == changed.end())
 	{
-		chunk->blocks[location.index] = in_entry;
-		chunk->revision = ++lastRevision;
+		changed.push_back(location.chunk);
 	}
 }
 
@@ -109,8 +120,47 @@ void Terrain::SetChunk(const ChunkCoord& in_coord, std::span<const BlockEntry> i
 
 void Terrain::RemoveChunk(const ChunkCoord& in_coord)
 {
+	const auto found = edited.find(in_coord);
+
+	if (found != edited.end() && HasChunk(in_coord))
+	{
+		static const std::array<BlockEntry, chunkBlockCount> AIR{};
+
+		const Chunk* const chunk = FindChunk(in_coord);
+		PackChunk(chunk != nullptr ? chunk->blocks : AIR, found->second);
+	}
+
 	DropChunk(in_coord);
 	airChunks.erase(in_coord);
+}
+
+bool Terrain::TryRestoreChunk(const ChunkCoord& in_coord)
+{
+	const auto found = edited.find(in_coord);
+
+	if (found == edited.end() || found->second.empty())
+	{
+		return false;
+	}
+
+	std::array<BlockEntry, chunkBlockCount> blocks;
+	const bool isWhole = UnpackChunk(found->second, blockTypes, blocks);
+	SOLAR_ASSERT(isWhole, "A chunk that was packed here has to unpack");
+
+	if (isWhole == false)
+	{
+		return false;
+	}
+
+	SetChunk(in_coord, blocks);
+	found->second.clear();
+
+	return true;
+}
+
+std::vector<ChunkCoord> Terrain::TakeChanged()
+{
+	return std::exchange(changed, {});
 }
 
 std::unique_ptr<Chunk> Terrain::MakeChunk()

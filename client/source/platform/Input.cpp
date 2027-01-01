@@ -34,6 +34,7 @@ SDL_Scancode ToScancode(Key in_key)
 	case Key::D:          return SDL_SCANCODE_D;
 	case Key::Q:          return SDL_SCANCODE_Q;
 	case Key::E:          return SDL_SCANCODE_E;
+	case Key::C:          return SDL_SCANCODE_C;
 	case Key::F:          return SDL_SCANCODE_F;
 	case Key::Z:          return SDL_SCANCODE_Z;
 	case Key::X:          return SDL_SCANCODE_X;

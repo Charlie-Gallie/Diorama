@@ -1168,6 +1168,56 @@ void DispatchTerrainPass(
 	return true;
 }
 
+// Draws the block the player holds in the middle of the bottom of the window.
+void DrawHeldBlock(
+	const GpuResources& in_gpu,
+	SDL_GPUCommandBuffer* in_commandBuffer,
+	SDL_GPURenderPass* in_pass,
+	world::BlockEntry in_block,
+	IVec2 in_windowPixels
+)
+{
+	constexpr float SHARE_OF_HEIGHT = 0.1f;
+	constexpr float MARGIN = 0.02f;
+
+	const world::BlockType type = world::BlockTypeOf(in_block);
+	const float height = static_cast<float>(in_windowPixels.y);
+	const float size = std::floor(height * SHARE_OF_HEIGHT);
+
+	if (type == world::airBlock || type.value >= in_gpu.blockLooks.size() || size < 1.0f)
+	{
+		return;
+	}
+
+	const BlockLook& look = in_gpu.blockLooks[type.value];
+
+	if (look.variantCount <= 0)
+	{
+		return;
+	}
+
+	SDL_GPUViewport viewport{};
+	viewport.x = std::floor((static_cast<float>(in_windowPixels.x) - size) * 0.5f);
+	viewport.y = std::floor(height * (1.0f - MARGIN) - size);
+	viewport.w = size;
+	viewport.h = size;
+	viewport.max_depth = 1.0f;
+
+	// Only the four turns about the vertical are drawn, as in the scene.
+	const int turns = look.hasRandomTurn ? 0 : static_cast<int>(world::BlockOrientationOf(in_block) & 3u);
+	const shader::HeldBlockConstants data = { .pattern = { look.firstPattern, turns, 0, 0 } };
+
+	SDL_GPUTexture* const patterns = in_gpu.patternTexture.Get();
+	SDL_GPUBuffer* const colors = in_gpu.blockColourBuffer.Get();
+
+	SDL_SetGPUViewport(in_pass, &viewport);
+	SDL_BindGPUGraphicsPipeline(in_pass, in_gpu.heldBlockPipeline.Get());
+	SDL_BindGPUFragmentStorageTextures(in_pass, 0, &patterns, 1);
+	SDL_BindGPUFragmentStorageBuffers(in_pass, 0, &colors, 1);
+	SDL_PushGPUFragmentUniformData(in_commandBuffer, 0, &data, sizeof(data));
+	SDL_DrawGPUPrimitives(in_pass, 3, 1, 0, 0);
+}
+
 // Writes the same entry into every block of some boxes of whole chunks
 [[nodiscard]] Error FillTerrain(GpuResources& inout_gpu, const std::vector<TerrainBox>& in_boxes, uint32_t in_entry)
 {
@@ -1766,6 +1816,38 @@ Error Renderer::Initialize(Window& in_window, DebugUiCallback in_debugUiCallback
 	if (gpu->presentPipeline.Get() == nullptr)
 	{
 		SOLAR_LOG_ERR(RENDER, "Failed to create present pipeline: {}", SDL_GetError());
+		return Error::RENDERER_FAILURE;
+	}
+
+	// Drawn over the finished picture, so it is blended with what is there.
+	// One uniform buffer, then the patterns and their colors.
+	const GpuHandle<SDL_GPUShader> heldBlockShader =
+		LoadShader(gpuDevice, "shaders/HeldBlock.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 1, 1, 0, 1);
+
+	if (heldBlockShader.Get() == nullptr)
+	{
+		return Error::RENDERER_FAILURE;
+	}
+
+	SDL_GPUColorTargetDescription heldBlockTarget = presentTarget;
+	heldBlockTarget.blend_state.enable_blend = true;
+	heldBlockTarget.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+	heldBlockTarget.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+	heldBlockTarget.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+	heldBlockTarget.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+	heldBlockTarget.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+	heldBlockTarget.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+
+	SDL_GPUGraphicsPipelineCreateInfo heldBlockInfo = presentInfo;
+	heldBlockInfo.fragment_shader = heldBlockShader.Get();
+	heldBlockInfo.target_info.color_target_descriptions = &heldBlockTarget;
+
+	gpu->heldBlockPipeline =
+		GpuHandle<SDL_GPUGraphicsPipeline>(gpuDevice, SDL_CreateGPUGraphicsPipeline(gpuDevice, &heldBlockInfo));
+
+	if (gpu->heldBlockPipeline.Get() == nullptr)
+	{
+		SOLAR_LOG_ERR(RENDER, "Failed to create the pipeline for the held block: {}", SDL_GetError());
 		return Error::RENDERER_FAILURE;
 	}
 
@@ -2880,6 +2962,8 @@ void Renderer::Render(
 		SDL_BindGPUGraphicsPipeline(presentPass, gpu->presentPipeline.Get());
 		SDL_BindGPUFragmentSamplers(presentPass, 0, &binding, 1);
 		SDL_DrawGPUPrimitives(presentPass, 3, 1, 0, 0);
+
+		DrawHeldBlock(*gpu, commandBuffer, presentPass, heldBlock, { swapchainWidth, swapchainHeight });
 
 		// The UI is not part of the upscale, so it draws over the whole window.
 		if (in_hasUi)

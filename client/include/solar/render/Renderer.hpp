@@ -12,6 +12,7 @@
 #include "solar/render/TerrainRendering.hpp"
 #include "solar/render/VoxelModel.hpp"
 #include "solar/voxel/Palette.hpp"
+#include "solar/world/Block.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -79,6 +80,12 @@ public:
 		cutaway = in_view;
 	}
 
+	// The block shown at the bottom of the screen as the one the player holds. Air shows nothing.
+	void SetHeldBlock(world::BlockEntry in_block)
+	{
+		heldBlock = in_block;
+	}
+
 	// Saves the next frame drawn as a PNG, without the UI, at a path beside the executable. That frame waits for the
 	// GPU, so it is only for a DevScript
 	void SaveNextFrame(std::string_view in_path)
@@ -140,6 +147,7 @@ private:
 	AtmosphereSettings atmosphere;
 	PostSettings post;
 	CutawayView cutaway;
+	world::BlockEntry heldBlock;
 	Vec3 terrainFadeCentre = { 0.0f, 0.0f, 0.0f };
 	float terrainFadeRadius = 1000.0f;
 	int sceneWidth = 0;

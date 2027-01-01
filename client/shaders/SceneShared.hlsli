@@ -165,6 +165,13 @@ namespace solar::shader
 		int4 highs[cutawayCutLayers];
 	};
 
+	// The picture of the block the player holds.
+	struct HeldBlockConstants
+	{
+		// The pattern in x, and how many quarter turns it is turned by in y.
+		int4 pattern;
+	};
+
 	// One entry per uploaded model, in a storage buffer rebuilt alongside the atlas
 	struct ModelData
 	{

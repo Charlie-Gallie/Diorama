@@ -55,7 +55,8 @@ public:
 	}
 
 	// Positions are in whole blocks. Setting a block creates its chunk if it does not exist yet,
-	// and a block in a chunk that does not exist reads as air
+	// and a block in a chunk that does not exist reads as air.
+	// A chunk that has had a block set is edited from then on, and is kept when it is removed.
 	void SetBlock(int64_t in_x, int64_t in_y, int64_t in_z, BlockEntry in_entry);
 	BlockEntry GetBlock(int64_t in_x, int64_t in_y, int64_t in_z) const;
 
@@ -71,6 +72,17 @@ public:
 
 	// Forgets a chunk, which then reads as air. Streaming drops chunks this way once nobody is near
 	void RemoveChunk(const ChunkCoord& in_coord);
+
+	bool IsEdited(const ChunkCoord& in_coord) const
+	{
+		return edited.contains(in_coord);
+	}
+
+	// Puts an edited chunk back as it was when it was removed. False if it was never edited.
+	[[nodiscard]] bool TryRestoreChunk(const ChunkCoord& in_coord);
+
+	// The chunks that have had blocks set since the last call, each of them once.
+	std::vector<ChunkCoord> TakeChanged();
 
 	// Null for one that is all air, and for one that is not here
 	const Chunk* FindChunk(const ChunkCoord& in_coord) const;
@@ -100,6 +112,10 @@ private:
 	// Behind pointers because a chunk is 128 KB and a rehash should not move them
 	std::unordered_map<ChunkCoord, std::unique_ptr<Chunk>, ChunkCoordHash> chunks;
 	std::unordered_set<ChunkCoord, ChunkCoordHash> airChunks;
+
+	// Every chunk that has been edited, as PackChunk makes it. Empty for one that is here.
+	std::unordered_map<ChunkCoord, std::vector<uint8_t>, ChunkCoordHash> edited;
+	std::vector<ChunkCoord> changed;
 
 	// Memory from chunks that have gone. Walking drops and adds a whole side of the terrain at once, and handing that back to
 	// the system only to ask for it again took several milliseconds

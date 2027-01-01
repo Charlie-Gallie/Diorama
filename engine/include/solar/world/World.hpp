@@ -164,6 +164,14 @@ BlockType FindBlockType(std::string_view in_name);
 // and a block that does not exist is reported and becomes air
 void SetChunk(const ChunkCoord& in_coord, std::span<const BlockEntry> in_blocks);
 
+// The block at a position. Air if no terrain is loaded there.
+BlockEntry GetBlock(const BlockPosition& in_position);
+
+// Changes one block, which air removes.
+// Every player sees it, and the chunk is kept as it is from then on rather than generated again.
+// Returns false if no terrain is loaded there, or if there is no such block.
+bool SetBlock(const BlockPosition& in_position, BlockEntry in_block);
+
 // What the world is generated from. A generator that takes everything from this and the chunk
 // makes the same world every time
 uint64_t GetSeed();

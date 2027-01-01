@@ -414,6 +414,19 @@ void Client::Handle(const net::Entities& in_message)
 		return;
 	}
 
+	if (blockTypes.Has(in_message.held) == false)
+	{
+		Leave("It gave us a block that does not exist");
+		return;
+	}
+
+	// An older message can arrive after a newer one.
+	if (in_message.tick > heldTick)
+	{
+		heldTick = in_message.tick;
+		held = in_message.held;
+	}
+
 	entityView.Receive(in_message);
 }
 
@@ -732,6 +745,11 @@ void Client::UpdateScript()
 		shownYaw = settings.follow.yawDegrees;
 	}
 
+	for (const player::ActionKind kind : frame.actions)
+	{
+		SendAction(kind, cursorOnBlock ? &cursorHit : nullptr);
+	}
+
 	for (const std::string& text : frame.typed)
 	{
 		console.Type(text);
@@ -974,6 +992,7 @@ void Client::Draw(float in_deltaTime, float in_alpha)
 	renderer.SetAtmosphereSettings(atmosphere);
 	renderer.SetPostSettings(settings.post);
 	renderer.SetCutaway(cutaway.GetView());
+	renderer.SetHeldBlock(followPlayer && benchmark.IsRunning() == false ? held : world::BlockEntry{});
 
 	renderer.Render(camera, instances.data(), static_cast<int>(instances.size()), debugUi);
 }
@@ -1203,10 +1222,34 @@ void Client::UpdateCursor()
 	cursorEntity = isPointing ? FindEntityAt(position, reachMeters) : world::Entity{};
 }
 
-void Client::ReadClicks()
+void Client::SendAction(player::ActionKind in_kind, const world::BlockHit* in_hit)
+{
+	if (hasJoined == false)
+	{
+		return;
+	}
+
+	player::Action action = { .kind = in_kind };
+
+	if (in_hit != nullptr)
+	{
+		const int64_t* const block = in_hit->block;
+		const int* const normal = in_hit->normal;
+
+		// A ray that starts inside a block enters it through no face.
+		action.isOnBlock = normal[0] != 0 || normal[1] != 0 || normal[2] != 0;
+		action.block = { block[0], block[1], block[2] };
+		action.beside = { block[0] + normal[0], block[1] + normal[1], block[2] + normal[2] };
+	}
+
+	connection.Send(net::PlayerAction{ .action = action });
+}
+
+void Client::ReadActions()
 {
 	// Consumed whoever they are for, so a click on a panel is not saved up
 	const std::vector<input::Click> clicks = input::ConsumeClicks();
+	const bool isPicking = input::ConsumePresses(input::Key::C) > 0 && input::IsUiCapturingKeyboard() == false;
 
 	// Flying uses the right button to look, and a hidden cursor is not over anything
 	if (followPlayer == false || isLooking || benchmark.IsRunning() || input::IsUiCapturingMouse())
@@ -1225,8 +1268,25 @@ void Client::ReadClicks()
 		++(click.button == input::MouseButton::LEFT ? debugUi.leftClicks : debugUi.rightClicks);
 
 		world::BlockHit hit;
-		clickedBlockName = FindBlockAt(click.position, hit) ? blockTypes.Get(world::BlockTypeOf(world.terrain.GetBlock(hit.block[0], hit.block[1], hit.block[2]))).name : "";
+		const bool isOnBlock = FindBlockAt(click.position, hit);
+		const bool isPrimary = click.button == input::MouseButton::LEFT;
+		SendAction(isPrimary ? player::ActionKind::PRIMARY : player::ActionKind::SECONDARY, isOnBlock ? &hit : nullptr);
+
+		clickedBlockName.clear();
+
+		if (isOnBlock)
+		{
+			const world::BlockEntry entry = world.terrain.GetBlock(hit.block[0], hit.block[1], hit.block[2]);
+			clickedBlockName = blockTypes.Get(world::BlockTypeOf(entry)).name;
+		}
+
 		debugUi.clickedBlockName = clickedBlockName.c_str();
+	}
+
+	if (isPicking)
+	{
+		world::BlockHit hit;
+		SendAction(player::ActionKind::PICK, FindBlockAt(input::GetCursorPosition(), hit) ? &hit : nullptr);
 	}
 }
 

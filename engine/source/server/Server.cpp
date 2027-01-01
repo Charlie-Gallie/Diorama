@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -33,6 +35,21 @@ constexpr size_t mostChunksSentFilling = 32;
 // How many commands a player can send at once, and how many a second after that
 constexpr double mostCommandsAtOnce = 20.0;
 constexpr double commandsPerSecond = 10.0;
+
+// The same for clicks, which is more than anybody can do by hand.
+constexpr double MOST_ACTIONS_AT_ONCE = 20.0;
+constexpr double ACTIONS_PER_SECOND = 30.0;
+
+DVec3 ToMeters(const world::BlockPosition& in_block)
+{
+	constexpr double BLOCK_METERS = static_cast<double>(world::blockVoxels) / world::voxelsPerMetre;
+
+	return {
+		static_cast<double>(in_block.x) * BLOCK_METERS,
+		static_cast<double>(in_block.y) * BLOCK_METERS,
+		static_cast<double>(in_block.z) * BLOCK_METERS,
+	};
+}
 }
 
 Error Server::Initialize(std::span<const std::string_view> in_packages, uint64_t in_seed)
@@ -102,6 +119,7 @@ void Server::Connect(net::Connection& inout_connection, commands::Access in_acce
 	}
 
 	commandAllowance = mostCommandsAtOnce;
+	actionAllowance = MOST_ACTIONS_AT_ONCE;
 }
 
 world::CallContext Server::MakeContext()
@@ -199,6 +217,12 @@ void Server::LoadChunks()
 	}
 
 	chunks.Load(world.terrain);
+
+	for (const world::ChunkCoord& chunk : world.terrain.TakeChanged())
+	{
+		chunks.HandOnChanged(chunk);
+	}
+
 	SendChunks();
 }
 
@@ -255,6 +279,7 @@ void Server::SendEntities()
 		net::Entities message;
 		message.tick = world.entities.GetTick();
 		message.player = player.controlled;
+		message.held = player.held;
 		message.character = world.entities.GetCharacterState(player.controlled);
 		world.entities.CollectChanges(knownTick, message.changes);
 		client.Send(std::move(message));
@@ -267,6 +292,8 @@ void Server::SendEntities()
 void Server::ReadMessages()
 {
 	hasInput = false;
+	player.actions.clear();
+	actionAllowance = std::min(actionAllowance + ACTIONS_PER_SECOND * world::tickSeconds, MOST_ACTIONS_AT_ONCE);
 
 	net::ToServer message;
 
@@ -352,6 +379,30 @@ void Server::Handle(const net::PlayerInput& in_message)
 	hasInput = true;
 }
 
+void Server::Handle(const net::PlayerAction& in_message)
+{
+	if (actionAllowance < 1.0)
+	{
+		return;
+	}
+
+	actionAllowance -= 1.0;
+
+	player::Action action = in_message.action;
+	action.isOnBlock = action.isOnBlock && world::IsInWorld(ToMeters(action.block)) &&
+		world::IsInWorld(ToMeters(action.beside));
+
+	// Only after both are known to be in the world, or the subtraction could overflow.
+	if (action.isOnBlock)
+	{
+		const int64_t steps = std::abs(action.beside.x - action.block.x) + std::abs(action.beside.y - action.block.y) +
+			std::abs(action.beside.z - action.block.z);
+		action.isOnBlock = steps == 1;
+	}
+
+	player.actions.push_back(action);
+}
+
 void Server::Handle(const net::Teleport& in_message)
 {
 	if (IsOwner() == false || world::IsInWorld(in_message.position) == false)
@@ -421,6 +472,7 @@ void Server::Disconnect(std::string_view in_reason)
 	isReady = false;
 	watched.reset();
 	player.input = {};
+	player.actions.clear();
 	access = commands::Access::EVERYONE;
 	playerLines.clear();
 	toldCommands = 0;

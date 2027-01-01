@@ -76,9 +76,9 @@ public:
 		renderer.WaitUntilReady();
 	}
 
-	// Finds what was clicked. Called straight after the events are read, while the camera is still where it was when the
-	// player saw what they clicked on
-	void ReadClicks();
+	// Tells the server what was clicked or picked.
+	// Called straight after the events are read, while the camera is still where it was when the player clicked.
+	void ReadActions();
 
 	// Tells the server where the terrain is needed, if that is not around the player, and puts the chunks that have
 	// arrived on the GPU
@@ -164,6 +164,8 @@ private:
 	void UpdateCursor();
 
 	// The block drawn at a place in the window, in the units of input::GetCursorPosition
+	// Sends something the player did, at a block or at nothing.
+	void SendAction(player::ActionKind in_kind, const world::BlockHit* in_hit);
 	bool FindBlockAt(const Vec2& in_position, world::BlockHit& out_hit) const;
 
 	// Finds the entity drawn at a place in the window, at most in_reachMeters away.
@@ -221,6 +223,10 @@ private:
 
 	world::TerrainView terrainView;
 	world::EntityView entityView;
+
+	// The block the server has said the player holds, and when it said so.
+	world::BlockEntry held;
+	uint64_t heldTick = 0;
 
 	// The last news of the entities the server was told has arrived
 	uint64_t acknowledgedTick = 0;

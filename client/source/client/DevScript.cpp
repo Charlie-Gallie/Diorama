@@ -48,6 +48,8 @@ constexpr Shape shapes[] = {
 	{ "orbit", 2, true },
 	{ "set", 2, false },
 	{ "point", 2, true },
+	{ "click", 1, false },
+	{ "pick", 0, false },
 	{ "command", anyWords, false },
 	{ "wait", 1, true },
 	{ "screenshot", 1, false },
@@ -279,6 +281,19 @@ bool DevScript::Run(const Command& in_command, const State& in_state, DebugSetti
 	if (in_command.name == "point")
 	{
 		pointer = Vec2(static_cast<float>(numbers[0]), static_cast<float>(numbers[1]));
+		return true;
+	}
+
+	if (in_command.name == "click")
+	{
+		const bool isPrimary = in_command.words[0] == "left";
+		inout_frame.actions.push_back(isPrimary ? player::ActionKind::PRIMARY : player::ActionKind::SECONDARY);
+		return true;
+	}
+
+	if (in_command.name == "pick")
+	{
+		inout_frame.actions.push_back(player::ActionKind::PICK);
 		return true;
 	}
 

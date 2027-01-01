@@ -59,6 +59,12 @@ void ChunkLoader::SetWanted(const ChunkBox& in_box, const ChunkCoord& in_centre,
 
 	ForEachIn(box, [&](const ChunkCoord& in_chunk)
 	{
+		if (before.Contains(in_chunk) == false && inout_terrain.TryRestoreChunk(in_chunk))
+		{
+			loaded.push_back({ .coord = in_chunk });
+			return;
+		}
+
 		// One that was asked for before it left the box is still on its way
 		if (before.Contains(in_chunk) == false && asked.contains(in_chunk) == false)
 		{
@@ -94,7 +100,8 @@ void ChunkLoader::Load(Terrain& inout_terrain)
 	{
 		asked.erase(chunk.coord);
 
-		if (box.Contains(chunk.coord) == false)
+		// What somebody has built is never replaced by what the generator makes.
+		if (box.Contains(chunk.coord) == false || inout_terrain.IsEdited(chunk.coord))
 		{
 			continue;
 		}
@@ -151,6 +158,20 @@ std::vector<LoadedChunk> ChunkLoader::TakeLoaded(size_t in_most)
 	loaded.erase(loaded.begin(), end);
 
 	return taken;
+}
+
+void ChunkLoader::HandOnChanged(const ChunkCoord& in_chunk)
+{
+	if (box.Contains(in_chunk) == false)
+	{
+		return;
+	}
+
+	std::erase_if(loaded, [&](const LoadedChunk& in_loaded)
+	{
+		return in_loaded.coord == in_chunk;
+	});
+	loaded.push_front({ .coord = in_chunk });
 }
 
 void ChunkLoader::HandOnAll(const Terrain& in_terrain)

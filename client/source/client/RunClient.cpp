@@ -223,7 +223,7 @@ int RunClient(const ClientConfig& in_config)
 		accumulator += frameTime;
 
 		isRunning = UpdateEvents();
-		client.ReadClicks();
+		client.ReadActions();
 
 		while (accumulator >= fixedDeltaTime)
 		{

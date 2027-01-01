@@ -24,7 +24,7 @@
 namespace solar::net
 {
 // Changed whenever a message is, so that two builds that would misunderstand each other say so instead
-inline constexpr uint32_t protocolVersion = 5;
+inline constexpr uint32_t protocolVersion = 6;
 
 // --- To the server ---
 
@@ -56,6 +56,15 @@ struct PlayerInput
 	static constexpr Lane lane = Lane::ORDERED;
 
 	player::Input input;
+};
+
+// Something the player did once, such as a click.
+struct PlayerAction
+{
+	static constexpr std::string_view name = "Player action";
+	static constexpr Lane lane = Lane::ORDERED;
+
+	player::Action action;
 };
 
 // Asks to be somewhere else at once, facing the same way
@@ -184,6 +193,9 @@ struct Entities
 	// The one the client's own player controls, and how it is moving. Goes once walking is worked out on their machine
 	world::Entity player;
 	world::CharacterState character;
+
+	// The block they hold.
+	world::BlockEntry held;
 };
 
 struct Pong
@@ -214,7 +226,17 @@ struct CommandList
 };
 
 // A message's place in its list is how it is told apart on the way
-using ToServer = std::variant<Join, Ready, PlayerInput, Teleport, Watch, GotEntities, RemakeTerrain, Ping, RunCommand>;
+using ToServer = std::variant<
+	Join,
+	Ready,
+	PlayerInput,
+	Teleport,
+	Watch,
+	GotEntities,
+	RemakeTerrain,
+	Ping,
+	RunCommand,
+	PlayerAction>;
 using ToClient = std::variant<Welcome, Goodbye, TerrainArea, ChunkBlocks, Entities, Pong, CommandReply, CommandList>;
 
 // Replaces what is in out_bytes

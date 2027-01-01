@@ -33,13 +33,14 @@ class ChunkLoader
 {
 public:
 	// The chunks that are wanted, and the one to load around. What is in the box already stays, and what
-	// has left it is dropped, to be made again from the seed if it comes back
+	// has left it is dropped, to be made again from the seed if it comes back.
+	// One that has been edited is put back as it was instead
 	void SetWanted(const ChunkBox& in_box, const ChunkCoord& in_centre, Terrain& inout_terrain);
 
 	// Makes every chunk again with these, which are copies of one module to use on a thread each
 	void SetGenerators(std::vector<std::unique_ptr<ModuleGenerator>> in_generators);
 
-	// Makes every chunk in the box again. Each is there as it was until it is replaced
+	// Makes every chunk in the box again, but for the edited ones. Each is there as it was until it is replaced
 	void ReloadAll();
 
 	// Puts the chunks that have been made since the last call where they belong, and asks for more
@@ -52,6 +53,9 @@ public:
 
 	// The next of the chunks that have been loaded but not handed on yet, at most in_most of them
 	std::vector<LoadedChunk> TakeLoaded(size_t in_most);
+
+	// Has a chunk handed on next, as its blocks have changed.
+	void HandOnChanged(const ChunkCoord& in_chunk);
 
 	// Has every chunk there already is handed on again, in the same order, for somebody who has none of them
 	void HandOnAll(const Terrain& in_terrain);

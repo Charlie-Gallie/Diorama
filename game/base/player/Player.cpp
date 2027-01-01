@@ -1,3 +1,4 @@
+#include "Building.hpp"
 #include "solar/Module.hpp"
 #include "solar/core/Spring.hpp"
 #include "solar/player/Player.hpp"
@@ -45,14 +46,8 @@ constexpr float turnRate = 15.0f;
 // Slower than this against a wall, in metres per second, is pushing against it rather than sliding along
 constexpr double pushingSpeed = 0.5;
 
-// The outline model is one voxel bigger than a block all round, so it sits outside the faces
-constexpr double blockMetres = static_cast<double>(world::blockVoxels) / world::voxelsPerMetre;
-constexpr double outlineOverhang = 0.025;
-
-// Kept in the module, so lost on reload. Both are found again in OnInit, the player through
-// player::GetControlled and the outline by spawning a new one
+// Kept in the module, so lost on reload. It is found again in OnInit through player::GetControlled
 world::Entity character;
-world::Entity outline;
 float facing = 0.0f;
 float wantedFacing = 0.0f;
 float facingSpeed = 0.0f;
@@ -126,28 +121,6 @@ void Turn(const world::CharacterMove& in_move, const world::CharacterState& in_s
 	facing -= turns;
 	wantedFacing -= turns;
 }
-
-// Outlines the block under the cursor, or hides the outline when the cursor is not over one
-void UpdateOutline(const player::Input& in_input)
-{
-	if (in_input.cursorOnBlock == false)
-	{
-		world::SetModel(outline, "");
-		return;
-	}
-
-	// A point on a face belongs to both blocks either side of it, so step back into the one hit
-	const DVec3 inside = in_input.cursorPoint - in_input.cursorNormal * 0.01;
-	const double x = std::floor(inside.x / blockMetres);
-	const double y = std::floor(inside.y / blockMetres);
-	const double z = std::floor(inside.z / blockMetres);
-
-	world::Transform transform;
-	transform.position = { (x + 0.5) * blockMetres, y * blockMetres - outlineOverhang, (z + 0.5) * blockMetres };
-
-	world::SetModel(outline, "base:block_outline");
-	world::Teleport(outline, transform);
-}
 }
 
 void OnInit()
@@ -166,7 +139,7 @@ void OnInit()
 		Spawn({ .position = { spawnX, 0.0, spawnZ }, .rotation = {} });
 	}
 
-	outline = world::Spawn();
+	building::Initialize();
 }
 
 void OnTick()
@@ -185,7 +158,7 @@ void OnTick()
 		isPlaced = Respawn();
 	}
 
-	UpdateOutline(input);
+	building::Update(character, settings);
 
 	if (isPlaced == false)
 	{

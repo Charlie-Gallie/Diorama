@@ -14,6 +14,7 @@ enum class Key
 	D,
 	Q,
 	E,
+	C,
 	F,
 	Z,
 	X,

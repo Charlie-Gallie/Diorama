@@ -76,6 +76,7 @@ private:
 	void Handle(const net::Join& in_message);
 	void Handle(const net::Ready& in_message);
 	void Handle(const net::PlayerInput& in_message);
+	void Handle(const net::PlayerAction& in_message);
 	void Handle(const net::Teleport& in_message);
 	void Handle(const net::Watch& in_message);
 	void Handle(const net::GotEntities& in_message);
@@ -132,6 +133,9 @@ private:
 	std::vector<std::string> playerLines;
 	double commandAllowance = 0.0;
 	bool wasToldToSlowDown = false;
+
+	// How many more actions they may send, which comes back with time as well.
+	double actionAllowance = 0.0;
 
 	// Which commands they were last told of
 	uint64_t toldCommands = 0;

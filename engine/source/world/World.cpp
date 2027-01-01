@@ -177,6 +177,41 @@ void SetChunk(const ChunkCoord& in_coord, std::span<const BlockEntry> in_blocks)
 	set(blocks);
 }
 
+BlockEntry GetBlock(const BlockPosition& in_position)
+{
+	return World().terrain.GetBlock(in_position.x, in_position.y, in_position.z);
+}
+
+bool SetBlock(const BlockPosition& in_position, BlockEntry in_block)
+{
+	WorldState& world = World();
+
+	if (world.terrain.GetBlockTypes().Has(in_block) == false)
+	{
+		const OwnerId owner = GetCallContext().owner;
+
+		if (world.settersOfBadBlocks.insert(owner).second)
+		{
+			SOLAR_LOG_WARN(
+				WORLD,
+				"{} set a block to 0x{:x}, which is not a block. Any like it are ignored. This is only said once",
+				world.entities.GetOwnerName(owner), in_block.value
+			);
+		}
+
+		return false;
+	}
+
+	if (world.terrain.HasChunk(ChunkOf(in_position.x, in_position.y, in_position.z)) == false)
+	{
+		return false;
+	}
+
+	world.terrain.SetBlock(in_position.x, in_position.y, in_position.z, in_block);
+
+	return true;
+}
+
 uint64_t GetSeed()
 {
 	return GetCallContext().world->seed;

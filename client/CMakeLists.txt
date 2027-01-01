@@ -59,6 +59,7 @@ set(SOLAR_SHADER_OUTPUT_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/shaders
 # Every shader rebuilds when any of these changes. dxc does report what it included, but this is
 # simpler than wiring that up and there are only a few
 set(SOLAR_SHADER_INCLUDES
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/Color.hlsli"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/Cutaway.hlsli"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/SceneShared.hlsli"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/SceneTrace.hlsli"
@@ -97,6 +98,7 @@ solar_compile_shader("shaders/Beam.frag.hlsl" ps_6_0 beam_frag)
 solar_compile_shader("shaders/SunBeam.frag.hlsl" ps_6_0 sun_beam_frag)
 solar_compile_shader("shaders/FrameBlend.frag.hlsl" ps_6_0 frame_blend)
 solar_compile_shader("shaders/Present.frag.hlsl" ps_6_0 present_frag)
+solar_compile_shader("shaders/HeldBlock.frag.hlsl" ps_6_0 held_block_frag)
 solar_compile_shader("shaders/TerrainFade.comp.hlsl" cs_6_0 terrain_fade)
 solar_compile_shader("shaders/TerrainFill.comp.hlsl" cs_6_0 terrain_fill)
 solar_compile_shader("shaders/TerrainDistanceX.comp.hlsl" cs_6_0 terrain_distance_x)
@@ -112,6 +114,7 @@ add_custom_target(solar_shaders DEPENDS
 	"${sun_beam_frag}"
 	"${frame_blend}"
 	"${present_frag}"
+	"${held_block_frag}"
 	"${terrain_fade}"
 	"${terrain_fill}"
 	"${terrain_distance_x}"
@@ -130,11 +133,13 @@ target_sources(solar_client PRIVATE
 	"shaders/SunBeam.frag.hlsl"
 	"shaders/FrameBlend.frag.hlsl"
 	"shaders/Present.frag.hlsl"
+	"shaders/HeldBlock.frag.hlsl"
 	"shaders/TerrainFade.comp.hlsl"
 	"shaders/TerrainFill.comp.hlsl"
 	"shaders/TerrainDistanceX.comp.hlsl"
 	"shaders/TerrainDistanceY.comp.hlsl"
 	"shaders/TerrainDistanceZ.comp.hlsl"
+	"shaders/Color.hlsli"
 	"shaders/Cutaway.hlsli"
 	"shaders/SceneShared.hlsli"
 	"shaders/SceneTrace.hlsli"
@@ -148,11 +153,13 @@ set_source_files_properties(
 	"shaders/SunBeam.frag.hlsl"
 	"shaders/FrameBlend.frag.hlsl"
 	"shaders/Present.frag.hlsl"
+	"shaders/HeldBlock.frag.hlsl"
 	"shaders/TerrainFade.comp.hlsl"
 	"shaders/TerrainFill.comp.hlsl"
 	"shaders/TerrainDistanceX.comp.hlsl"
 	"shaders/TerrainDistanceY.comp.hlsl"
 	"shaders/TerrainDistanceZ.comp.hlsl"
+	"shaders/Color.hlsli"
 	"shaders/Cutaway.hlsli"
 	"shaders/SceneShared.hlsli"
 	"shaders/SceneTrace.hlsli"

@@ -77,6 +77,8 @@ void DrawControls()
 			const char* const controls[][2] = {
 				{ "WASD",                 "Walk. Hold A or D to turn as well" },
 				{ "Space / Shift",        "Jump / sprint" },
+				{ "Left / right click",   "Break / place a block" },
+				{ "C",                    "Pick the block under the cursor" },
 				{ "Arrow keys",           "Look around without turning" },
 				{ "Q / E",                "Turn the camera 45 degrees" },
 				{ "Scroll, pinch, Z / X", "Zoom" },
