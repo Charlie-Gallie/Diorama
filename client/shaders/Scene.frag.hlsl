@@ -200,7 +200,7 @@ bool IsInShadow(float3 in_worldPoint, float3 in_worldNormal, float in_reach)
 	// Range comes from the panel rather than a constant here, because trading shadow distance
 	// against frame time is a judgement made by eye. The skip comes out of it so the reach is
 	// measured from the surface either way
-	return TraceScene(start, keyDirection.xyz, WholeRay(), (uint)instanceInCurrent, max(min(ambientSettings.y, in_reach) - skip, 0.0f), float2(0.0f, 0.0f), true).hit;
+	return TraceScene(start, keyDirection.xyz, WholeRay(), 0.0f, GetSunBeam(start, viewRange), (uint)instanceInCurrent, max(min(ambientSettings.y, in_reach) - skip, 0.0f), float2(0.0f, 0.0f), true).hit;
 }
 
 // Biased towards the horizon, where nearly all of a visible sky gradient sits
@@ -560,7 +560,7 @@ float4 main(PSInput in_input) : SV_Target
 	// rejected by the box test rather than traversed and then thrown away
 	const float groundDistance = GroundDistance(origin, direction);
 	const float worldEnd = groundDistance > 0.0f ? groundDistance : viewRange;
-	const SceneHit hit = TraceScene(origin, direction, cut, shown == 0 ? (uint)instanceInCurrent : (uint)instanceInLast, worldEnd, in_input.uv, false);
+	const SceneHit hit = TraceScene(origin, direction, cut, beams.Load(int3((int2)in_input.position.xy / beamTile, 0)), viewRange, shown == 0 ? (uint)instanceInCurrent : (uint)instanceInLast, worldEnd, in_input.uv, false);
 
 	// All that is needed of the cut and the trace is worked out here. A value that only one side of a branch uses still
 	// takes a register while the other side runs

@@ -29,21 +29,14 @@ namespace solar
 {
 	namespace
 	{
-		// The height the scene is rendered at on every screen, so a voxel covers the same number of
-		// pixels whatever the monitor. The camera covers a fixed vertical angle, so the view is the
-		// same size everywhere too. A window shorter than this renders at its own height instead,
-		// because scaling down would throw away rendered detail as speckle.
-		//
-		// This used to be whichever whole-number divisor of the window height came nearest, which kept
-		// the upscale exact but rendered a 1080 line screen at 540 lines, where a third more voxels than
-		// pixels turned the finest detail into speckle. The present pass now upscales by any ratio
-		constexpr int preferredInternalHeight = 720;
-
 		// Float rather than UNORM so lighting is not clamped at 1.0. Without the headroom the
 		// three light terms have to sum under one, which forces a weak key and loses the warm
 		// highlight exactly where it is strongest. Exposure, tonemap and the sRGB encode all
 		// happen in the present pass instead.
 		constexpr SDL_GPUTextureFormat sceneFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+
+		// A distance for each tile of the scene
+		constexpr SDL_GPUTextureFormat beamFormat = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
 
 		using shader::coarseCell;
 
@@ -57,7 +50,7 @@ namespace solar
 			"SceneShared.hlsli and solar/world/Block.hpp disagree on the size of a block or a chunk"
 		);
 
-		static_assert(sizeof(shader::SceneConstants) == 16 * (4 + 2 * (1 + 2 * shader::cutawayCutLayers) + 1 + 2 + 2 + 6 + 8 + 2), "SceneConstants must be laid out in whole 16 byte rows, as in HLSL");
+		static_assert(sizeof(shader::SceneConstants) == 16 * (4 + 2 * (1 + 2 * shader::cutawayCutLayers) + 1 + 1 + 2 + 2 + 2 + 6 + 8 + 2), "SceneConstants must be laid out in whole 16 byte rows, as in HLSL");
 
 		// Every layer of one of the two maps
 		constexpr size_t cutawayMapBytes = sizeof(uint32_t) * shader::cutawaySize * shader::cutawaySize * shader::cutawayLayers;
@@ -536,6 +529,34 @@ namespace solar
 			return static_cast<int>(sorted.size());
 		}
 
+		// Any two directions square to the sun and to each other will do
+		std::array<Vec3, 2> GetSunPlane(const Vec3& in_sunDirection)
+		{
+			const Vec3 aside = std::abs(in_sunDirection.y) > 0.9f ? Vec3(1.0f, 0.0f, 0.0f) : Vec3(0.0f, 1.0f, 0.0f);
+			const Vec3 sunX = glm::normalize(glm::cross(aside, in_sunDirection));
+
+			return { sunX, glm::cross(in_sunDirection, sunX) };
+		}
+
+		// Where the square of beams from the sun lies. It follows the middle of the terrain that is loaded, in large steps so that it
+		// does not have to be worked out again for every one the player takes
+		void PlaceSunBeams(const Vec3& in_sunDirection, const Vec3& in_centre, const Vec3& in_origin, shader::SceneConstants& out_scene)
+		{
+			constexpr int step = shader::sunBeamTiles / 8;
+			const std::array<Vec3, 2> plane = GetSunPlane(in_sunDirection);
+
+			const auto place = [&](const Vec3& in_axis)
+			{
+				const float middle = glm::dot(in_centre, in_axis) / shader::sunBeamTile;
+				const float lowest = glm::round(middle / step) * step - shader::sunBeamTiles / 2;
+
+				return Vec4(in_axis / shader::sunBeamTile, glm::dot(in_origin, in_axis) / shader::sunBeamTile - lowest);
+			};
+
+			out_scene.sunBeamX = place(plane[0]);
+			out_scene.sunBeamY = place(plane[1]);
+		}
+
 		// Marks the tiles of the screen, and of the plane facing the sun, that the instances' spheres cover, so
 		// a ray that is nowhere near one never looks for it
 		void MarkInstanceTiles(
@@ -587,10 +608,7 @@ namespace solar
 				}
 			}
 
-			// Any two directions square to the sun and to each other will do
-			const Vec3 aside = std::abs(in_sunDirection.y) > 0.9f ? Vec3(1.0f, 0.0f, 0.0f) : Vec3(0.0f, 1.0f, 0.0f);
-			const Vec3 sunX = glm::normalize(glm::cross(aside, in_sunDirection));
-			const Vec3 sunY = glm::cross(in_sunDirection, sunX);
+			const auto [sunX, sunY] = GetSunPlane(in_sunDirection);
 
 			// Only as wide as the instances reach, so the tiles are as small as they can be
 			Vec2 sunMin(std::numeric_limits<float>::max());
@@ -1118,6 +1136,7 @@ namespace solar
 
 			shader::TerrainPassConstants data = MakeTerrainPass(inout_gpu);
 			data.fill.x = static_cast<int>(in_entry);
+			++inout_gpu.terrainRevision;
 
 			for (const TerrainBox& box : in_boxes)
 			{
@@ -1144,8 +1163,10 @@ namespace solar
 		}
 
 		// Works out the distances again in a box, and in_reach further each way
-		void FindTerrainDistances(const GpuResources& in_gpu, SDL_GPUCommandBuffer* in_commandBuffer, const TerrainBox& in_box, int in_reach)
+		void FindTerrainDistances(GpuResources& inout_gpu, SDL_GPUCommandBuffer* in_commandBuffer, const TerrainBox& in_box, int in_reach)
 		{
+			++inout_gpu.terrainRevision;
+
 			const TerrainBox whole = in_box.Clamped();
 			const IVec3 limitYZ(0, blockDistanceLimit, blockDistanceLimit);
 			const IVec3 limitZ(0, 0, blockDistanceLimit);
@@ -1153,11 +1174,11 @@ namespace solar
 			// The last pass also looks at the blocks touching each one, so the others go a block further
 			const IVec3 touching(1, 1, 0);
 
-			shader::TerrainPassConstants data = MakeTerrainPass(in_gpu);
+			shader::TerrainPassConstants data = MakeTerrainPass(inout_gpu);
 
-			SDL_GPUTexture* const blocks = in_gpu.terrainBlockTexture.Get();
-			SDL_GPUTexture* const first = in_gpu.distanceScratch[0].Get();
-			SDL_GPUTexture* const second = in_gpu.distanceScratch[1].Get();
+			SDL_GPUTexture* const blocks = inout_gpu.terrainBlockTexture.Get();
+			SDL_GPUTexture* const first = inout_gpu.distanceScratch[0].Get();
+			SDL_GPUTexture* const second = inout_gpu.distanceScratch[1].Get();
 
 			// No more at once than the scratch volumes have room for
 			for (int z = whole.low.z; z < whole.high.z; z += distanceBoxSize)
@@ -1173,9 +1194,9 @@ namespace solar
 
 						// The z pass writes the box, the y pass covers the limit further along z for it to read, and the x pass the
 						// limit further along y and z
-						DispatchTerrainPass(in_commandBuffer, in_gpu.distancePipelines[0].Get(), blocks, nullptr, first, { low - limitYZ - touching, high + limitYZ + touching }, data);
-						DispatchTerrainPass(in_commandBuffer, in_gpu.distancePipelines[1].Get(), first, nullptr, second, { low - limitZ - touching, high + limitZ + touching }, data);
-						DispatchTerrainPass(in_commandBuffer, in_gpu.distancePipelines[2].Get(), second, nullptr, blocks, { low, high }, data);
+						DispatchTerrainPass(in_commandBuffer, inout_gpu.distancePipelines[0].Get(), blocks, nullptr, first, { low - limitYZ - touching, high + limitYZ + touching }, data);
+						DispatchTerrainPass(in_commandBuffer, inout_gpu.distancePipelines[1].Get(), first, nullptr, second, { low - limitZ - touching, high + limitZ + touching }, data);
+						DispatchTerrainPass(in_commandBuffer, inout_gpu.distancePipelines[2].Get(), second, nullptr, blocks, { low, high }, data);
 					}
 				}
 			}
@@ -1563,12 +1584,16 @@ namespace solar
 
 		// Four uniform buffers: camera, palette, environment, scene. This has to match the number
 		// of cbuffers the shader declares or the bindings silently slide along by one, and four
-		// is also as many as SDL_GPU allows per stage. Six storage textures: the model atlas and its
-		// skip volume, the block patterns, the terrain's blocks, what is cut away and how light its rooms are. Three
+		// is also as many as SDL_GPU allows per stage. Eight storage textures: the model atlas and its
+		// skip volume, the block patterns, the terrain's blocks, what is cut away, how light its rooms are and both kinds of beams. Three
 		// storage buffers: models, instances and block colours
-		const GpuHandle<SDL_GPUShader> sceneShader = LoadShader(gpuDevice, "shaders/Scene.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 6, 0, 3);
+		const GpuHandle<SDL_GPUShader> sceneShader = LoadShader(gpuDevice, "shaders/Scene.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 8, 0, 3);
 
-		if (sceneShader.Get() == nullptr)
+		// The same but for the beams, which it makes, and the buffers, which it has no use for
+		const GpuHandle<SDL_GPUShader> beamShader = LoadShader(gpuDevice, "shaders/Beam.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 6, 0, 0);
+		const GpuHandle<SDL_GPUShader> sunBeamShader = LoadShader(gpuDevice, "shaders/SunBeam.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 6, 0, 0);
+
+		if (sceneShader.Get() == nullptr || beamShader.Get() == nullptr || sunBeamShader.Get() == nullptr)
 		{
 			return Error::RENDERER_FAILURE;
 		}
@@ -1594,6 +1619,24 @@ namespace solar
 		if (gpu->scenePipeline.Get() == nullptr)
 		{
 			SOLAR_LOG_ERR(RENDER, "Failed to create the scene pipeline: {}", SDL_GetError());
+			return Error::RENDERER_FAILURE;
+		}
+
+		SDL_GPUColorTargetDescription beamTarget{};
+		beamTarget.format = beamFormat;
+
+		SDL_GPUGraphicsPipelineCreateInfo beamInfo = sceneInfo;
+		beamInfo.fragment_shader = beamShader.Get();
+		beamInfo.target_info.color_target_descriptions = &beamTarget;
+
+		gpu->beamPipeline = GpuHandle<SDL_GPUGraphicsPipeline>(gpuDevice, SDL_CreateGPUGraphicsPipeline(gpuDevice, &beamInfo));
+
+		beamInfo.fragment_shader = sunBeamShader.Get();
+		gpu->sunBeamPipeline = GpuHandle<SDL_GPUGraphicsPipeline>(gpuDevice, SDL_CreateGPUGraphicsPipeline(gpuDevice, &beamInfo));
+
+		if (gpu->beamPipeline.Get() == nullptr || gpu->sunBeamPipeline.Get() == nullptr)
+		{
+			SOLAR_LOG_ERR(RENDER, "Failed to create the beam pipelines: {}", SDL_GetError());
 			return Error::RENDERER_FAILURE;
 		}
 
@@ -1685,6 +1728,23 @@ namespace solar
 		// Made now rather than on the first frame, so the scene pass always has a buffer to bind
 		if (EnsureInstanceCapacity(*gpu, initialInstanceCapacity) == false)
 		{
+			return Error::RENDERER_FAILURE;
+		}
+
+		SDL_GPUTextureCreateInfo sunBeamInfo{};
+		sunBeamInfo.type = SDL_GPU_TEXTURETYPE_2D;
+		sunBeamInfo.format = beamFormat;
+		sunBeamInfo.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ;
+		sunBeamInfo.width = shader::sunBeamTiles;
+		sunBeamInfo.height = shader::sunBeamTiles;
+		sunBeamInfo.layer_count_or_depth = 1;
+		sunBeamInfo.num_levels = 1;
+
+		gpu->sunBeamTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, SDL_CreateGPUTexture(gpuDevice, &sunBeamInfo));
+
+		if (gpu->sunBeamTexture.Get() == nullptr)
+		{
+			SOLAR_LOG_ERR(RENDER, "Failed to create the texture of the beams from the sun: {}", SDL_GetError());
 			return Error::RENDERER_FAILURE;
 		}
 
@@ -2348,7 +2408,16 @@ namespace solar
 			hasBlended = hasBlended && texture.Get() != nullptr;
 		}
 
-		if (gpu->sceneTexture.Get() == nullptr || hasBlended == false)
+		SDL_GPUTextureCreateInfo beamInfo = info;
+		beamInfo.format = beamFormat;
+		beamInfo.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ;
+		beamInfo.width = static_cast<Uint32>((in_width + shader::beamTile - 1) / shader::beamTile);
+		beamInfo.height = static_cast<Uint32>((in_height + shader::beamTile - 1) / shader::beamTile);
+
+		gpu->beamTexture.Reset();
+		gpu->beamTexture = GpuHandle<SDL_GPUTexture>(gpu->device.Get(), SDL_CreateGPUTexture(gpu->device.Get(), &beamInfo));
+
+		if (gpu->sceneTexture.Get() == nullptr || gpu->beamTexture.Get() == nullptr || hasBlended == false)
 		{
 			SOLAR_LOG_ERR(RENDER, "Failed to create scene texture: {}", SDL_GetError());
 			gpu->sceneTexture.Reset();
@@ -2428,7 +2497,10 @@ namespace solar
 		// The width follows the window's shape, so every screen pixel is scaled by the same amount on
 		// both axes, give or take the rounding of a single column
 		const int windowHeight = SDL_max(1, static_cast<int>(swapchainHeight));
-		const int targetHeight = SDL_min(windowHeight, preferredInternalHeight);
+
+		// The same on every screen, so a voxel covers the same number of pixels whatever the monitor. Never more than the window
+		// has, as scaling down would throw away rendered detail as speckle
+		const int targetHeight = SDL_min(windowHeight, SDL_max(post.sceneLines, 1));
 		const int targetWidth = SDL_max(1, static_cast<int>(static_cast<int64_t>(swapchainWidth) * targetHeight / windowHeight));
 
 		if (EnsureSceneTexture(targetWidth, targetHeight) == false)
@@ -2514,7 +2586,10 @@ namespace solar
 				static_cast<float>(FindInstanceShowingThrough(*gpu, instanceCount))
 			);
 
-			MarkInstanceTiles(*gpu, relativeCamera, sceneAspect, Vec3(environmentData.light.keyDirection), instanceCount, sceneData);
+			const Vec3 sunDirection = Vec3(environmentData.light.keyDirection);
+
+			MarkInstanceTiles(*gpu, relativeCamera, sceneAspect, sunDirection, instanceCount, sceneData);
+			PlaceSunBeams(sunDirection, terrainFadeCentre, origin, sceneData);
 			sceneData.originChunk = shader::int4(originChunk, 0);
 			sceneData.terrainMin = shader::int4(gpu->terrainMin, 0);
 
@@ -2544,6 +2619,7 @@ namespace solar
 			}
 
 			sceneData.cutaway = Vec4(cutaway.progress, cutaway.outline, 0.0f, 0.0f);
+			sceneData.pixel = Vec4(1.0f / static_cast<float>(sceneWidth), 1.0f / static_cast<float>(sceneHeight), 0.0f, 0.0f);
 
 			SDL_PushGPUFragmentUniformData(commandBuffer, 0, &cameraData, sizeof(cameraData));
 			SDL_PushGPUFragmentUniformData(
@@ -2564,13 +2640,53 @@ namespace solar
 				gpu->terrainBlockTexture.Get(),
 				gpu->cutawayTexture.Get(),
 				gpu->roomLightTexture.Get(),
+				gpu->beamTexture.Get(),
+				gpu->sunBeamTexture.Get(),
 			};
+
+			// What the passes that find the beams need, which is all but those
+			constexpr Uint32 beamVolumeCount = 6;
 
 			SDL_GPUBuffer* const buffers[] = {
 				gpu->modelBuffer.Get(),
 				gpu->instanceBuffer.Get(),
 				gpu->blockColourBuffer.Get(),
 			};
+
+			if (hasScene)
+			{
+				SDL_GPUColorTargetInfo beamTarget{};
+				beamTarget.texture = gpu->beamTexture.Get();
+				beamTarget.load_op = SDL_GPU_LOADOP_DONT_CARE;
+				beamTarget.store_op = SDL_GPU_STOREOP_STORE;
+
+				SDL_GPURenderPass* beamPass = SDL_BeginGPURenderPass(commandBuffer, &beamTarget, 1, nullptr);
+				SDL_BindGPUGraphicsPipeline(beamPass, gpu->beamPipeline.Get());
+				SDL_BindGPUFragmentStorageTextures(beamPass, 0, volumes, beamVolumeCount);
+				SDL_DrawGPUPrimitives(beamPass, 3, 1, 0, 0);
+				SDL_EndGPURenderPass(beamPass);
+
+				SunBeamSource sunBeamSource;
+				sunBeamSource.sunDirection = sunDirection;
+				sunBeamSource.tileX = sceneData.sunBeamX;
+				sunBeamSource.tileY = sceneData.sunBeamY;
+				sunBeamSource.originChunk = originChunk;
+				sunBeamSource.terrainMin = gpu->terrainMin;
+				sunBeamSource.terrainTop = terrainTop.value_or(0);
+				sunBeamSource.terrainRevision = gpu->terrainRevision;
+
+				if (sunBeamSource != gpu->sunBeamSource)
+				{
+					gpu->sunBeamSource = sunBeamSource;
+					beamTarget.texture = gpu->sunBeamTexture.Get();
+
+					SDL_GPURenderPass* sunBeamPass = SDL_BeginGPURenderPass(commandBuffer, &beamTarget, 1, nullptr);
+					SDL_BindGPUGraphicsPipeline(sunBeamPass, gpu->sunBeamPipeline.Get());
+					SDL_BindGPUFragmentStorageTextures(sunBeamPass, 0, volumes, beamVolumeCount);
+					SDL_DrawGPUPrimitives(sunBeamPass, 3, 1, 0, 0);
+					SDL_EndGPURenderPass(sunBeamPass);
+				}
+			}
 
 			SDL_GPUColorTargetInfo target{};
 			target.texture = gpu->sceneTexture.Get();

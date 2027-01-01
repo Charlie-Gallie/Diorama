@@ -92,6 +92,8 @@ endfunction()
 
 solar_compile_shader("shaders/Fullscreen.vert.hlsl" vs_6_0 fullscreen_vert)
 solar_compile_shader("shaders/Scene.frag.hlsl" ps_6_0 scene_frag)
+solar_compile_shader("shaders/Beam.frag.hlsl" ps_6_0 beam_frag)
+solar_compile_shader("shaders/SunBeam.frag.hlsl" ps_6_0 sun_beam_frag)
 solar_compile_shader("shaders/FrameBlend.frag.hlsl" ps_6_0 frame_blend)
 solar_compile_shader("shaders/Present.frag.hlsl" ps_6_0 present_frag)
 solar_compile_shader("shaders/TerrainFade.comp.hlsl" cs_6_0 terrain_fade)
@@ -105,6 +107,8 @@ solar_compile_shader("shaders/TerrainDistanceZ.comp.hlsl" cs_6_0 terrain_distanc
 add_custom_target(solar_shaders DEPENDS
 	"${fullscreen_vert}"
 	"${scene_frag}"
+	"${beam_frag}"
+	"${sun_beam_frag}"
 	"${frame_blend}"
 	"${present_frag}"
 	"${terrain_fade}"
@@ -121,6 +125,8 @@ add_dependencies(solar_client solar_shaders)
 target_sources(solar_client PRIVATE
 	"shaders/Fullscreen.vert.hlsl"
 	"shaders/Scene.frag.hlsl"
+	"shaders/Beam.frag.hlsl"
+	"shaders/SunBeam.frag.hlsl"
 	"shaders/FrameBlend.frag.hlsl"
 	"shaders/Present.frag.hlsl"
 	"shaders/TerrainFade.comp.hlsl"
@@ -137,6 +143,8 @@ target_sources(solar_client PRIVATE
 set_source_files_properties(
 	"shaders/Fullscreen.vert.hlsl"
 	"shaders/Scene.frag.hlsl"
+	"shaders/Beam.frag.hlsl"
+	"shaders/SunBeam.frag.hlsl"
 	"shaders/FrameBlend.frag.hlsl"
 	"shaders/Present.frag.hlsl"
 	"shaders/TerrainFade.comp.hlsl"

@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <iterator>
+#include <string>
 
 namespace solar::devtools
 {
@@ -603,6 +604,17 @@ namespace solar::devtools
 
 			ImGui::SliderFloat("Frame blending", &inout_post.frameBlending, 0.0f, 0.95f, "%.2f");
 			OfferReset(inout_post.frameBlending, defaults.frameBlending);
+
+			// In steps, as every new size makes the textures again
+			constexpr int lineStep = 60;
+			int steps = inout_post.sceneLines / lineStep;
+
+			if (ImGui::SliderInt("Resolution", &steps, 6, 18, std::to_string(inout_post.sceneLines).append(" lines").c_str()))
+			{
+				inout_post.sceneLines = steps * lineStep;
+			}
+
+			OfferReset(inout_post.sceneLines, defaults.sceneLines);
 		}
 
 		void DrawRenderingTab(DebugUiContext& inout_context)

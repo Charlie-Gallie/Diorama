@@ -58,6 +58,7 @@ namespace solar
 			SOLAR_VISIT_SETTING(post.vignette);
 			SOLAR_VISIT_SETTING(post.vignetteStrength);
 			SOLAR_VISIT_SETTING(post.frameBlending);
+			SOLAR_VISIT_SETTING(post.sceneLines);
 
 			SOLAR_VISIT_SETTING(follow.yawDegrees);
 			SOLAR_VISIT_SETTING(follow.pitchDegrees);

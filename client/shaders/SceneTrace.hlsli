@@ -61,11 +61,17 @@ Texture3D<uint> cutawayColumns : register(t4, space2);
 // How light every block around the player is, for both maps
 Texture3D<uint> roomLight : register(t5, space2);
 
+// How far each tile of the screen can be crossed from the camera before anything could be met, in metres
+Texture2D<float> beams : register(t6, space2);
+
+// How far up towards the sun anything could be met in each of its tiles, in metres along the way to it from the origin chunk
+Texture2D<float> sunBeams : register(t7, space2);
+
 // SDL_GPU puts a fragment shader's storage buffers after its storage textures in the same set, so
 // these follow the volumes. Sized by the renderer, so nothing here bounds how many there are
-StructuredBuffer<ModelData> modelData : register(t6, space2);
-StructuredBuffer<InstanceData> instanceData : register(t7, space2);
-StructuredBuffer<float4> blockColours : register(t8, space2);
+StructuredBuffer<ModelData> modelData : register(t8, space2);
+StructuredBuffer<InstanceData> instanceData : register(t9, space2);
+StructuredBuffer<float4> blockColours : register(t10, space2);
 
 // Two things that every part of the shader needs, in one number because anything kept takes a register all the way through.
 // A static global is private to each pixel, so changing it needs no atomics.
@@ -638,7 +644,7 @@ TraceResult TraceGrid(Model in_model, float3 in_origin, float3 in_direction, flo
 // exact however far the camera is from the world's origin
 //
 // Only what in_cut leaves of the ray is looked at. Where it takes the ray up again can be inside a block
-TraceResult TraceTerrain(float3 in_origin, float3 in_direction, float in_tEnd, CutawayRay in_cut)
+TraceResult TraceTerrain(float3 in_origin, float3 in_direction, float in_tEnd, CutawayRay in_cut, float in_tStart)
 {
 	TraceResult result;
 	result.material = 0;
@@ -665,7 +671,7 @@ TraceResult TraceTerrain(float3 in_origin, float3 in_direction, float in_tEnd, C
 
 	const float tLast = min(box.tExit, in_tEnd);
 
-	float tStart = max(box.tEnter, in_cut.start > 0.0f ? in_cut.start + cutBias : 0.0f);
+	float tStart = max(max(box.tEnter, in_tStart), in_cut.start > 0.0f ? in_cut.start + cutBias : 0.0f);
 	float tStop = min(tLast, in_cut.gapStart - cutBias);
 
 	const float3 voxelDelta = 1.0f / abs(direction);
@@ -778,6 +784,56 @@ TraceResult TraceTerrain(float3 in_origin, float3 in_direction, float in_tEnd, C
 	return result;
 }
 
+// How far everything within a cone is nothing but air, going by how far each block is from the nearest solid one. The cone is
+// in_radius wide each side at its start and in_growth wider for every unit along it. Everything is in blocks but for the
+// distances along the ray
+float FindClearDistance(float3 in_origin, float3 in_direction, float in_radius, float in_growth, float in_end)
+{
+	const float top = scene.counts.z;
+	float t = 0.0f;
+
+	// Nothing is over the highest block, so the first that could be met is where the lowest side of the cone comes down to it
+	if (in_origin.y - in_radius > top)
+	{
+		const float fall = in_direction.y - in_growth;
+		t = fall < 0.0f ? (top + in_radius - in_origin.y) / fall : in_end;
+	}
+
+	for (int taken = 0; taken < 64 && t < in_end; ++taken)
+	{
+		const int3 cell = (int3)floor(in_origin + in_direction * t);
+		const uint entry = TerrainBlock(cell);
+
+		if ((entry & (uint)gpuBlockPatternMask) != 0 && ((entry >> gpuBlockFadeShift) & (uint)gpuBlockFadeMask) != (uint)blockClear)
+		{
+			break;
+		}
+
+		const int clear = (int)(entry >> gpuBlockDistanceShift) - 1;
+
+		if ((float)clear < in_radius + in_growth * t)
+		{
+			break;
+		}
+
+		// Where either side of the cone first reaches the end of what is clear, on any axis
+		const float3 high = in_direction + in_growth;
+		const float3 low = in_direction - in_growth;
+		const float3 toHigh = select(high > 0.0f, ((float3)(cell + clear + 1) - in_radius - in_origin) / high, in_end);
+		const float3 toLow = select(low < 0.0f, ((float3)(cell - clear) + in_radius - in_origin) / low, in_end);
+		const float next = min(min(min(toHigh.x, toHigh.y), min(toHigh.z, toLow.x)), min(toLow.y, toLow.z));
+
+		if (next < t + 0.01f)
+		{
+			break;
+		}
+
+		t = next;
+	}
+
+	return min(t, in_end);
+}
+
 struct SceneHit
 {
 	bool hit;
@@ -842,6 +898,19 @@ bool IsInstanceTowardsSun(float3 in_point)
 	}
 
 	return ((asuint(scene.sunInstances[tile.y >> 2][tile.y & 3]) >> tile.x) & 1u) != 0;
+}
+
+// How far up towards the sun there could be any terrain in the way, or in_furthest outside the square of tiles
+float GetSunBeam(float3 in_point, float in_furthest)
+{
+	const int2 tile = (int2)floor(float2(dot(in_point, scene.sunBeamX.xyz) + scene.sunBeamX.w, dot(in_point, scene.sunBeamY.xyz) + scene.sunBeamY.w));
+
+	if (any(tile < 0) || any(tile >= sunBeamTiles))
+	{
+		return in_furthest;
+	}
+
+	return sunBeams.Load(int3(tile, 0)) - dot(in_point, keyDirection.xyz);
 }
 
 struct InstanceHit
@@ -914,9 +983,9 @@ InstanceHit TraceInstance(int in_index, float3 in_origin, float3 in_direction, f
 // gain from testing the instances behind an occluder it has already found. Only .hit is
 // meaningful in that mode - .t is wherever the search happened to stop
 //
-// Only what in_cut leaves of the ray is looked at, for the terrain. An instance is drawn if it has the bit in in_view, and
-// fades like a block does. in_uv is where on the screen a camera ray starts
-SceneHit TraceScene(float3 in_origin, float3 in_direction, CutawayRay in_cut, uint in_view, float in_maxDistance, float2 in_uv, bool in_anyHit)
+// Only what in_cut leaves of the ray is looked at, for the terrain, and only between in_terrainStart and in_terrainEnd. An
+// instance is drawn if it has the bit in in_view, and fades like a block does. in_uv is where on the screen a camera ray starts
+SceneHit TraceScene(float3 in_origin, float3 in_direction, CutawayRay in_cut, float in_terrainStart, float in_terrainEnd, uint in_view, float in_maxDistance, float2 in_uv, bool in_anyHit)
 {
 	SceneHit result;
 	result.hit = false;
@@ -929,9 +998,9 @@ SceneHit TraceScene(float3 in_origin, float3 in_direction, CutawayRay in_cut, ui
 
 	// First, because the ground covers most of the view, and whatever distance it is hit at turns
 	// away every instance behind it before any of them is traversed
-	if (scene.counts.y > 0.5f)
+	if (scene.counts.y > 0.5f && in_terrainStart < in_terrainEnd)
 	{
-		const TraceResult terrain = TraceTerrain(in_origin, in_direction, result.t, in_cut);
+		const TraceResult terrain = TraceTerrain(in_origin, in_direction, min(result.t, in_terrainEnd), in_cut, in_terrainStart);
 
 		if (terrain.material != 0)
 		{

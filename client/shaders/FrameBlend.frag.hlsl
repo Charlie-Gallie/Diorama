@@ -95,7 +95,6 @@ float3 SampleHistory(float2 in_uv)
 float4 main(PSInput in_input) : SV_Target
 {
 	const int2 texel = (int2)in_input.position.xy;
-	const int2 last = (int2)sceneSize.xy - 1;
 
 	const Texel middle = LoadTexel(texel);
 	const float3 current = middle.colour;
@@ -153,16 +152,11 @@ float4 main(PSInput in_input) : SV_Target
 	const float distanceThen = length(fromLast);
 	const int2 lastTexel = (int2)floor(lastUv * sceneSize.xy - 0.5f + 0.001f);
 
-	bool wasInstance = false;
-	bool isSameSurface = isInstance == false;
+	// The four around it in one fetch, aimed at the corner they share
+	const float4 there = historyTexture.GatherAlpha(historySampler, (float2)(lastTexel + 1) / sceneSize.xy);
 
-	for (int corner = 0; corner < 4; ++corner)
-	{
-		const float there = historyTexture.Load(int3(clamp(lastTexel + int2(corner & 1, corner >> 1), int2(0, 0), last), 0)).a;
-
-		wasInstance = wasInstance || there < 0.0f;
-		isSameSurface = isSameSurface && abs(abs(there) - distanceThen) < distanceThen * 0.02f;
-	}
+	const bool wasInstance = any(there < 0.0f);
+	const bool isSameSurface = isInstance == false && all(abs(abs(there) - distanceThen) < distanceThen * 0.02f);
 
 	// Something that was here and has moved off would leave a trail. While nothing moves, the edge of an
 	// instance is in and out of the pixels along it, and those have to go on being smoothed

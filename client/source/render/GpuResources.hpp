@@ -201,6 +201,20 @@ namespace solar
 		bool showsThrough = false;
 	};
 
+	// Everything the beams from the sun depend on
+	struct SunBeamSource
+	{
+		Vec3 sunDirection = { 0.0f, 0.0f, 0.0f };
+		Vec4 tileX = { 0.0f, 0.0f, 0.0f, 0.0f };
+		Vec4 tileY = { 0.0f, 0.0f, 0.0f, 0.0f };
+		IVec3 originChunk = { 0, 0, 0 };
+		IVec3 terrainMin = { 0, 0, 0 };
+		int terrainTop = 0;
+		uint64_t terrainRevision = 0;
+
+		bool operator==(const SunBeamSource&) const = default;
+	};
+
 	// Everything the renderer holds on the GPU. Members are destroyed in reverse order, so the
 	// device is declared first to outlive everything made from it, and ImGui last so it shuts
 	// down while the device it draws with still exists
@@ -208,12 +222,21 @@ namespace solar
 	{
 		GpuDevice device;
 
+		GpuHandle<SDL_GPUGraphicsPipeline> beamPipeline;
+		GpuHandle<SDL_GPUGraphicsPipeline> sunBeamPipeline;
 		GpuHandle<SDL_GPUGraphicsPipeline> scenePipeline;
 		GpuHandle<SDL_GPUGraphicsPipeline> blendPipeline;
 		GpuHandle<SDL_GPUGraphicsPipeline> presentPipeline;
 
 		// The scene renders here at a fixed internal height, then is upscaled to the window by the present pass
 		GpuHandle<SDL_GPUTexture> sceneTexture;
+
+		// How far each tile of the scene can be crossed before anything could be met
+		GpuHandle<SDL_GPUTexture> beamTexture;
+
+		// The same from the sun, and what it was last worked out from
+		GpuHandle<SDL_GPUTexture> sunBeamTexture;
+		SunBeamSource sunBeamSource;
 		GpuHandle<SDL_GPUSampler> sceneSampler;
 
 		// The scene blended with the frames before. Each frame reads one and writes the other
@@ -269,6 +292,9 @@ namespace solar
 		// How many rows of blocks up from its bottom each slot has anything in, so rays can pass over the air above
 		std::vector<uint8_t> chunkTops;
 		IVec3 terrainMin = { 0, 0, 0 };
+
+		// Goes up whenever what is solid may have changed
+		uint64_t terrainRevision = 1;
 
 		// Refilled every frame. Grown when a frame has more instances than fit and never shrunk.
 		// The transfer buffer is cycled as it is mapped, so a frame still in flight keeps the copy

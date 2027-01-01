@@ -96,6 +96,13 @@ namespace solar::shader
 	static const int viewTilesY = 24;
 	static const int sunTiles = 32;
 
+	// Pixels along each side of a tile of the beam pass, which finds how far every ray in the tile can go through nothing but air
+	static const int beamTile = 8;
+
+	// The same from the sun, in tiles this many metres across, over a square of this many of them
+	static const float sunBeamTile = 0.25f;
+	static const int sunBeamTiles = 256;
+
 	// The room the player is in is kept by column, in maps this many blocks across. There are two of them, what is shown
 	// now and what it is changing from, each with these layers. The first two are for a room down in the ground, where
 	// Cutaway.hlsli says how they are used, and the last is how it is lit
@@ -206,6 +213,13 @@ namespace solar::shader
 		// changed over to the first, and in y how strong the line round the room is
 		CutawayConstants cutaways[2];
 		float4 cutaway;
+
+		// Which tile of the beams from the sun a point is in: the point along xyz, plus w, counted in tiles
+		float4 sunBeamX;
+		float4 sunBeamY;
+
+		// How much of the screen one pixel of the scene is, in xy
+		float4 pixel;
 
 		// Where the light of each block is, for the same two. xyz the corner of the map, w which of the volumes it is, or negative
 		// when everything is as light as it is
