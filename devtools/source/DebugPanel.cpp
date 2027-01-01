@@ -719,13 +719,14 @@ namespace solar::devtools
 			}
 
 			ImGui::SeparatorText("Modules");
-			Hint("Saving a module's source rebuilds and reloads it.");
+			Hint("Saving a module's source rebuilds and reloads it. ms is what its OnTick takes, and MB the memory it has.");
 
-			if (ImGui::BeginTable("modules", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg))
+			if (ImGui::BeginTable("modules", 4, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg))
 			{
 				ImGui::TableSetupColumn("Module");
-				ImGui::TableSetupColumn("State");
 				ImGui::TableSetupColumn("Builds");
+				ImGui::TableSetupColumn("ms");
+				ImGui::TableSetupColumn("MB");
 				ImGui::TableHeadersRow();
 
 				for (int index = 0; index < inout_context.moduleCount; ++index)
@@ -739,7 +740,7 @@ namespace solar::devtools
 
 					if (module.isRunning)
 					{
-						ImGui::TextUnformatted("running");
+						ImGui::Text("%llu", static_cast<unsigned long long>(module.buildCount));
 					}
 					else
 					{
@@ -747,7 +748,9 @@ namespace solar::devtools
 					}
 
 					ImGui::TableNextColumn();
-					ImGui::Text("%llu", static_cast<unsigned long long>(module.buildCount));
+					ImGui::Text("%.2f", module.tickMilliseconds);
+					ImGui::TableNextColumn();
+					ImGui::Text("%.1f", static_cast<double>(module.memory) / (1024.0 * 1024.0));
 				}
 
 				ImGui::EndTable();

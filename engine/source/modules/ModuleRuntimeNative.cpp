@@ -1,5 +1,6 @@
 #include "modules/ModuleRuntime.hpp"
 
+#include "modules/TickTimer.hpp"
 #include "solar/core/Assert.hpp"
 #include "solar/core/Log.hpp"
 #include "world/CallContext.hpp"
@@ -8,6 +9,7 @@
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_loadso.h>
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -76,6 +78,9 @@ namespace solar
 
 			SDL_SharedObject* library = nullptr;
 			EntryFunc onTick = nullptr;
+
+			// Only to be shown. Nothing is stopped for being slow, as it may be held up in the debugger
+			TickTimer timer;
 
 			// For a module that makes terrain, until it is taken. Only ever one, as a library's globals are shared by the whole
 			// process and two threads would be using the same ones
@@ -197,7 +202,9 @@ namespace solar
 			if (module->onTick != nullptr)
 			{
 				world::CallScope scope(state->ContextFor(module->owner));
+				const auto started = std::chrono::steady_clock::now();
 				module->onTick();
+				module->timer.Add(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
 			}
 		}
 	}
@@ -245,6 +252,7 @@ namespace solar
 			.name = module.name,
 			.isRunning = module.library != nullptr,
 			.buildCount = module.library != nullptr ? 1u : 0u,
+			.tickMilliseconds = module.timer.GetAverage(),
 		};
 	}
 }

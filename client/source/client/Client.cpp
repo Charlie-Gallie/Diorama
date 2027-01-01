@@ -1135,7 +1135,13 @@ namespace solar
 			const ModuleRuntime::ModuleStatus status = modules.GetModuleStatus(index);
 
 			// The runtime keeps the name for as long as it exists, and it is loaded with a C string
-			moduleReadouts[static_cast<size_t>(index)] = { .name = status.name.data(), .isRunning = status.isRunning, .buildCount = status.buildCount };
+			moduleReadouts[static_cast<size_t>(index)] = {
+				.name = status.name.data(),
+				.isRunning = status.isRunning,
+				.buildCount = status.buildCount,
+				.tickMilliseconds = status.tickMilliseconds,
+				.memory = status.memory,
+			};
 		}
 
 		debugUi.modules = moduleReadouts.data();

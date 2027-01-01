@@ -62,6 +62,13 @@ namespace solar
 			std::string_view name;
 			bool isRunning = false;
 			uint64_t buildCount = 0;
+
+			// What its OnTick takes lately. 0 for a module that makes terrain, as that does not hold up a tick
+			double tickMilliseconds = 0.0;
+
+			// In bytes. For a module that makes terrain it is the copy with the most. 0 for a native module, which shares the
+			// game's own
+			uint64_t memory = 0;
 		};
 
 		// Every module asked for, in load order, for showing what is running. The name lives as long as

@@ -4,6 +4,7 @@
 #include "world/EntityStore.hpp"
 
 #include <atomic>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -25,6 +26,9 @@ namespace solar::world
 
 		// Set when any copy traps, and stops them all
 		std::atomic<bool> hasStopped = false;
+
+		// How much the copy that has the most has, in bytes
+		std::atomic<uint64_t> memory = 0;
 
 		std::atomic<bool> hasSetBadBlocks = false;
 		std::atomic<bool> hasSetOtherChunk = false;

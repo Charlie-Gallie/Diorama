@@ -36,8 +36,11 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     target_include_directories(solar_module SYSTEM INTERFACE "${SOLAR_GLM_INCLUDE_DIR}")
     target_compile_options(solar_module INTERFACE -fno-exceptions -gline-tables-only -Wall -Wextra -Wpedantic -Wundef)
 
-    # What a failed assert does inside a module, compiled into each one
-    target_sources(solar_module INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/source/Assert.cpp")
+    # What a failed assert and running out of memory do inside a module, compiled into each one
+    target_sources(solar_module INTERFACE
+        "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/source/Assert.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/source/Memory.cpp"
+    )
 
     # The engine's flags, which its headers read. A module is built once for every configuration, so they
     # are fixed here rather than following the engine's. A failed assert stops only the module, through

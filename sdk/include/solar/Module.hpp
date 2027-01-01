@@ -2,7 +2,7 @@
 
 // What only a module needs: the functions the engine calls in it. Everything else comes from the
 // engine's own headers, and the engine functions a module can call are listed in
-// solar/modules/ModuleApi.inl
+// solar/modules/ModuleApi.inl. How much time and memory it may use is in solar/modules/ModuleLimits.hpp
 
 #include <cstdint>
 

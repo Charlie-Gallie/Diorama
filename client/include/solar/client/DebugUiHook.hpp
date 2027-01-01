@@ -108,6 +108,10 @@ namespace solar
 			const char* name = "";
 			bool isRunning = false;
 			uint64_t buildCount = 0;
+			double tickMilliseconds = 0.0;
+
+			// In bytes, and 0 for a native module
+			uint64_t memory = 0;
 		};
 
 		const Module* modules = nullptr;

@@ -2,9 +2,11 @@
 
 #include "core/LogMute.hpp"
 #include "modules/ModuleApi.hpp"
+#include "modules/TickTimer.hpp"
 #include "solar/core/Assert.hpp"
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
+#include "solar/modules/ModuleLimits.hpp"
 #include "solar/text/Format.hpp"
 #include "world/CallContext.hpp"
 #include "world/WorldState.hpp"
@@ -47,7 +49,12 @@ namespace solar
 		// hanging the game. Wasmtime checks the clock at function entries and loop ends, which costs a
 		// few percent of a module's speed
 		constexpr std::chrono::milliseconds epochInterval{ 10 };
-		constexpr uint64_t epochsPerCall = 100;
+		constexpr uint64_t epochsPerCall = modules::mostCallMilliseconds / static_cast<uint64_t>(epochInterval.count());
+
+		// The rest of what a module could fill memory with. A table is a list of functions, and the largest of our modules has
+		// a few hundred in it
+		constexpr int64_t mostTableEntries = 100'000;
+		constexpr int64_t mostTables = 4;
 
 		wasmtime::Config MakeConfig()
 		{
@@ -58,6 +65,10 @@ namespace solar
 
 			wasmtime::Config config;
 			config.epoch_interruption(true);
+
+			// Objects the engine looks after for a module, as languages like Java want. They would live outside its memory, and so
+			// outside its limit
+			config.wasm_gc(false);
 			return config;
 		}
 
@@ -76,7 +87,7 @@ namespace solar
 			{
 				return text::Format(
 					"it ran for more than {} ms without returning. {}",
-					static_cast<uint64_t>(epochInterval.count()) * epochsPerCall,
+					modules::mostCallMilliseconds,
 					in_error.message()
 				);
 			}
@@ -98,6 +109,10 @@ namespace solar
 			wasmtime::Store store;
 			std::optional<LifecycleFunc> onTick;
 			std::optional<GenerateChunkFunc> onGenerateChunk;
+			std::optional<wasmtime::Memory> memory;
+
+			// In bytes. It only ever grows
+			uint64_t GetMemory() { return memory.has_value() ? memory->data(store.context()).size() : 0; }
 		};
 
 		class WasmGenerator final : public ModuleGenerator
@@ -108,6 +123,7 @@ namespace solar
 				world(in_world),
 				build(std::move(in_build))
 			{
+				NoteMemory();
 			}
 
 			Error Generate(const world::ChunkCoord& in_coord, std::span<world::BlockEntry> out_blocks) override
@@ -122,6 +138,7 @@ namespace solar
 
 				StartCallTimer(running.store.context());
 				auto called = running.onGenerateChunk->call(running.store.context(), { in_coord.x, in_coord.y, in_coord.z });
+				NoteMemory();
 
 				if (called)
 				{
@@ -138,6 +155,16 @@ namespace solar
 			}
 
 		private:
+			void NoteMemory()
+			{
+				const uint64_t memory = running.GetMemory();
+				uint64_t most = build->memory;
+
+				while (memory > most && build->memory.compare_exchange_weak(most, memory) == false)
+				{
+				}
+			}
+
 			Running running;
 			world::WorldState& world;
 			std::shared_ptr<world::GeneratorBuild> build;
@@ -173,6 +200,8 @@ namespace solar
 			// Set when the running build traps, and cleared by the next build that starts
 			bool isStopped = false;
 
+			TickTimer timer;
+
 			// Counts the builds that started, so the engine can tell when this one has been replaced
 			uint64_t buildCount = 0;
 
@@ -190,6 +219,10 @@ namespace solar
 		std::vector<std::unique_ptr<Module>> modules;
 
 		int ticksSincePoll = 0;
+
+		// Every module together, and whether it has been said that they take too long
+		TickTimer timer;
+		bool hasSaidSlow = false;
 
 		// Moves Wasmtime's clock on, which is what a call's time limit is counted in. Declared after the
 		// engine, so it has stopped before the engine goes
@@ -273,6 +306,7 @@ namespace solar
 			}
 
 			inout_module.isStopped = false;
+			inout_module.timer = {};
 			++inout_module.buildCount;
 
 			SOLAR_LOG_INFO(MODULES, "Started {}", fileName);
@@ -286,7 +320,7 @@ namespace solar
 			const world::OwnerId owner = world->entities.AddOwner(inout_module.fileName);
 			std::optional<Running> running;
 
-			if (const Error error = StartCopy(inout_module, in_compiled, ContextFor(owner), running); error != Error::NONE)
+			if (const Error error = StartCopy(inout_module, in_compiled, ContextFor(owner), modules::mostMemory, running); error != Error::NONE)
 			{
 				// Whatever it spawned before stopping goes, and the build still running keeps its own
 				world->entities.DestroyOwnedBy(owner);
@@ -323,7 +357,7 @@ namespace solar
 					mute.emplace();
 				}
 
-				if (const Error error = StartCopy(inout_module, in_compiled, { .world = world, .generator = &call }, running); error != Error::NONE)
+				if (const Error error = StartCopy(inout_module, in_compiled, { .world = world, .generator = &call }, modules::mostGeneratorMemory, running); error != Error::NONE)
 				{
 					// Whatever the first one did wrong has been said already
 					if (mute.has_value())
@@ -365,12 +399,16 @@ namespace solar
 			inout_module.generators.clear();
 		}
 
-		// Starts one copy of a module, acting on in_context
-		Error StartCopy(const Module& in_module, const wasmtime::Module& in_compiled, const world::CallContext& in_context, std::optional<Running>& out_running)
+		// Starts one copy of a module, acting on in_context and with no more than in_mostMemory bytes
+		Error StartCopy(const Module& in_module, const wasmtime::Module& in_compiled, const world::CallContext& in_context, uint64_t in_mostMemory, std::optional<Running>& out_running)
 		{
 			const std::string& fileName = in_module.fileName;
 
 			wasmtime::Store store(engine);
+
+			// The size is for each memory, so there can only be one. Asking for more than it may have fails as it does on a
+			// machine that has run out
+			store.limiter(static_cast<int64_t>(in_mostMemory), mostTableEntries, 1, mostTables, 1);
 
 			// WASI is what the C and C++ standard libraries are built on, so even a module using only
 			// std::vector imports some of it. Nothing is granted, so there are no files, no environment
@@ -434,7 +472,17 @@ namespace solar
 				}
 			}
 
-			out_running.emplace(std::move(store), onTick, onGenerateChunk);
+			std::optional<wasmtime::Memory> memory;
+
+			if (const std::optional<wasmtime::Extern> exported = instance.get(store.context(), "memory"); exported.has_value())
+			{
+				if (const wasmtime::Memory* const found = std::get_if<wasmtime::Memory>(&*exported))
+				{
+					memory = *found;
+				}
+			}
+
+			out_running.emplace(std::move(store), onTick, onGenerateChunk, memory);
 
 			return Error::NONE;
 		}
@@ -450,6 +498,75 @@ namespace solar
 			}
 
 			return nullptr;
+		}
+
+		// Goes by how long a module really took, engine functions it called included, as that is what holds up the game
+		void AddTime(Module& inout_module, double in_milliseconds)
+		{
+			if (inout_module.isStopped)
+			{
+				inout_module.timer = {};
+				return;
+			}
+
+			inout_module.timer.Add(in_milliseconds);
+
+			if (inout_module.timer.IsTooFarBehind() == false)
+			{
+				return;
+			}
+
+			SOLAR_LOG_ERR(
+				MODULES,
+				"{} stopped: its OnTick takes {:.1f} ms and a tick is only {:.1f}, so the game could not keep up",
+				inout_module.fileName,
+				inout_module.timer.GetAverage(),
+				TickTimer::tickMilliseconds
+			);
+
+			inout_module.isStopped = true;
+			inout_module.timer = {};
+
+			// Whether the others can keep up without it remains to be seen
+			timer = {};
+		}
+
+		// Modules that are fine alone can still be too much together. None of them is at fault, so it is only said
+		void AddTotalTime(double in_milliseconds)
+		{
+			timer.Add(in_milliseconds);
+
+			if (timer.IsKeepingUp())
+			{
+				hasSaidSlow = false;
+			}
+
+			if (hasSaidSlow || timer.IsTooFarBehind() == false)
+			{
+				return;
+			}
+
+			const auto slowest = std::max_element(modules.begin(), modules.end(), [](const auto& in_left, const auto& in_right)
+			{
+				return in_left->timer.GetAverage() < in_right->timer.GetAverage();
+			});
+
+			// It will be stopped, which says enough
+			if ((*slowest)->timer.GetAverage() > TickTimer::tickMilliseconds)
+			{
+				return;
+			}
+
+			SOLAR_LOG_WARN(
+				MODULES,
+				"The modules take {:.1f} ms a tick together and a tick is only {:.1f}, so the game runs slowly. {} takes the most, {:.1f} ms",
+				timer.GetAverage(),
+				TickTimer::tickMilliseconds,
+				(*slowest)->fileName,
+				(*slowest)->timer.GetAverage()
+			);
+
+			hasSaidSlow = true;
 		}
 
 		void Poll(Module& inout_module)
@@ -547,6 +664,8 @@ namespace solar
 	{
 		SOLAR_ASSERT(state != nullptr, "Tick called before Initialize");
 
+		double total = 0.0;
+
 		// In the order they were loaded, so one module always sees what an earlier one did this tick
 		for (const std::unique_ptr<State::Module>& module : state->modules)
 		{
@@ -559,7 +678,9 @@ namespace solar
 			world::CallScope scope(state->ContextFor(module->owner));
 
 			StartCallTimer(running.store.context());
+			const auto started = std::chrono::steady_clock::now();
 			auto called = running.onTick->call(running.store.context(), {});
+			const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
 
 			// A trap is a bug in the module, such as reading outside its memory. It is stopped rather
 			// than called again every tick, and the next build that starts replaces it
@@ -568,7 +689,12 @@ namespace solar
 				SOLAR_LOG_ERR(MODULES, "{} stopped: {}", module->fileName, DescribeFailure(called.err()));
 				module->isStopped = true;
 			}
+
+			total += milliseconds;
+			state->AddTime(*module, milliseconds);
 		}
+
+		state->AddTotalTime(total);
 
 		if (++state->ticksSincePoll >= ticksBetweenPolls)
 		{
@@ -611,12 +737,14 @@ namespace solar
 			return {};
 		}
 
-		const State::Module& module = *state->modules[static_cast<size_t>(in_index)];
+		State::Module& module = *state->modules[static_cast<size_t>(in_index)];
 
 		return {
 			.name = module.name,
 			.isRunning = module.generatorBuild != nullptr ? module.generatorBuild->hasStopped == false : module.running.has_value() && module.isStopped == false,
 			.buildCount = module.buildCount,
+			.tickMilliseconds = module.timer.GetAverage(),
+			.memory = module.generatorBuild != nullptr ? module.generatorBuild->memory.load() : module.running.has_value() ? module.running->GetMemory() : 0,
 		};
 	}
 }
