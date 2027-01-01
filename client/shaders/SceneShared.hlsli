@@ -87,6 +87,7 @@ namespace solar::shader
 		int4 scratchMin; // the block that the first texel of the scratch volumes stands for
 		int4 fadeMin; // the first block that is given how far it has faded, and in w where that starts in the buffer
 		int4 fadeSize; // how many of them there are, and in w how many numbers a column takes, with four blocks to one
+		int4 fill; // in x, the entry to write everywhere
 	};
 
 	// Whether any instance could be met by a ray, by where on the screen it starts or where it lies seen from

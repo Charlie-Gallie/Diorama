@@ -845,8 +845,8 @@ namespace solar
 			return gpuShader;
 		}
 
-		// One pass over the resident terrain, which reads either a storage texture or a storage buffer and writes a storage texture
-		GpuHandle<SDL_GPUComputePipeline> LoadTerrainPipeline(SDL_GPUDevice* in_gpuDevice, const char* in_path, bool in_readsBuffer)
+		// One pass over the resident terrain, which reads that many storage textures and storage buffers and writes a storage texture
+		GpuHandle<SDL_GPUComputePipeline> LoadTerrainPipeline(SDL_GPUDevice* in_gpuDevice, const char* in_path, Uint32 in_texturesRead, Uint32 in_buffersRead)
 		{
 			filesystem::Buffer buffer;
 
@@ -861,8 +861,8 @@ namespace solar
 			info.code_size = buffer.bytes;
 			info.entrypoint = "main";
 			info.format = SDL_GPU_SHADERFORMAT_SPIRV;
-			info.num_readonly_storage_textures = in_readsBuffer ? 0 : 1;
-			info.num_readonly_storage_buffers = in_readsBuffer ? 1 : 0;
+			info.num_readonly_storage_textures = in_texturesRead;
+			info.num_readonly_storage_buffers = in_buffersRead;
 			info.num_readwrite_storage_textures = 1;
 			info.num_uniform_buffers = 1;
 			info.threadcount_x = terrainGroupSize;
@@ -951,7 +951,7 @@ namespace solar
 			return data;
 		}
 
-		// Runs one pass over a box, which reads one of the two
+		// Runs one pass over a box, which reads one of the two or neither
 		void DispatchTerrainPass(
 			SDL_GPUCommandBuffer* in_commandBuffer,
 			SDL_GPUComputePipeline* in_pipeline,
@@ -1103,6 +1103,44 @@ namespace solar
 			}
 
 			return true;
+		}
+
+		// Writes the same entry into every block of some boxes of whole chunks
+		[[nodiscard]] Error FillTerrain(GpuResources& inout_gpu, const std::vector<TerrainBox>& in_boxes, uint32_t in_entry)
+		{
+			SDL_GPUCommandBuffer* const commandBuffer = SDL_AcquireGPUCommandBuffer(inout_gpu.device.Get());
+
+			if (commandBuffer == nullptr)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to acquire a command buffer for terrain: {}", SDL_GetError());
+				return Error::RENDERER_FAILURE;
+			}
+
+			shader::TerrainPassConstants data = MakeTerrainPass(inout_gpu);
+			data.fill.x = static_cast<int>(in_entry);
+
+			for (const TerrainBox& box : in_boxes)
+			{
+				DispatchTerrainPass(commandBuffer, inout_gpu.fillPipeline.Get(), nullptr, nullptr, inout_gpu.terrainBlockTexture.Get(), box, data);
+
+				// Nothing solid is left in any of them
+				for (int z = box.low.z; z < box.high.z; z += world::chunkBlocks)
+				{
+					for (int y = box.low.y; y < box.high.y; y += world::chunkBlocks)
+					{
+						for (int x = box.low.x; x < box.high.x; x += world::chunkBlocks)
+						{
+							const IVec3 chunk = inout_gpu.terrainMin + IVec3(x, y, z) / world::chunkBlocks;
+							const IVec3 slot(WrapSlot(chunk.x, terrainSlots.x), WrapSlot(chunk.y, terrainSlots.y), WrapSlot(chunk.z, terrainSlots.z));
+							inout_gpu.chunkTops[static_cast<size_t>((slot.z * terrainSlots.y + slot.y) * terrainSlots.x + slot.x)] = 0;
+						}
+					}
+				}
+			}
+
+			SDL_SubmitGPUCommandBuffer(commandBuffer);
+
+			return Error::NONE;
 		}
 
 		// Works out the distances again in a box, and in_reach further each way
@@ -1300,12 +1338,13 @@ namespace solar
 				}
 			}
 
-			inout_gpu.distancePipelines[0] = LoadTerrainPipeline(gpuDevice, "shaders/TerrainDistanceX.comp.spv", false);
-			inout_gpu.distancePipelines[1] = LoadTerrainPipeline(gpuDevice, "shaders/TerrainDistanceY.comp.spv", false);
-			inout_gpu.distancePipelines[2] = LoadTerrainPipeline(gpuDevice, "shaders/TerrainDistanceZ.comp.spv", false);
-			inout_gpu.fadePipeline = LoadTerrainPipeline(gpuDevice, "shaders/TerrainFade.comp.spv", true);
+			inout_gpu.distancePipelines[0] = LoadTerrainPipeline(gpuDevice, "shaders/TerrainDistanceX.comp.spv", 1, 0);
+			inout_gpu.distancePipelines[1] = LoadTerrainPipeline(gpuDevice, "shaders/TerrainDistanceY.comp.spv", 1, 0);
+			inout_gpu.distancePipelines[2] = LoadTerrainPipeline(gpuDevice, "shaders/TerrainDistanceZ.comp.spv", 1, 0);
+			inout_gpu.fadePipeline = LoadTerrainPipeline(gpuDevice, "shaders/TerrainFade.comp.spv", 0, 1);
+			inout_gpu.fillPipeline = LoadTerrainPipeline(gpuDevice, "shaders/TerrainFill.comp.spv", 0, 0);
 
-			if (inout_gpu.distancePipelines[0].Get() == nullptr || inout_gpu.distancePipelines[1].Get() == nullptr || inout_gpu.distancePipelines[2].Get() == nullptr || inout_gpu.fadePipeline.Get() == nullptr)
+			if (inout_gpu.distancePipelines[0].Get() == nullptr || inout_gpu.distancePipelines[1].Get() == nullptr || inout_gpu.distancePipelines[2].Get() == nullptr || inout_gpu.fadePipeline.Get() == nullptr || inout_gpu.fillPipeline.Get() == nullptr)
 			{
 				return false;
 			}
@@ -2006,21 +2045,7 @@ namespace solar
 
 		// The resident chunks were resolved against the old patterns, so they are forgotten and have
 		// to be sent again
-		std::vector<IVec3> resident;
-		resident.reserve(static_cast<size_t>(terrainSlots.x) * terrainSlots.y * terrainSlots.z);
-
-		for (int z = 0; z < terrainSlots.z; ++z)
-		{
-			for (int y = 0; y < terrainSlots.y; ++y)
-			{
-				for (int x = 0; x < terrainSlots.x; ++x)
-				{
-					resident.push_back(gpu->terrainMin + IVec3(x, y, z));
-				}
-			}
-		}
-
-		if (FillTerrainChunks(resident, openAir) != Error::NONE)
+		if (FillTerrain(*gpu, { { IVec3(0), terrainSlots * world::chunkBlocks } }, openAir) != Error::NONE)
 		{
 			return Error::RENDERER_FAILURE;
 		}
@@ -2051,92 +2076,44 @@ namespace solar
 		const IVec3 oldMin = gpu->terrainMin;
 		gpu->terrainMin = in_minChunk;
 
-		// A slot holds whichever chunk of the region wraps to it, so it changes hands when that is a
-		// different chunk now. Those become air until their chunks arrive, since the shader reads every
-		// block a ray crosses and must not draw what used to be there
-		std::vector<IVec3> arrived;
-
-		for (int z = 0; z < terrainSlots.z; ++z)
-		{
-			for (int y = 0; y < terrainSlots.y; ++y)
-			{
-				for (int x = 0; x < terrainSlots.x; ++x)
-				{
-					const IVec3 held = oldMin + IVec3(WrapSlot(x - oldMin.x, terrainSlots.x), WrapSlot(y - oldMin.y, terrainSlots.y), WrapSlot(z - oldMin.z, terrainSlots.z));
-					const IVec3 holds = in_minChunk + IVec3(WrapSlot(x - in_minChunk.x, terrainSlots.x), WrapSlot(y - in_minChunk.y, terrainSlots.y), WrapSlot(z - in_minChunk.z, terrainSlots.z));
-
-					if (held != holds)
-					{
-						arrived.push_back(holds);
-					}
-				}
-			}
-		}
+		// The part of the region that was in it before as well, in chunks from its new corner
+		const IVec3 keptLow = glm::max(oldMin - in_minChunk, IVec3(0));
+		const IVec3 keptHigh = glm::min(oldMin - in_minChunk + terrainSlots, terrainSlots);
 
 		// With nothing kept there is nothing solid anywhere, so open air is exact. Otherwise a kept chunk
 		// may be solid right beside one that arrived
-		const bool keptAny = arrived.size() < static_cast<size_t>(terrainSlots.x) * terrainSlots.y * terrainSlots.z;
-
-		return FillTerrainChunks(arrived, keptAny ? unknownAir : openAir);
-	}
-
-	Error Renderer::FillTerrainChunks(const std::vector<IVec3>& in_chunks, uint32_t in_entry)
-	{
-		if (in_chunks.empty())
+		if (glm::any(glm::lessThanEqual(keptHigh, keptLow)))
 		{
-			return Error::NONE;
+			return FillTerrain(*gpu, { { IVec3(0), terrainSlots * world::chunkBlocks } }, openAir);
 		}
 
-		for (const IVec3& coord : in_chunks)
+		// Everything else is new, and becomes air until its chunks arrive, since the shader reads every block a ray crosses and
+		// must not draw what used to be there. Taken off a side at a time, so that no two of them overlap
+		std::vector<TerrainBox> arrived;
+		TerrainBox rest = { IVec3(0), terrainSlots * world::chunkBlocks };
+
+		for (int axis = 0; axis < 3; ++axis)
 		{
-			const IVec3 slot(WrapSlot(coord.x, terrainSlots.x), WrapSlot(coord.y, terrainSlots.y), WrapSlot(coord.z, terrainSlots.z));
-			gpu->chunkTops[static_cast<size_t>((slot.z * terrainSlots.y + slot.y) * terrainSlots.x + slot.x)] = 0;
+			const int low = keptLow[axis] * world::chunkBlocks;
+			const int high = keptHigh[axis] * world::chunkBlocks;
+
+			if (rest.low[axis] < low)
+			{
+				arrived.push_back(rest);
+				arrived.back().high[axis] = low;
+			}
+
+			if (high < rest.high[axis])
+			{
+				arrived.push_back(rest);
+				arrived.back().low[axis] = high;
+			}
+
+			rest.low[axis] = low;
+			rest.high[axis] = high;
 		}
 
-		SDL_GPUDevice* const gpuDevice = gpu->device.Get();
-
-		// One chunk's worth, copied into every slot
-		const std::vector<uint32_t> filled(world::chunkBlockCount, in_entry);
-		GpuHandle<SDL_GPUTransferBuffer> transfer = StageBytes(gpuDevice, filled.data(), filled.size() * sizeof(uint32_t));
-
-		if (transfer.Get() == nullptr)
-		{
-			return Error::RENDERER_FAILURE;
-		}
-
-		SDL_GPUCommandBuffer* commandBuffer = SDL_AcquireGPUCommandBuffer(gpuDevice);
-
-		if (commandBuffer == nullptr)
-		{
-			SOLAR_LOG_ERR(RENDER, "Failed to acquire a command buffer for terrain: {}", SDL_GetError());
-			return Error::RENDERER_FAILURE;
-		}
-
-		SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(commandBuffer);
-
-		for (const IVec3& coord : in_chunks)
-		{
-			const IVec3 slot(WrapSlot(coord.x, terrainSlots.x), WrapSlot(coord.y, terrainSlots.y), WrapSlot(coord.z, terrainSlots.z));
-
-			SDL_GPUTextureTransferInfo source{};
-			source.transfer_buffer = transfer.Get();
-
-			SDL_GPUTextureRegion destination{};
-			destination.texture = gpu->terrainBlockTexture.Get();
-			destination.x = static_cast<Uint32>(slot.x * world::chunkBlocks);
-			destination.y = static_cast<Uint32>(slot.y * world::chunkBlocks);
-			destination.z = static_cast<Uint32>(slot.z * world::chunkBlocks);
-			destination.w = world::chunkBlocks;
-			destination.h = world::chunkBlocks;
-			destination.d = world::chunkBlocks;
-
-			SDL_UploadToGPUTexture(copyPass, &source, &destination, false);
-		}
-
-		SDL_EndGPUCopyPass(copyPass);
-		SDL_SubmitGPUCommandBuffer(commandBuffer);
-
-		return Error::NONE;
+		return FillTerrain(*gpu, arrived, unknownAir);
 	}
 
 	Error Renderer::SetTerrainChunks(const TerrainChunk* in_chunks, int in_count)

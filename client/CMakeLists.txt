@@ -95,6 +95,7 @@ solar_compile_shader("shaders/Scene.frag.hlsl" ps_6_0 scene_frag)
 solar_compile_shader("shaders/FrameBlend.frag.hlsl" ps_6_0 frame_blend)
 solar_compile_shader("shaders/Present.frag.hlsl" ps_6_0 present_frag)
 solar_compile_shader("shaders/TerrainFade.comp.hlsl" cs_6_0 terrain_fade)
+solar_compile_shader("shaders/TerrainFill.comp.hlsl" cs_6_0 terrain_fill)
 solar_compile_shader("shaders/TerrainDistanceX.comp.hlsl" cs_6_0 terrain_distance_x)
 solar_compile_shader("shaders/TerrainDistanceY.comp.hlsl" cs_6_0 terrain_distance_y)
 solar_compile_shader("shaders/TerrainDistanceZ.comp.hlsl" cs_6_0 terrain_distance_z)
@@ -107,6 +108,7 @@ add_custom_target(solar_shaders DEPENDS
 	"${frame_blend}"
 	"${present_frag}"
 	"${terrain_fade}"
+	"${terrain_fill}"
 	"${terrain_distance_x}"
 	"${terrain_distance_y}"
 	"${terrain_distance_z}"
@@ -122,6 +124,7 @@ target_sources(solar_client PRIVATE
 	"shaders/FrameBlend.frag.hlsl"
 	"shaders/Present.frag.hlsl"
 	"shaders/TerrainFade.comp.hlsl"
+	"shaders/TerrainFill.comp.hlsl"
 	"shaders/TerrainDistanceX.comp.hlsl"
 	"shaders/TerrainDistanceY.comp.hlsl"
 	"shaders/TerrainDistanceZ.comp.hlsl"
@@ -137,6 +140,7 @@ set_source_files_properties(
 	"shaders/FrameBlend.frag.hlsl"
 	"shaders/Present.frag.hlsl"
 	"shaders/TerrainFade.comp.hlsl"
+	"shaders/TerrainFill.comp.hlsl"
 	"shaders/TerrainDistanceX.comp.hlsl"
 	"shaders/TerrainDistanceY.comp.hlsl"
 	"shaders/TerrainDistanceZ.comp.hlsl"

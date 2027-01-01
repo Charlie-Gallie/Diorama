@@ -106,9 +106,6 @@ namespace solar
 		// distance field around each of them on the GPU
 		[[nodiscard]] Error UploadTerrain(const std::vector<ChangedChunk>& in_changedChunks);
 
-		// Writes in_entry into every block of the slots holding these chunks
-		[[nodiscard]] Error FillTerrainChunks(const std::vector<IVec3>& in_chunks, uint32_t in_entry);
-
 		// Private to the renderer so no SDL type reaches this header. Null until Initialize
 		std::unique_ptr<GpuResources> gpu;
 

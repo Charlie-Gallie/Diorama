@@ -238,6 +238,7 @@ namespace solar
 
 		// The resident terrain: one block entry per texel, in slots of a chunk each
 		GpuHandle<SDL_GPUTexture> terrainBlockTexture;
+		GpuHandle<SDL_GPUComputePipeline> fillPipeline;
 
 		// How far that terrain has faded, as was last applied to it, and the pass that does so with whichever blocks are not how
 		// they should be. What was applied before that is kept to compare with and then written over, as both are large
