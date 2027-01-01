@@ -126,7 +126,7 @@ namespace solar
 
 	int RunClient(const ClientConfig& in_config)
 	{
-		LogScope logScope;
+		LogScope logScope("client");
 
 		const Options options = ReadOptions(in_config);
 

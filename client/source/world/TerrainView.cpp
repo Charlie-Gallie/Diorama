@@ -78,7 +78,7 @@ namespace solar::world
 			isFillingAll = false;
 			lastFillMilliseconds = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - fillStart).count();
 
-			SOLAR_LOG_INFO(WORLD, "Filled the terrain around chunk {} {} {} in {:.0f} ms", box.min.x + box.size.x / 2, box.min.y + box.size.y / 2, box.min.z + box.size.z / 2, lastFillMilliseconds);
+			SOLAR_LOG_TRACE(WORLD, "Filled the terrain around chunk {} {} {} in {:.0f} ms", box.min.x + box.size.x / 2, box.min.y + box.size.y / 2, box.min.z + box.size.z / 2, lastFillMilliseconds);
 		}
 	}
 

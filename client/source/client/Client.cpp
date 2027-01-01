@@ -285,7 +285,7 @@ namespace solar
 			return;
 		}
 
-		SOLAR_LOG_INFO(NETWORK, "Joined at tick {}, with {} kinds of block", in_message.tick, in_message.blocks.size());
+		SOLAR_LOG_TRACE(NETWORK, "Joined at tick {}, with {} kinds of block", in_message.tick, in_message.blocks.size());
 		hasJoined = true;
 		connection.Send(net::Ready{});
 	}
@@ -599,7 +599,7 @@ namespace solar
 		{
 			resetRequested = false;
 			settings = DebugSettings{};
-			SOLAR_LOG_INFO(CORE, "Every debug setting is back to its default");
+			SOLAR_LOG_TRACE(CORE, "Every debug setting is back to its default");
 		}
 
 		sinceSettingsPoll += in_deltaTime;
@@ -688,19 +688,19 @@ namespace solar
 		if (input::ConsumePresses(input::Key::NUM_1) > 0 && keyboardFree)
 		{
 			settings.shading.smoothNormals = !settings.shading.smoothNormals;
-			SOLAR_LOG_INFO(RENDER, "Smooth normals {}", settings.shading.smoothNormals ? "on" : "off");
+			SOLAR_LOG_TRACE(RENDER, "Smooth normals {}", settings.shading.smoothNormals ? "on" : "off");
 		}
 
 		if (input::ConsumePresses(input::Key::NUM_2) > 0 && keyboardFree)
 		{
 			settings.shading.shadows = !settings.shading.shadows;
-			SOLAR_LOG_INFO(RENDER, "Shadow rays {}", settings.shading.shadows ? "on" : "off");
+			SOLAR_LOG_TRACE(RENDER, "Shadow rays {}", settings.shading.shadows ? "on" : "off");
 		}
 
 		if (input::ConsumePresses(input::Key::NUM_3) > 0 && keyboardFree)
 		{
 			settings.shading.ambientOcclusion = !settings.shading.ambientOcclusion;
-			SOLAR_LOG_INFO(RENDER, "Ambient occlusion {}", settings.shading.ambientOcclusion ? "on" : "off");
+			SOLAR_LOG_TRACE(RENDER, "Ambient occlusion {}", settings.shading.ambientOcclusion ? "on" : "off");
 		}
 
 		if (input::ConsumePresses(input::Key::NUM_4) > 0 && keyboardFree)
@@ -711,7 +711,7 @@ namespace solar
 			settings.shading.heatmap = static_cast<Heatmap>(next);
 
 			// clang-format off
-			SOLAR_LOG_INFO(RENDER, "Heatmap {}",
+			SOLAR_LOG_TRACE(RENDER, "Heatmap {}",
 				settings.shading.heatmap == Heatmap::STEPS ? "of traversal steps"
 				: settings.shading.heatmap == Heatmap::VOXEL_READS ? "of voxel reads"
 				: "off");
@@ -732,7 +732,7 @@ namespace solar
 		if (input::ConsumePresses(input::Key::F) > 0 && keyboardFree)
 		{
 			followPlayer = !followPlayer;
-			SOLAR_LOG_INFO(CORE, "{}", followPlayer ? "Following the player" : "Flying freely");
+			SOLAR_LOG_TRACE(CORE, "{}", followPlayer ? "Following the player" : "Flying freely");
 		}
 	}
 

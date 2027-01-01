@@ -13,9 +13,11 @@ endif()
 
 target_sources(solar_engine PRIVATE
 	"source/core/Assert.cpp"
+	"source/core/CrashLog.cpp"
 	"source/core/Error.cpp"
 	"source/core/Filesystem.cpp"
 	"source/core/Log.cpp"
+	"source/core/LogFile.cpp"
 	"source/modules/ModuleApi.cpp"
 	"source/modules/ModuleBuilder.cpp"
 	"source/net/LoopbackLink.cpp"
@@ -89,3 +91,8 @@ target_link_libraries(solar_engine PRIVATE spdlog::spdlog) # Backend for solar::
 target_link_libraries(solar_engine PRIVATE wasmtime::wasmtime) # Only source/modules/ includes it
 target_link_libraries(solar_engine PRIVATE pfr) # Reads struct fields for the module API and for messages
 target_link_libraries(solar_engine PRIVATE tomlplusplus) # Only source/packages/ includes it
+
+# Turns the addresses in a crash into functions and lines
+if(WIN32)
+	target_link_libraries(solar_engine PRIVATE dbghelp)
+endif()

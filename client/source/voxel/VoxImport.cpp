@@ -314,12 +314,6 @@ namespace solar::voxel
 			return Error::INVALID_DATA;
 		}
 
-		SOLAR_LOG_INFO(
-			CORE,
-			"Loaded .vox model {}x{}x{} (version {})",
-			out_grid.size.x, out_grid.size.y, out_grid.size.z, version
-		);
-
 		return Error::NONE;
 	}
 

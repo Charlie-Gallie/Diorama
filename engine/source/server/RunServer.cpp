@@ -31,7 +31,7 @@ namespace solar
 
 	int RunServer(const ServerConfig& in_config)
 	{
-		LogScope logScope;
+		LogScope logScope("server");
 		assertion::DisableMessageBox();
 
 		uint64_t seed = world::defaultSeed;

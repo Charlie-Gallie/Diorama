@@ -24,6 +24,7 @@
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -232,37 +233,22 @@ namespace solar
 		// claim which might not be true
 		SDL_GPUPresentMode PickPresentMode(SDL_GPUDevice* in_gpuDevice, SDL_Window* in_sdlWindow)
 		{
-			bool supportsVsync = SDL_WindowSupportsGPUPresentMode(in_gpuDevice, in_sdlWindow, SDL_GPU_PRESENTMODE_VSYNC);
 			bool supportsImmediate = SDL_WindowSupportsGPUPresentMode(in_gpuDevice, in_sdlWindow, SDL_GPU_PRESENTMODE_IMMEDIATE);
 			bool supportsMailbox = SDL_WindowSupportsGPUPresentMode(in_gpuDevice, in_sdlWindow, SDL_GPU_PRESENTMODE_MAILBOX);
-
-			SOLAR_LOG_INFO(
-				RENDER,
-				"Supported GPU Present Modes:"
-				"\n\t{}: {}"
-				"\n\t{}: {}"
-				"\n\t{}: {}",
-				"Mailbox", supportsMailbox,
-				"Immediate", supportsImmediate,
-				"VSync", supportsVsync
-			);
 
 			SDL_GPUPresentMode presentMode = SDL_GPU_PRESENTMODE_VSYNC;
 
 			if (supportsMailbox)
 			{
 				presentMode = SDL_GPU_PRESENTMODE_MAILBOX;
-				SOLAR_LOG_INFO(RENDER, "Using Mailbox");
 			}
 			else if (supportsImmediate)
 			{
 				presentMode = SDL_GPU_PRESENTMODE_IMMEDIATE;
-				SOLAR_LOG_INFO(RENDER, "Using Immediate (might get screen tearing)");
 			}
 			else
 			{
 				presentMode = SDL_GPU_PRESENTMODE_VSYNC;
-				SOLAR_LOG_INFO(RENDER, "Using Vsync");
 			}
 
 			return presentMode;
@@ -1549,6 +1535,12 @@ namespace solar
 
 		gpu = std::make_unique<GpuResources>();
 
+		if (enableGpuDebug)
+		{
+			// Said of every 3D texture, about how SDL prepares them, and harmless. It buries the warnings that matter
+			SDL_setenv_unsafe("VK_LAYER_MESSAGE_ID_FILTER", "0x9b0d5645", 0);
+		}
+
 		// TODO: advertise DXIL and MSL once the shader toolchain produces them.
 		// Only offering SPIR-V means SDL will always select Vulkan, including on
 		// Windows where D3D12 would be the better default.
@@ -1590,6 +1582,17 @@ namespace solar
 		}
 
 		SDL_GPUPresentMode presentMode = PickPresentMode(gpuDevice, sdlWindow);
+
+		// clang-format off
+		SOLAR_LOG_INFO(
+			RENDER,
+			"Drawing with {}, showing frames with {}",
+			std::string_view(SDL_GetStringProperty(SDL_GetGPUDeviceProperties(gpuDevice), SDL_PROP_GPU_DEVICE_NAME_STRING, "an unknown graphics card")),
+			presentMode == SDL_GPU_PRESENTMODE_MAILBOX ? "Mailbox"
+			: presentMode == SDL_GPU_PRESENTMODE_IMMEDIATE ? "Immediate"
+			: "VSync"
+		);
+		// clang-format on
 
 		if (SDL_SetGPUSwapchainParameters(
 				gpuDevice,
@@ -1803,7 +1806,6 @@ namespace solar
 			return Error::RENDERER_FAILURE;
 		}
 
-		SOLAR_LOG_INFO(RENDER, "Initialized renderer");
 		return Error::NONE;
 	}
 
@@ -2024,7 +2026,7 @@ namespace solar
 		gpu->loadedModels = std::move(layout);
 		voxelPalette = palette;
 
-		SOLAR_LOG_INFO(
+		SOLAR_LOG_TRACE(
 			RENDER,
 			"Uploaded {} models into a {}x{}x{} atlas with a {}x{}x{} skip volume, {} palette entries",
 			in_count,
@@ -2159,7 +2161,7 @@ namespace solar
 			return Error::RENDERER_FAILURE;
 		}
 
-		SOLAR_LOG_INFO(
+		SOLAR_LOG_TRACE(
 			RENDER,
 			"Uploaded {} block patterns for {} block types into a {}x{}x{} library",
 			in_patternCount, in_lookCount - 1, librarySize.x, librarySize.y, librarySize.z
@@ -2478,7 +2480,7 @@ namespace solar
 		sceneWidth = in_width;
 		sceneHeight = in_height;
 
-		SOLAR_LOG_INFO(RENDER, "Scene target is {}x{}", sceneWidth, sceneHeight);
+		SOLAR_LOG_TRACE(RENDER, "Scene target is {}x{}", sceneWidth, sceneHeight);
 
 		return true;
 	}

@@ -1,5 +1,4 @@
 #include "solar/Module.hpp"
-#include "solar/core/Log.hpp"
 #include "solar/core/Spring.hpp"
 #include "solar/player/Player.hpp"
 #include "solar/world/World.hpp"
@@ -168,8 +167,6 @@ void OnInit()
 	}
 
 	outline = world::Spawn();
-
-	SOLAR_LOG_INFO(MODULES, "The player is ready");
 }
 
 void OnTick()

@@ -216,7 +216,7 @@ namespace solar
 			return error;
 		}
 
-		SOLAR_LOG_INFO(CORE, "Loaded the package {} {}, {} modules, {} kinds of block so far", out_package.name, out_package.version, out_package.modules.size(), inout_blockTypes.GetCount() - 1);
+		SOLAR_LOG_INFO(CORE, "Loaded the package {} {}, {} modules, {} kinds of block", out_package.name, out_package.version, out_package.modules.size(), inout_blockTypes.GetCount() - 1);
 
 		return Error::NONE;
 	}

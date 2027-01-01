@@ -1,5 +1,6 @@
 #include "solar/core/Log.hpp"
 
+#include "core/LogFile.hpp"
 #include "core/LogMute.hpp"
 
 #include <spdlog/spdlog.h>
@@ -128,7 +129,7 @@ namespace solar::log
 		--muteCount;
 	}
 
-	void Initialize()
+	void Initialize(std::string_view in_fileName)
 	{
 		auto consoleSink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
 
@@ -136,20 +137,31 @@ namespace solar::log
 		// %^ and %$ bracket the region the console sink colours
 		// %s is the source file basename and %# its line - only emitted when
 		// Location is populated, which it is not in Shipping
-#if SOLAR_LOG_LOCATION_ENABLED
-		constexpr const char* consolePattern = "%^[%T.%e] %n [%l]%$ %s:%#: %v";
-		constexpr const char* bufferPattern = "[%T.%e] %n [%l] %s:%#: %v";
-#else
 		constexpr const char* consolePattern = "%^[%T.%e] %n [%l]%$: %v";
+#if SOLAR_LOG_LOCATION_ENABLED
+		constexpr const char* bufferPattern = "[%T.%e] %n [%l] %s:%#: %v";
+		constexpr const char* filePattern = "[%Y-%m-%d %T.%e] %n [%l] %s:%#: %v";
+#else
 		constexpr const char* bufferPattern = "[%T.%e] %n [%l]: %v";
+		constexpr const char* filePattern = "[%Y-%m-%d %T.%e] %n [%l]: %v";
 #endif
 
 		consoleSink->set_pattern(consolePattern);
+		consoleSink->set_level(spdlog::level::info);
 
 		ringBufferSink = std::make_shared<spdlog::sinks::ringbuffer_sink_mt>(2048);
 		ringBufferSink->set_pattern(bufferPattern);
 
-		const std::vector<spdlog::sink_ptr> sinks = { consoleSink, ringBufferSink };
+		std::vector<spdlog::sink_ptr> sinks = { consoleSink, ringBufferSink };
+
+		const auto logFile = std::make_shared<LogFile>();
+		const bool hasFile = in_fileName.empty() == false && logFile->Open(in_fileName);
+
+		if (hasFile)
+		{
+			logFile->set_pattern(filePattern);
+			sinks.push_back(logFile);
+		}
 
 		for (size_t index = 0; index < categoryCount; ++index)
 		{
@@ -161,15 +173,23 @@ namespace solar::log
 
 			logger->set_level(spdlog::level::trace);
 
-			// Errors need to be flushed immediately so that we can get the cause of crashes
-			logger->flush_on(spdlog::level::err);
+			// Whatever came just before a crash is what explains it, so nothing waits to be written
+			logger->flush_on(spdlog::level::trace);
 
 			loggers[index] = std::move(logger);
+		}
+
+		if (in_fileName.empty() == false && hasFile == false)
+		{
+			SOLAR_LOG_WARN(CORE, "There is no log file, as nothing can be written beside the executable");
 		}
 	}
 
 	void Shutdown()
 	{
+		// A log without this ended some other way
+		SOLAR_LOG_INFO(CORE, "Closed");
+
 		for (auto& logger : loggers)
 		{
 			if (logger != nullptr)

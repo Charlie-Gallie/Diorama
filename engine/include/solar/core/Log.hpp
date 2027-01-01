@@ -67,7 +67,8 @@ namespace solar::log
 		int line = 0;
 	};
 
-	void Initialize();
+	// The console gets everything but TRACE. Given a name, a file in the logs folder beside the executable gets that too
+	void Initialize(std::string_view in_fileName = {});
 	void Shutdown();
 
 	// Per-category minimum level to discard lower level messages

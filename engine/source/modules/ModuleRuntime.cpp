@@ -309,7 +309,14 @@ namespace solar
 			inout_module.timer = {};
 			++inout_module.buildCount;
 
-			SOLAR_LOG_INFO(MODULES, "Started {}", fileName);
+			if (inout_module.buildCount == 1)
+			{
+				SOLAR_LOG_TRACE(MODULES, "Started {}", fileName);
+			}
+			else
+			{
+				SOLAR_LOG_INFO(MODULES, "Restarted {}", fileName);
+			}
 
 			return Error::NONE;
 		}
@@ -591,7 +598,7 @@ namespace solar
 
 			inout_module.loadedTime = time;
 
-			SOLAR_LOG_INFO(MODULES, "{} changed on disk, restarting it", inout_module.fileName);
+			SOLAR_LOG_TRACE(MODULES, "{} changed on disk, restarting it", inout_module.fileName);
 
 			// A build that fails to start has already said why, and whatever was running carries on
 			(void)Start(inout_module);

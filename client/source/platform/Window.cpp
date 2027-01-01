@@ -112,7 +112,6 @@ namespace solar
 			return solar::Error::PLATFORM_FAILURE;
 		}
 
-		SOLAR_LOG_INFO(PLATFORM, "Constructed window");
 		return Error::NONE;
 	}
 }
