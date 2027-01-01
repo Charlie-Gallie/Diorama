@@ -90,11 +90,13 @@ namespace solar::shader
 		int4 fill; // in x, the entry to write everywhere
 	};
 
-	// Whether any instance could be met by a ray, by where on the screen it starts or where it lies seen from
-	// the sun. Each row of tiles is the bits of one number, so there can be no more than 32 across
-	static const int viewTilesX = 32;
-	static const int viewTilesY = 24;
-	static const int sunTiles = 32;
+	// Which instances a ray could meet, by where on the screen it starts or where it lies seen from the sun. The buffer of them
+	// starts with where each tile's list begins, the screen's tiles first, and a list ends where the next one begins
+	static const int viewTilesX = 64;
+	static const int viewTilesY = 36;
+	static const int sunTiles = 64;
+	static const int firstSunTile = viewTilesX * viewTilesY;
+	static const int instanceTileCount = firstSunTile + sunTiles * sunTiles;
 
 	// Pixels along each side of a tile of the beam pass, which finds how far every ray in the tile can go through nothing but air
 	static const int beamTile = 8;
@@ -166,9 +168,9 @@ namespace solar::shader
 	// One entry per uploaded model, in a storage buffer rebuilt alongside the atlas
 	struct ModelData
 	{
-		float4 offset; // xyz atlas offset in voxels, w voxel size in metres
+		// Models are stacked along z in the atlas, so the slice each starts at is all it takes to find it
+		float4 place; // x first slice of its voxels, y first slice of its coarse cells, w voxel size in metres
 		float4 size; // xyz size in voxels
-		float4 coarse; // xyz coarse atlas offset in cells, w voxels per cell
 	};
 
 	// Whether an instance is drawn with what is shown now, and with what that is changing from, and whether it is as light
@@ -191,11 +193,10 @@ namespace solar::shader
 		float4 sphere; // xyz centre in metres, w radius
 	};
 
-	// The storage buffers are sized for capacity rather than for what is in them, so how much is
-	// in use travels here. This is also the cheap place for any other per-frame scene value
+	// What the scene needs to know that changes from frame to frame
 	struct SceneConstants
 	{
-		float4 counts; // x instance count, y terrain on, z the block all the terrain is below, from the origin chunk, w the instance that shows through what hides it, or negative
+		float4 counts; // x nothing, y terrain on, z the block all the terrain is below, from the origin chunk, w the instance that shows through what hides it, or negative
 
 		// Every position the shader sees is measured from the corner of the chunk the camera is in, so
 		// floats stay small however far out the camera goes. Adding this back gives exact world blocks
@@ -228,10 +229,6 @@ namespace solar::shader
 		// How the light of the room is. x the share of the sun there is, y how near something has to be to cast a shadow, in
 		// metres, z how light everything outside the map is
 		float4 roomLights[2];
-
-		// Four rows of tiles to an entry
-		int4 viewInstances[viewTilesY / 4];
-		int4 sunInstances[sunTiles / 4];
 
 		// Which sun tile a point is in: the point along xyz, plus w, counted in tiles
 		float4 sunTileX;

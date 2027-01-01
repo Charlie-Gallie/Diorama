@@ -201,6 +201,23 @@ namespace solar
 		bool showsThrough = false;
 	};
 
+	// A buffer that is filled again every frame. Grown when a frame needs more than fits and never shrunk
+	struct FrameBuffer
+	{
+		GpuHandle<SDL_GPUBuffer> buffer;
+		GpuHandle<SDL_GPUTransferBuffer> transfer;
+		size_t capacity = 0; // in bytes
+	};
+
+	// The tiles that rays which could meet an instance start in, up to and including the last. There are none if that is before the first
+	struct InstanceReach
+	{
+		glm::ivec2 viewFirst = { 0, 0 };
+		glm::ivec2 viewLast = { -1, -1 };
+		glm::ivec2 sunFirst = { 0, 0 };
+		glm::ivec2 sunLast = { -1, -1 };
+	};
+
 	// Everything the beams from the sun depend on
 	struct SunBeamSource
 	{
@@ -296,15 +313,13 @@ namespace solar
 		// Goes up whenever what is solid may have changed
 		uint64_t terrainRevision = 1;
 
-		// Refilled every frame. Grown when a frame has more instances than fit and never shrunk.
-		// The transfer buffer is cycled as it is mapped, so a frame still in flight keeps the copy
-		// it was given
-		GpuHandle<SDL_GPUBuffer> instanceBuffer;
-		GpuHandle<SDL_GPUTransferBuffer> instanceTransfer;
-		int instanceCapacity = 0;
+		FrameBuffer instances;
+		FrameBuffer instanceTiles;
 
-		// Kept between frames so that sorting the instances does not allocate every frame
+		// Kept between frames so that none of them allocates every frame
 		std::vector<SortedInstance> sortedInstances;
+		std::vector<InstanceReach> instanceReaches;
+		std::vector<uint32_t> tileLists;
 
 		ImGuiLayer imGuiLayer;
 	};

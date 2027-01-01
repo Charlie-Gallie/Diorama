@@ -72,6 +72,7 @@ Texture2D<float> sunBeams : register(t7, space2);
 StructuredBuffer<ModelData> modelData : register(t8, space2);
 StructuredBuffer<InstanceData> instanceData : register(t9, space2);
 StructuredBuffer<float4> blockColours : register(t10, space2);
+StructuredBuffer<uint> instanceTiles : register(t11, space2);
 
 // Two things that every part of the shader needs, in one number because anything kept takes a register all the way through.
 // A static global is private to each pixel, so changing it needs no atomics.
@@ -176,15 +177,13 @@ struct BlockPatternRef
 
 // Every model lives in one 3D texture at its own offset, so a lookup is a local voxel plus that
 // offset. The size is the model's own, which is what keeps one model from reading into the next
+// Kept small, because a ray holds on to all of it for as long as it is inside a model
 struct Model
 {
-	int3 offset;
+	int firstSlice;
+	int firstCoarseSlice;
 	int3 size;
 	float voxelSize;
-
-	int3 coarseOffset;
-	int3 coarseSize;
-	float coarseCell;
 
 	// Set for the terrain, which is read through the same functions as a model so ambient occlusion
 	// and the smooth normal work on it unchanged
@@ -207,16 +206,11 @@ Model GetModel(int in_index)
 	Model model;
 	const ModelData data = modelData[in_index];
 
-	model.offset = (int3)data.offset.xyz;
+	model.firstSlice = (int)data.place.x;
+	model.firstCoarseSlice = (int)data.place.y;
 	model.size = (int3)data.size.xyz;
-	model.voxelSize = data.offset.w;
-	model.coarseOffset = (int3)data.coarse.xyz;
-	model.coarseCell = data.coarse.w;
+	model.voxelSize = data.place.w;
 	model.terrain = false;
-
-	// Derived rather than passed, so there is one less number to keep in step with the renderer
-	const int cell = (int)model.coarseCell;
-	model.coarseSize = (model.size + cell - 1) / cell;
 
 	return model;
 }
@@ -273,12 +267,10 @@ float3 LocalToWorld(Instance in_instance, float3 in_direction)
 Model TerrainModel()
 {
 	Model model;
-	model.offset = int3(0, 0, 0);
+	model.firstSlice = 0;
+	model.firstCoarseSlice = 0;
 	model.size = int3(0, 0, 0);
 	model.voxelSize = 1.0f / voxelsPerMetre;
-	model.coarseOffset = int3(0, 0, 0);
-	model.coarseSize = int3(0, 0, 0);
-	model.coarseCell = 1.0f;
 	model.terrain = true;
 
 	return model;
@@ -437,17 +429,17 @@ uint SampleVoxel(Model in_model, int3 in_voxel)
 		return 0;
 	}
 
-	return voxels.Load(int4(in_model.offset + in_voxel, 0));
+	return voxels.Load(int4(in_voxel.xy, in_model.firstSlice + in_voxel.z, 0));
 }
 
 uint SampleCoarse(Model in_model, int3 in_cell)
 {
-	if (any(in_cell < 0) || any(in_cell >= in_model.coarseSize))
+	if (any(in_cell < 0) || any(in_cell * coarseCell >= in_model.size))
 	{
 		return 0;
 	}
 
-	return coarseVoxels.Load(int4(in_model.coarseOffset + in_cell, 0));
+	return coarseVoxels.Load(int4(in_cell.xy, in_model.firstCoarseSlice + in_cell.z, 0));
 }
 
 struct TraceResult
@@ -576,13 +568,13 @@ TraceResult TraceGrid(Model in_model, float3 in_origin, float3 in_direction, flo
 
 	// One reciprocal rather than six divides, and the coarse grid is just the fine one scaled, so
 	// its step length per axis is the fine one multiplied by the cell size
-	const float inverseCell = 1.0f / in_model.coarseCell;
+	const float inverseCell = 1.0f / coarseCell;
 
 	const float3 coarseOrigin = in_origin * inverseCell;
 	const float3 coarseDirection = in_direction * inverseCell;
 
 	const float3 fineDelta = 1.0f / abs(in_direction);
-	const float3 coarseDelta = fineDelta * in_model.coarseCell;
+	const float3 coarseDelta = fineDelta * coarseCell;
 
 	Walk coarse = BeginWalk(coarseOrigin, coarseDirection, coarseDelta, in_tStart, in_entryNormal);
 
@@ -879,25 +871,31 @@ bool MissesInstanceSphere(int in_index, float3 in_origin, float3 in_direction, f
 	return dot(nearest, nearest) > radius * radius;
 }
 
-// Whether a camera ray could meet an instance, by where it starts on the screen
-bool IsInstanceInView(float2 in_uv)
+// Where the list of a tile's instances begins, and where it ends
+int2 GetInstanceList(int in_tile)
+{
+	return int2(instanceTiles[in_tile], instanceTiles[in_tile + 1]);
+}
+
+// The instances that a camera ray could meet, by where it starts on the screen
+int2 GetInstancesInView(float2 in_uv)
 {
 	const int2 tile = clamp((int2)(in_uv * float2(viewTilesX, viewTilesY)), 0, int2(viewTilesX, viewTilesY) - 1);
 
-	return ((asuint(scene.viewInstances[tile.y >> 2][tile.y & 3]) >> tile.x) & 1u) != 0;
+	return GetInstanceList(tile.y * viewTilesX + tile.x);
 }
 
-// Whether an instance could be between a point and the sun
-bool IsInstanceTowardsSun(float3 in_point)
+// The instances that could be between a point and the sun
+int2 GetInstancesTowardsSun(float3 in_point)
 {
 	const int2 tile = (int2)floor(float2(dot(in_point, scene.sunTileX.xyz) + scene.sunTileX.w, dot(in_point, scene.sunTileY.xyz) + scene.sunTileY.w));
 
 	if (any(tile < 0) || any(tile >= sunTiles))
 	{
-		return false;
+		return int2(0, 0);
 	}
 
-	return ((asuint(scene.sunInstances[tile.y >> 2][tile.y & 3]) >> tile.x) & 1u) != 0;
+	return GetInstanceList(firstSunTile + tile.y * sunTiles + tile.x);
 }
 
 // How far up towards the sun there could be any terrain in the way, or in_furthest outside the square of tiles
@@ -1017,17 +1015,13 @@ SceneHit TraceScene(float3 in_origin, float3 in_direction, CutawayRay in_cut, fl
 		}
 	}
 
-	// Most rays are nowhere near any of them. Leaving here rather than keeping a list of the ones worth a look
-	// takes fewer registers, which matters more than the tests it would save
-	if ((in_anyHit ? IsInstanceTowardsSun(in_origin) : IsInstanceInView(in_uv)) == false)
-	{
-		return result;
-	}
+	// Most rays are nowhere near any of them, and their list is empty
+	const int2 list = in_anyHit ? GetInstancesTowardsSun(in_origin) : GetInstancesInView(in_uv);
 
-	const int instanceCount = (int)scene.counts.x;
-
-	for (int i = 0; i < instanceCount; ++i)
+	for (int place = list.x; place < list.y; ++place)
 	{
+		const int i = (int)instanceTiles[place];
+
 		// Before anything else, because it needs no instance data beyond its own row and most
 		// instances are nowhere near any given ray
 		const bool isPlayer = in_anyHit == false && i == (int)scene.counts.w;

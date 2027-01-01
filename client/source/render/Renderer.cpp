@@ -19,8 +19,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -41,7 +43,7 @@ namespace solar
 		using shader::coarseCell;
 
 		static_assert(
-			sizeof(shader::ModelData) == 48 && sizeof(shader::InstanceData) == 48,
+			sizeof(shader::ModelData) == 32 && sizeof(shader::InstanceData) == 48,
 			"Vec4 must be four packed floats, as float4 is in HLSL"
 		);
 
@@ -50,7 +52,7 @@ namespace solar
 			"SceneShared.hlsli and solar/world/Block.hpp disagree on the size of a block or a chunk"
 		);
 
-		static_assert(sizeof(shader::SceneConstants) == 16 * (4 + 2 * (1 + 2 * shader::cutawayCutLayers) + 1 + 1 + 2 + 2 + 2 + 6 + 8 + 2), "SceneConstants must be laid out in whole 16 byte rows, as in HLSL");
+		static_assert(sizeof(shader::SceneConstants) == 16 * (4 + 2 * (1 + 2 * shader::cutawayCutLayers) + 1 + 1 + 2 + 2 + 2 + 2), "SceneConstants must be laid out in whole 16 byte rows, as in HLSL");
 
 		// Every layer of one of the two maps
 		constexpr size_t cutawayMapBytes = sizeof(uint32_t) * shader::cutawaySize * shader::cutawaySize * shader::cutawayLayers;
@@ -218,8 +220,8 @@ namespace solar
 		// The compute passes over the terrain run in groups of 4 cubed threads
 		constexpr int terrainGroupSize = 4;
 
-		// Instances the buffer starts with, before any frame has asked for more
-		constexpr int initialInstanceCapacity = 64;
+		// What a buffer that is filled every frame starts with, in bytes, before any frame has asked for more
+		constexpr size_t smallestFrameBuffer = 65536;
 
 		constexpr bool enableGpuDebug = SOLAR_GPU_VALIDATION_ENABLED;
 
@@ -423,41 +425,72 @@ namespace solar
 
 		// Doubles rather than fitting exactly, so a scene that keeps growing does not recreate the
 		// buffer every frame
-		bool EnsureInstanceCapacity(GpuResources& inout_gpu, int in_count)
+		[[nodiscard]] bool EnsureCapacity(SDL_GPUDevice* in_gpuDevice, FrameBuffer& inout_buffer, size_t in_bytes)
 		{
-			if (in_count <= inout_gpu.instanceCapacity)
+			if (in_bytes <= inout_buffer.capacity)
 			{
 				return true;
 			}
 
-			const int capacity = SDL_max(in_count, SDL_max(inout_gpu.instanceCapacity * 2, initialInstanceCapacity));
-			const size_t bytes = static_cast<size_t>(capacity) * sizeof(shader::InstanceData);
-
-			SDL_GPUDevice* const gpuDevice = inout_gpu.device.Get();
+			const size_t capacity = std::max(in_bytes, std::max(inout_buffer.capacity * 2, smallestFrameBuffer));
 
 			SDL_GPUTransferBufferCreateInfo transferInfo{};
 			transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-			transferInfo.size = static_cast<Uint32>(bytes);
+			transferInfo.size = static_cast<Uint32>(capacity);
 
-			GpuHandle<SDL_GPUBuffer> buffer = CreateStorageBuffer(gpuDevice, bytes);
-			GpuHandle<SDL_GPUTransferBuffer> transfer(gpuDevice, SDL_CreateGPUTransferBuffer(gpuDevice, &transferInfo));
+			GpuHandle<SDL_GPUBuffer> buffer = CreateStorageBuffer(in_gpuDevice, capacity);
+			GpuHandle<SDL_GPUTransferBuffer> transfer(in_gpuDevice, SDL_CreateGPUTransferBuffer(in_gpuDevice, &transferInfo));
 
 			if (buffer.Get() == nullptr || transfer.Get() == nullptr)
 			{
-				SOLAR_LOG_ERR(RENDER, "Failed to make room for {} instances: {}", capacity, SDL_GetError());
+				SOLAR_LOG_ERR(RENDER, "Failed to make room for {} bytes of instances: {}", capacity, SDL_GetError());
 				return false;
 			}
 
-			inout_gpu.instanceBuffer = std::move(buffer);
-			inout_gpu.instanceTransfer = std::move(transfer);
-			inout_gpu.instanceCapacity = capacity;
+			inout_buffer.buffer = std::move(buffer);
+			inout_buffer.transfer = std::move(transfer);
+			inout_buffer.capacity = capacity;
 
 			return true;
 		}
 
-		// Each instance reduced to what the shader needs and sorted nearest first. Returns how many
-		// there are, which is all of them now that nothing caps the count
-		int BuildInstances(
+		// Starts filling a buffer again, or gives null if it cannot be. Cycled, so a frame still in flight keeps the copy it was given
+		[[nodiscard]] void* MapFrameBuffer(SDL_GPUDevice* in_gpuDevice, FrameBuffer& inout_buffer, size_t in_bytes)
+		{
+			if (EnsureCapacity(in_gpuDevice, inout_buffer, in_bytes) == false)
+			{
+				return nullptr;
+			}
+
+			void* const mapped = SDL_MapGPUTransferBuffer(in_gpuDevice, inout_buffer.transfer.Get(), true);
+
+			if (mapped == nullptr)
+			{
+				SOLAR_LOG_ERR(RENDER, "Failed to map a transfer buffer for instances: {}", SDL_GetError());
+			}
+
+			return mapped;
+		}
+
+		// Sends what it was filled with through a copy pass, so this has to happen outside any render pass
+		void UploadFrameBuffer(SDL_GPUDevice* in_gpuDevice, SDL_GPUCommandBuffer* in_commandBuffer, const FrameBuffer& in_buffer, size_t in_bytes)
+		{
+			SDL_UnmapGPUTransferBuffer(in_gpuDevice, in_buffer.transfer.Get());
+
+			SDL_GPUTransferBufferLocation source{};
+			source.transfer_buffer = in_buffer.transfer.Get();
+
+			SDL_GPUBufferRegion destination{};
+			destination.buffer = in_buffer.buffer.Get();
+			destination.size = static_cast<Uint32>(in_bytes);
+
+			SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(in_commandBuffer);
+			SDL_UploadToGPUBuffer(copyPass, &source, &destination, true);
+			SDL_EndGPUCopyPass(copyPass);
+		}
+
+		// Each instance reduced to what the shader needs and sorted nearest first
+		void BuildInstances(
 			GpuResources& inout_gpu,
 			const VoxelInstance* in_instances,
 			int in_instanceCount,
@@ -472,7 +505,7 @@ namespace solar
 
 			if (in_instances == nullptr || models.empty())
 			{
-				return 0;
+				return;
 			}
 
 			const int lastModel = static_cast<int>(models.size()) - 1;
@@ -480,6 +513,11 @@ namespace solar
 			for (int index = 0; index < in_instanceCount; ++index)
 			{
 				const VoxelInstance& instance = in_instances[index];
+
+				if (instance.isShown == false && instance.wasShown == false && instance.showsThrough == false)
+				{
+					continue;
+				}
 
 				// Clamped rather than rejected, so a bad index draws the first model instead of
 				// reading past the end of the buffer in the shader
@@ -525,8 +563,6 @@ namespace solar
 			{
 				return in_a.distance < in_b.distance;
 			});
-
-			return static_cast<int>(sorted.size());
 		}
 
 		// Any two directions square to the sun and to each other will do
@@ -557,56 +593,61 @@ namespace solar
 			out_scene.sunBeamY = place(plane[1]);
 		}
 
-		// Marks the tiles of the screen, and of the plane facing the sun, that the instances' spheres cover, so
-		// a ray that is nowhere near one never looks for it
-		void MarkInstanceTiles(
-			const GpuResources& in_gpu,
+		// The tiles along one axis of the screen that a sphere covers, from how far across its centre is, how far ahead, and how
+		// many tiles there are to a slope of one. Exact seen from above or from the side, which is a little more than it covers
+		glm::ivec2 FindTilesAcross(float in_across, float in_ahead, float in_radius, float in_tilesPerSlope, int in_tiles)
+		{
+			// To spare for rounding, and for each frame aiming at a slightly different place in the pixel
+			constexpr float margin = 0.1f;
+			constexpr float steepest = glm::half_pi<float>() - 0.001f;
+
+			const float distance = glm::length(Vec2(in_across, in_ahead));
+
+			if (distance <= in_radius)
+			{
+				return { 0, in_tiles - 1 };
+			}
+
+			const float middle = std::atan2(in_across, in_ahead);
+			const float reach = glm::asin(in_radius / distance);
+
+			if (middle - reach >= steepest || middle + reach <= -steepest)
+			{
+				return { 0, -1 };
+			}
+
+			const float half = 0.5f * static_cast<float>(in_tiles);
+			const float first = half + glm::tan(glm::max(middle - reach, -steepest)) * in_tilesPerSlope - margin;
+			const float last = half + glm::tan(glm::min(middle + reach, steepest)) * in_tilesPerSlope + margin;
+
+			if (last < 0.0f || first >= static_cast<float>(in_tiles))
+			{
+				return { 0, -1 };
+			}
+
+			return {
+				static_cast<int>(glm::max(first, 0.0f)),
+				static_cast<int>(glm::min(last, static_cast<float>(in_tiles - 1))),
+			};
+		}
+
+		// Lists the instances that could be met from each tile of the screen, and of the plane facing the sun, so a ray only looks
+		// for those. They stay nearest first within a list
+		void ListInstances(
+			GpuResources& inout_gpu,
 			const Camera& in_camera,
 			float in_aspect,
 			const Vec3& in_sunDirection,
-			int in_count,
 			shader::SceneConstants& out_scene
 		)
 		{
-			constexpr int viewTileCount = shader::viewTilesX * shader::viewTilesY;
-
-			// A row of tiles each
-			std::array<uint32_t, shader::viewTilesY> viewRows{};
-			std::array<uint32_t, shader::sunTiles> sunRows{};
+			const std::vector<SortedInstance>& instances = inout_gpu.sortedInstances;
+			std::vector<InstanceReach>& reaches = inout_gpu.instanceReaches;
+			std::vector<uint32_t>& lists = inout_gpu.tileLists;
 
 			const CameraBasis basis = GetCameraBasis(in_camera);
 			const float scale = glm::tan(in_camera.fovY * 0.5f);
-
-			const auto directionAt = [&](float in_x, float in_y)
-			{
-				const float x = (in_x / shader::viewTilesX) * 2.0f - 1.0f;
-				const float y = 1.0f - (in_y / shader::viewTilesY) * 2.0f;
-
-				return glm::normalize(basis.forward + basis.right * (x * scale * in_aspect) + basis.up * (y * scale));
-			};
-
-			// A cone around each tile, from its middle out to its furthest corner
-			std::array<Vec3, viewTileCount> tileDirections;
-			float tileAngle = 0.0f;
-
-			for (int y = 0; y < shader::viewTilesY; ++y)
-			{
-				for (int x = 0; x < shader::viewTilesX; ++x)
-				{
-					const float left = static_cast<float>(x);
-					const float top = static_cast<float>(y);
-					const Vec3 middle = directionAt(left + 0.5f, top + 0.5f);
-
-					for (const Vec2& corner : { Vec2(0.0f, 0.0f), Vec2(1.0f, 0.0f), Vec2(0.0f, 1.0f), Vec2(1.0f, 1.0f) })
-					{
-						// The angle by the distance between the two, which stays exact where a cosine does not
-						const float chord = glm::length(directionAt(left + corner.x, top + corner.y) - middle);
-						tileAngle = std::max(tileAngle, 2.0f * glm::asin(glm::min(chord * 0.5f, 1.0f)));
-					}
-
-					tileDirections[static_cast<size_t>(y * shader::viewTilesX + x)] = middle;
-				}
-			}
+			const Vec2 tilesPerSlope = Vec2(shader::viewTilesX / in_aspect, shader::viewTilesY) * 0.5f / scale;
 
 			const auto [sunX, sunY] = GetSunPlane(in_sunDirection);
 
@@ -619,60 +660,79 @@ namespace solar
 				return Vec2(glm::dot(Vec3(in_sphere), sunX), glm::dot(Vec3(in_sphere), sunY));
 			};
 
-			for (int index = 0; index < in_count; ++index)
+			for (const SortedInstance& instance : instances)
 			{
-				const Vec4& sphere = in_gpu.sortedInstances[static_cast<size_t>(index)].data.sphere;
+				const Vec4& sphere = instance.data.sphere;
 
 				sunMin = glm::min(sunMin, onSunPlane(sphere) - sphere.w);
 				sunMax = glm::max(sunMax, onSunPlane(sphere) + sphere.w);
 			}
 
-			const Vec2 sunScale = in_count > 0 ? Vec2(static_cast<float>(shader::sunTiles)) / glm::max(sunMax - sunMin, Vec2(0.01f)) : Vec2(0.0f);
+			const Vec2 sunScale = instances.empty() ? Vec2(0.0f) : Vec2(static_cast<float>(shader::sunTiles)) / glm::max(sunMax - sunMin, Vec2(0.01f));
 
-			// A little to spare for rounding, here and in the shader
-			constexpr float margin = 0.01f;
+			// How many there are in each tile is counted one place along, and adding those up gives where each list begins
+			lists.assign(static_cast<size_t>(shader::instanceTileCount) + 1, 0);
+			reaches.clear();
 
-			for (int index = 0; index < in_count; ++index)
+			const auto forEachTile = [](const InstanceReach& in_reach, const auto& in_function)
 			{
-				const Vec4& sphere = in_gpu.sortedInstances[static_cast<size_t>(index)].data.sphere;
+				for (int y = in_reach.viewFirst.y; y <= in_reach.viewLast.y; ++y)
+				{
+					for (int x = in_reach.viewFirst.x; x <= in_reach.viewLast.x; ++x)
+					{
+						in_function(static_cast<size_t>(y * shader::viewTilesX + x));
+					}
+				}
+
+				for (int y = in_reach.sunFirst.y; y <= in_reach.sunLast.y; ++y)
+				{
+					for (int x = in_reach.sunFirst.x; x <= in_reach.sunLast.x; ++x)
+					{
+						in_function(static_cast<size_t>(shader::firstSunTile + y * shader::sunTiles + x));
+					}
+				}
+			};
+
+			for (const SortedInstance& instance : instances)
+			{
+				// A little to spare for rounding, here and in the shader
+				constexpr float margin = 0.01f;
+
+				const Vec4& sphere = instance.data.sphere;
 				const float radius = sphere.w + margin;
-
 				const Vec3 toCentre = Vec3(sphere) - in_camera.position;
-				const float distance = glm::length(toCentre);
+				const float ahead = glm::dot(toCentre, basis.forward);
 
-				// Everything within reach of the cone, or everywhere once the camera is inside the sphere
-				const float reach = distance > radius ? glm::asin(radius / distance) + tileAngle + 0.001f : glm::pi<float>();
-				const float furthest = reach < glm::pi<float>() ? glm::cos(reach) : -2.0f;
+				const glm::ivec2 columns = FindTilesAcross(glm::dot(toCentre, basis.right), ahead, radius, tilesPerSlope.x, shader::viewTilesX);
+				const glm::ivec2 rows = FindTilesAcross(-glm::dot(toCentre, basis.up), ahead, radius, tilesPerSlope.y, shader::viewTilesY);
 
-				for (int tile = 0; tile < viewTileCount; ++tile)
-				{
-					if (glm::dot(tileDirections[static_cast<size_t>(tile)], toCentre) >= furthest * distance)
-					{
-						viewRows[static_cast<size_t>(tile / shader::viewTilesX)] |= 1u << (tile % shader::viewTilesX);
-					}
-				}
+				InstanceReach reach;
+				reach.viewFirst = { columns.x, rows.x };
+				reach.viewLast = { columns.y, rows.y };
+				reach.sunFirst = glm::clamp(glm::ivec2(glm::floor((onSunPlane(sphere) - radius - sunMin) * sunScale)), 0, shader::sunTiles - 1);
+				reach.sunLast = glm::clamp(glm::ivec2(glm::floor((onSunPlane(sphere) + radius - sunMin) * sunScale)), 0, shader::sunTiles - 1);
 
-				const glm::ivec2 low = glm::clamp(glm::ivec2(glm::floor((onSunPlane(sphere) - radius - sunMin) * sunScale)), 0, shader::sunTiles - 1);
-				const glm::ivec2 high = glm::clamp(glm::ivec2(glm::floor((onSunPlane(sphere) + radius - sunMin) * sunScale)), 0, shader::sunTiles - 1);
-
-				for (int y = low.y; y <= high.y; ++y)
-				{
-					for (int x = low.x; x <= high.x; ++x)
-					{
-						sunRows[static_cast<size_t>(y)] |= 1u << x;
-					}
-				}
+				reaches.push_back(reach);
+				forEachTile(reach, [&](size_t in_tile) { ++lists[in_tile + 1]; });
 			}
 
-			static_assert(sizeof(viewRows) == sizeof(out_scene.viewInstances) && sizeof(sunRows) == sizeof(out_scene.sunInstances), "Four rows to an entry");
+			lists[0] = static_cast<uint32_t>(shader::instanceTileCount) + 1;
+			std::partial_sum(lists.begin(), lists.end(), lists.begin());
+			lists.resize(lists.back());
 
-			std::memcpy(out_scene.viewInstances, viewRows.data(), sizeof(viewRows));
-			std::memcpy(out_scene.sunInstances, sunRows.data(), sizeof(sunRows));
+			// Each list is filled from where it begins, which leaves its beginning where the next one's should be
+			for (size_t index = 0; index < reaches.size(); ++index)
+			{
+				forEachTile(reaches[index], [&](size_t in_tile) { lists[lists[in_tile]++] = static_cast<uint32_t>(index); });
+			}
+
+			std::copy_backward(lists.begin(), lists.begin() + shader::instanceTileCount, lists.begin() + shader::instanceTileCount + 1);
+			lists[0] = static_cast<uint32_t>(shader::instanceTileCount) + 1;
 
 			out_scene.sunTileX = Vec4(sunX * sunScale.x, -sunMin.x * sunScale.x);
 			out_scene.sunTileY = Vec4(sunY * sunScale.y, -sunMin.y * sunScale.y);
 
-			if (in_count == 0)
+			if (instances.empty())
 			{
 				out_scene.sunTileX = Vec4(0.0f);
 				out_scene.sunTileY = Vec4(0.0f);
@@ -680,13 +740,13 @@ namespace solar
 		}
 
 		// The place in the sorted instances of the one whose outline shows through what hides it, or negative
-		int FindInstanceShowingThrough(const GpuResources& in_gpu, int in_count)
+		int FindInstanceShowingThrough(const GpuResources& in_gpu)
 		{
-			for (int index = 0; index < in_count; ++index)
+			for (size_t index = 0; index < in_gpu.sortedInstances.size(); ++index)
 			{
-				if (in_gpu.sortedInstances[static_cast<size_t>(index)].showsThrough)
+				if (in_gpu.sortedInstances[index].showsThrough)
 				{
-					return index;
+					return static_cast<int>(index);
 				}
 			}
 
@@ -715,51 +775,41 @@ namespace solar
 			return top;
 		}
 
-		// Through a copy pass, so this has to happen outside any render pass
-		[[nodiscard]] bool UploadInstances(GpuResources& inout_gpu, SDL_GPUCommandBuffer* in_commandBuffer, int in_count)
+		// The instances and the lists of them. Nothing can be drawn without both
+		[[nodiscard]] bool UploadInstances(GpuResources& inout_gpu, SDL_GPUCommandBuffer* in_commandBuffer)
 		{
-			if (in_count == 0)
-			{
-				return true;
-			}
-
-			if (EnsureInstanceCapacity(inout_gpu, in_count) == false)
-			{
-				return false;
-			}
-
 			SDL_GPUDevice* const gpuDevice = inout_gpu.device.Get();
-			const size_t bytes = static_cast<size_t>(in_count) * sizeof(shader::InstanceData);
+			const size_t instanceBytes = inout_gpu.sortedInstances.size() * sizeof(shader::InstanceData);
+			const size_t listBytes = inout_gpu.tileLists.size() * sizeof(uint32_t);
 
-			shader::InstanceData* const mapped = static_cast<shader::InstanceData*>(
-				SDL_MapGPUTransferBuffer(gpuDevice, inout_gpu.instanceTransfer.Get(), true)
-			);
+			if (instanceBytes > 0)
+			{
+				void* const mapped = MapFrameBuffer(gpuDevice, inout_gpu.instances, instanceBytes);
+
+				if (mapped == nullptr)
+				{
+					return false;
+				}
+
+				shader::InstanceData* next = static_cast<shader::InstanceData*>(mapped);
+
+				for (const SortedInstance& instance : inout_gpu.sortedInstances)
+				{
+					*next++ = instance.data;
+				}
+
+				UploadFrameBuffer(gpuDevice, in_commandBuffer, inout_gpu.instances, instanceBytes);
+			}
+
+			void* const mapped = MapFrameBuffer(gpuDevice, inout_gpu.instanceTiles, listBytes);
 
 			if (mapped == nullptr)
 			{
-				SOLAR_LOG_ERR(RENDER, "Failed to map the instance transfer buffer: {}", SDL_GetError());
 				return false;
 			}
 
-			for (int index = 0; index < in_count; ++index)
-			{
-				mapped[index] = inout_gpu.sortedInstances[index].data;
-			}
-
-			SDL_UnmapGPUTransferBuffer(gpuDevice, inout_gpu.instanceTransfer.Get());
-
-			SDL_GPUTransferBufferLocation source{};
-			source.transfer_buffer = inout_gpu.instanceTransfer.Get();
-
-			SDL_GPUBufferRegion destination{};
-			destination.buffer = inout_gpu.instanceBuffer.Get();
-			destination.size = static_cast<Uint32>(bytes);
-
-			// Cycled because the whole region is overwritten, so a frame still reading the old
-			// contents is given a buffer of its own rather than being waited on
-			SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(in_commandBuffer);
-			SDL_UploadToGPUBuffer(copyPass, &source, &destination, true);
-			SDL_EndGPUCopyPass(copyPass);
+			std::memcpy(mapped, inout_gpu.tileLists.data(), listBytes);
+			UploadFrameBuffer(gpuDevice, in_commandBuffer, inout_gpu.instanceTiles, listBytes);
 
 			return true;
 		}
@@ -1587,7 +1637,7 @@ namespace solar
 		// is also as many as SDL_GPU allows per stage. Eight storage textures: the model atlas and its
 		// skip volume, the block patterns, the terrain's blocks, what is cut away, how light its rooms are and both kinds of beams. Three
 		// storage buffers: models, instances and block colours
-		const GpuHandle<SDL_GPUShader> sceneShader = LoadShader(gpuDevice, "shaders/Scene.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 8, 0, 3);
+		const GpuHandle<SDL_GPUShader> sceneShader = LoadShader(gpuDevice, "shaders/Scene.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 8, 0, 4);
 
 		// The same but for the beams, which it makes, and the buffers, which it has no use for
 		const GpuHandle<SDL_GPUShader> beamShader = LoadShader(gpuDevice, "shaders/Beam.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 6, 0, 0);
@@ -1726,7 +1776,7 @@ namespace solar
 		}
 
 		// Made now rather than on the first frame, so the scene pass always has a buffer to bind
-		if (EnsureInstanceCapacity(*gpu, initialInstanceCapacity) == false)
+		if (EnsureCapacity(gpuDevice, gpu->instances, smallestFrameBuffer) == false || EnsureCapacity(gpuDevice, gpu->instanceTiles, smallestFrameBuffer) == false)
 		{
 			return Error::RENDERER_FAILURE;
 		}
@@ -1860,9 +1910,8 @@ namespace solar
 		{
 			const LoadedModel& loaded = layout[index];
 
-			modelData[index].offset = Vec4(loaded.atlasOffset, loaded.voxelSize);
+			modelData[index].place = Vec4(static_cast<float>(loaded.atlasOffset.z), static_cast<float>(loaded.coarseOffset.z), 0.0f, loaded.voxelSize);
 			modelData[index].size = Vec4(loaded.size, 0.0f);
-			modelData[index].coarse = Vec4(loaded.coarseOffset, static_cast<float>(coarseCell));
 		}
 
 		const size_t modelBytes = modelData.size() * sizeof(shader::ModelData);
@@ -2538,12 +2587,7 @@ namespace solar
 		Camera relativeCamera = in_camera;
 		relativeCamera.position -= origin;
 
-		int instanceCount = BuildInstances(*gpu, in_instances, in_instanceCount, relativeCamera.position, origin);
-
-		if (UploadInstances(*gpu, commandBuffer, instanceCount) == false)
-		{
-			instanceCount = 0;
-		}
+		BuildInstances(*gpu, in_instances, in_instanceCount, relativeCamera.position, origin);
 
 		const std::optional<int> terrainTop = FindTerrainTop(*gpu);
 
@@ -2580,15 +2624,17 @@ namespace solar
 			shader::SceneConstants sceneData;
 
 			sceneData.counts = Vec4(
-				static_cast<float>(instanceCount),
+				0.0f,
 				terrainTop.has_value() ? 1.0f : 0.0f,
 				static_cast<float>(terrainTop.value_or(0) - originChunk.y * world::chunkBlocks),
-				static_cast<float>(FindInstanceShowingThrough(*gpu, instanceCount))
+				static_cast<float>(FindInstanceShowingThrough(*gpu))
 			);
 
 			const Vec3 sunDirection = Vec3(environmentData.light.keyDirection);
 
-			MarkInstanceTiles(*gpu, relativeCamera, sceneAspect, sunDirection, instanceCount, sceneData);
+			ListInstances(*gpu, relativeCamera, sceneAspect, sunDirection, sceneData);
+			const bool hasInstances = UploadInstances(*gpu, commandBuffer);
+
 			PlaceSunBeams(sunDirection, terrainFadeCentre, origin, sceneData);
 			sceneData.originChunk = shader::int4(originChunk, 0);
 			sceneData.terrainMin = shader::int4(gpu->terrainMin, 0);
@@ -2631,7 +2677,7 @@ namespace solar
 
 			// Until a scene has uploaded there is no atlas to bind, so the target is cleared and
 			// nothing is drawn rather than handing the shader a null texture
-			const bool hasScene = gpu->voxelTexture.Get() != nullptr && gpu->coarseTexture.Get() != nullptr && gpu->modelBuffer.Get() != nullptr;
+			const bool hasScene = hasInstances && gpu->voxelTexture.Get() != nullptr && gpu->coarseTexture.Get() != nullptr && gpu->modelBuffer.Get() != nullptr;
 
 			SDL_GPUTexture* const volumes[] = {
 				gpu->voxelTexture.Get(),
@@ -2649,8 +2695,9 @@ namespace solar
 
 			SDL_GPUBuffer* const buffers[] = {
 				gpu->modelBuffer.Get(),
-				gpu->instanceBuffer.Get(),
+				gpu->instances.buffer.Get(),
 				gpu->blockColourBuffer.Get(),
+				gpu->instanceTiles.buffer.Get(),
 			};
 
 			if (hasScene)
