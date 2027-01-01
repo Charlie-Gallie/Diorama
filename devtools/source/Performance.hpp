@@ -2,5 +2,5 @@
 
 namespace solar::devtools
 {
-	void DrawPerformancePanel();
+void DrawPerformancePanel();
 }

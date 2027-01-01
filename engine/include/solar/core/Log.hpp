@@ -38,56 +38,56 @@
 
 namespace solar::log
 {
-	enum class Category
-	{
-		CORE,
-		PLATFORM,
-		RENDER,
-		MODULES,
-		WORLD,
-		NETWORK,
-		COMMANDS,
+enum class Category
+{
+	CORE,
+	PLATFORM,
+	RENDER,
+	MODULES,
+	WORLD,
+	NETWORK,
+	COMMANDS,
 
-		COUNT_ // Used for the logger array size
-	};
+	COUNT_ // Used for the logger array size
+};
 
-	enum class Level
-	{
-		TRACE,
-		INFO,
-		WARN,
-		ERR,
-		FATAL,
+enum class Level
+{
+	TRACE,
+	INFO,
+	WARN,
+	ERR,
+	FATAL,
 
-		COUNT_ // Lets a module's value be range checked when it crosses into the engine
-	};
+	COUNT_ // Lets a module's value be range checked when it crosses into the engine
+};
 
-	struct Location
-	{
-		std::string_view file;
-		int line = 0;
-	};
+struct Location
+{
+	std::string_view file;
+	int line = 0;
+};
 
-	// The console gets everything but TRACE. Given a name, a file in the logs folder beside the executable gets that too
-	void Initialize(std::string_view in_fileName = {});
-	void Shutdown();
+// The console gets everything but TRACE. Given a name, a file in the logs folder beside the executable gets that too
+void Initialize(std::string_view in_fileName = {});
+void Shutdown();
 
-	std::string_view GetName(Category in_category);
+std::string_view GetName(Category in_category);
 
-	// Per-category minimum level to discard lower level messages
-	void SetLevel(Category in_category, Level in_level);
+// Per-category minimum level to discard lower level messages
+void SetLevel(Category in_category, Level in_level);
 
-	void Write(Category in_category, Level in_level, const Location& in_location, std::string_view in_text);
+void Write(Category in_category, Level in_level, const Location& in_location, std::string_view in_text);
 
-	template <typename... Args>
-	void Format(
-		Category in_category,
-		Level in_level,
-		const Location& in_location,
-		text::FormatString<std::type_identity_t<Args>...> in_format,
-		const Args&... in_args
-	)
-	{
-		Write(in_category, in_level, in_location, text::Format(in_format, in_args...));
-	}
+template <typename... Args>
+void Format(
+	Category in_category,
+	Level in_level,
+	const Location& in_location,
+	text::FormatString<std::type_identity_t<Args>...> in_format,
+	const Args&... in_args
+)
+{
+	Write(in_category, in_level, in_location, text::Format(in_format, in_args...));
+}
 }

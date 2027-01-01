@@ -7,18 +7,18 @@
 
 namespace solar::devtools
 {
-	void DrawAll(DebugUiContext& inout_context)
+void DrawAll(DebugUiContext& inout_context)
+{
+	DrawPerformancePanel();
+
+	if (inout_context.isPanelVisible == nullptr || *inout_context.isPanelVisible)
 	{
-		DrawPerformancePanel();
-
-		if (inout_context.isPanelVisible == nullptr || *inout_context.isPanelVisible)
-		{
-			DrawDebugPanel(inout_context);
-		}
-
-		if (inout_context.console != nullptr && inout_context.consoleSettings != nullptr)
-		{
-			DrawConsoleWindow(*inout_context.console, *inout_context.consoleSettings);
-		}
+		DrawDebugPanel(inout_context);
 	}
+
+	if (inout_context.console != nullptr && inout_context.consoleSettings != nullptr)
+	{
+		DrawConsoleWindow(*inout_context.console, *inout_context.consoleSettings);
+	}
+}
 }

@@ -7,70 +7,70 @@
 
 namespace solar
 {
-	namespace filesystem
+namespace filesystem
+{
+struct Buffer;
+
+// The contents of the buffer will be freed (if required)
+[[nodiscard]] Error ReadFile(const char* in_path, Buffer& out_buffer);
+
+// Replaces the whole file, always beside the executable and never in the source tree. Written to
+// one side and moved into place, so being stopped half way leaves the old file as it was
+[[nodiscard]] Error WriteFile(const char* in_path, const void* in_data, size_t in_bytes);
+
+// Nanoseconds since the epoch, for noticing that a file has been written since it was read.
+// Resolved exactly as ReadFile resolves it, so a watcher cannot end up watching one file
+// while the loader reads another
+[[nodiscard]] Error GetModifiedTime(const char* in_path, int64_t& out_time);
+
+// The newest modification time of a folder and everything inside it, all the way down, for
+// noticing that anything in it has changed. Only to be compared with another from here, as it counts
+// from a different moment than GetModifiedTime. Resolved exactly as ReadFile resolves a path
+[[nodiscard]] Error GetNewestModifiedTime(const char* in_directory, int64_t& out_time);
+
+void FreeBuffer(Buffer& inout_buffer);
+
+struct Buffer
+{
+	unsigned char* data = nullptr;
+	size_t bytes = 0;
+
+	~Buffer()
 	{
-		struct Buffer;
-
-		// The contents of the buffer will be freed (if required)
-		[[nodiscard]] Error ReadFile(const char* in_path, Buffer& out_buffer);
-
-		// Replaces the whole file, always beside the executable and never in the source tree. Written to
-		// one side and moved into place, so being stopped half way leaves the old file as it was
-		[[nodiscard]] Error WriteFile(const char* in_path, const void* in_data, size_t in_bytes);
-
-		// Nanoseconds since the epoch, for noticing that a file has been written since it was read.
-		// Resolved exactly as ReadFile resolves it, so a watcher cannot end up watching one file
-		// while the loader reads another
-		[[nodiscard]] Error GetModifiedTime(const char* in_path, int64_t& out_time);
-
-		// The newest modification time of a folder and everything inside it, all the way down, for
-		// noticing that anything in it has changed. Only to be compared with another from here, as it counts
-		// from a different moment than GetModifiedTime. Resolved exactly as ReadFile resolves a path
-		[[nodiscard]] Error GetNewestModifiedTime(const char* in_directory, int64_t& out_time);
-
-		void FreeBuffer(Buffer& inout_buffer);
-
-		struct Buffer
-		{
-			unsigned char* data = nullptr;
-			size_t bytes = 0;
-
-			~Buffer()
-			{
-				FreeBuffer(*this);
-			}
-
-			Buffer() = default;
-			Buffer(const Buffer&) = delete;
-			Buffer& operator=(const Buffer&) = delete;
-
-			// The source is emptied field by field rather than through FreeBuffer, because that
-			// frees - and what it would free is the allocation this object has just taken over
-			Buffer(Buffer&& in_other) noexcept
-			{
-				data = in_other.data;
-				bytes = in_other.bytes;
-
-				in_other.data = nullptr;
-				in_other.bytes = 0;
-			}
-
-			Buffer& operator=(Buffer&& in_other) noexcept
-			{
-				if (this != &in_other)
-				{
-					// Whatever this already held has to go before it is overwritten
-					FreeBuffer(*this);
-
-					data = in_other.data;
-					bytes = in_other.bytes;
-
-					in_other.data = nullptr;
-					in_other.bytes = 0;
-				}
-
-				return *this;
-			}
-		};
+		FreeBuffer(*this);
 	}
+
+	Buffer() = default;
+	Buffer(const Buffer&) = delete;
+	Buffer& operator=(const Buffer&) = delete;
+
+	// The source is emptied field by field rather than through FreeBuffer, because that
+	// frees - and what it would free is the allocation this object has just taken over
+	Buffer(Buffer&& in_other) noexcept
+	{
+		data = in_other.data;
+		bytes = in_other.bytes;
+
+		in_other.data = nullptr;
+		in_other.bytes = 0;
+	}
+
+	Buffer& operator=(Buffer&& in_other) noexcept
+	{
+		if (this != &in_other)
+		{
+			// Whatever this already held has to go before it is overwritten
+			FreeBuffer(*this);
+
+			data = in_other.data;
+			bytes = in_other.bytes;
+
+			in_other.data = nullptr;
+			in_other.bytes = 0;
+		}
+
+		return *this;
+	}
+};
+}
 } // namespace solar and filesystem

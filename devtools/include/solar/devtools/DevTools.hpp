@@ -2,10 +2,10 @@
 
 namespace solar
 {
-	struct DebugUiContext;
+struct DebugUiContext;
 }
 
 namespace solar::devtools
 {
-	void DrawAll(DebugUiContext& inout_context);
+void DrawAll(DebugUiContext& inout_context);
 }

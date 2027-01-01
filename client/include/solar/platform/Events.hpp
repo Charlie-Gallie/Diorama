@@ -2,5 +2,5 @@
 
 namespace solar
 {
-	bool UpdateEvents();
+bool UpdateEvents();
 }

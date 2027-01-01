@@ -11,27 +11,27 @@
 // whatever it makes as it runs, so it exports these two, which find the right one
 namespace solar::modules
 {
-	namespace
-	{
-		// Made when first used, as a module's own globals may already need it. Adding to a deque leaves the rest where they are,
-		// so a function can add another while it runs
-		std::deque<Function>& GetFunctions()
-		{
-			static std::deque<Function> functions;
-			return functions;
-		}
+namespace
+{
+// Made when first used, as a module's own globals may already need it. Adding to a deque leaves the rest where they are,
+// so a function can add another while it runs
+std::deque<Function>& GetFunctions()
+{
+	static std::deque<Function> functions;
+	return functions;
+}
 
-		// What the engine is about to call one with
-		std::vector<uint8_t> incoming;
-	}
+// What the engine is about to call one with
+std::vector<uint8_t> incoming;
+}
 
-	ModuleFunction KeepFunction(Function in_function)
-	{
-		std::deque<Function>& functions = GetFunctions();
-		functions.push_back(std::move(in_function));
+ModuleFunction KeepFunction(Function in_function)
+{
+	std::deque<Function>& functions = GetFunctions();
+	functions.push_back(std::move(in_function));
 
-		return { static_cast<uint32_t>(functions.size() - 1) };
-	}
+	return { static_cast<uint32_t>(functions.size() - 1) };
+}
 }
 
 extern "C"

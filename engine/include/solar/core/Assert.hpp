@@ -24,9 +24,9 @@
 // Not solar::assert, which the assert macro from <cassert> would expand inside
 namespace solar::assertion
 {
-	// Without the message box, which a server with nobody at it would wait on for ever
-	void DisableMessageBox();
+// Without the message box, which a server with nobody at it would wait on for ever
+void DisableMessageBox();
 
-	// Logs, breaks into an attached debugger, otherwise shows a message box, then aborts
-	[[noreturn]] void Fail(const char* in_condition, const log::Location& in_location, std::string_view in_message);
+// Logs, breaks into an attached debugger, otherwise shows a message box, then aborts
+[[noreturn]] void Fail(const char* in_condition, const log::Location& in_location, std::string_view in_message);
 }

@@ -6,29 +6,29 @@
 
 namespace solar::player
 {
-	namespace
-	{
-		LocalPlayer& Player()
-		{
-			LocalPlayer* const player = world::GetCallContext().player;
-			SOLAR_ASSERT(player != nullptr, "A module that makes terrain can do nothing with players");
+namespace
+{
+LocalPlayer& Player()
+{
+	LocalPlayer* const player = world::GetCallContext().player;
+	SOLAR_ASSERT(player != nullptr, "A module that makes terrain can do nothing with players");
 
-			return *player;
-		}
-	}
+	return *player;
+}
+}
 
-	Input GetInput()
-	{
-		return Player().input;
-	}
+Input GetInput()
+{
+	return Player().input;
+}
 
-	void SetControlled(world::Entity in_entity)
-	{
-		Player().controlled = in_entity;
-	}
+void SetControlled(world::Entity in_entity)
+{
+	Player().controlled = in_entity;
+}
 
-	world::Entity GetControlled()
-	{
-		return Player().controlled;
-	}
+world::Entity GetControlled()
+{
+	return Player().controlled;
+}
 }

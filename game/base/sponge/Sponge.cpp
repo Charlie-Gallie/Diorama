@@ -9,11 +9,11 @@ using namespace solar;
 
 namespace
 {
-	// Radians per tick, so about 90 degrees a second at 60 ticks
-	constexpr float spinPerTick = std::numbers::pi_v<float> / 2.0f / 60.0f;
-	float spin = 0.0f;
+// Radians per tick, so about 90 degrees a second at 60 ticks
+constexpr float spinPerTick = std::numbers::pi_v<float> / 2.0f / 60.0f;
+float spin = 0.0f;
 
-	world::Entity halo;
+world::Entity halo;
 }
 
 void OnInit()

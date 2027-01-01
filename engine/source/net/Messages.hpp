@@ -23,205 +23,205 @@
 
 namespace solar::net
 {
-	// Changed whenever a message is, so that two builds that would misunderstand each other say so instead
-	inline constexpr uint32_t protocolVersion = 5;
+// Changed whenever a message is, so that two builds that would misunderstand each other say so instead
+inline constexpr uint32_t protocolVersion = 5;
 
-	// --- To the server ---
+// --- To the server ---
 
-	// Has to come first
-	struct Join
-	{
-		static constexpr std::string_view name = "Join";
-		static constexpr Lane lane = Lane::ORDERED;
+// Has to come first
+struct Join
+{
+	static constexpr std::string_view name = "Join";
+	static constexpr Lane lane = Lane::ORDERED;
 
-		uint32_t version = protocolVersion;
+	uint32_t version = protocolVersion;
 
-		// How many chunks along each side it has room for
-		world::ChunkCoord viewSize;
-	};
+	// How many chunks along each side it has room for
+	world::ChunkCoord viewSize;
+};
 
-	// Everything the welcome named has been loaded. The world is only sent after this, since a lane of its own could
-	// otherwise bring some of it before the welcome that says what it means
-	struct Ready
-	{
-		static constexpr std::string_view name = "Ready";
-		static constexpr Lane lane = Lane::ORDERED;
-	};
+// Everything the welcome named has been loaded. The world is only sent after this, since a lane of its own could
+// otherwise bring some of it before the welcome that says what it means
+struct Ready
+{
+	static constexpr std::string_view name = "Ready";
+	static constexpr Lane lane = Lane::ORDERED;
+};
 
-	// What the player asks for in one tick. In order rather than loose so that no press of a key is ever lost.
-	// Goes once walking is worked out on the player's own machine
-	struct PlayerInput
-	{
-		static constexpr std::string_view name = "Player input";
-		static constexpr Lane lane = Lane::ORDERED;
+// What the player asks for in one tick. In order rather than loose so that no press of a key is ever lost.
+// Goes once walking is worked out on the player's own machine
+struct PlayerInput
+{
+	static constexpr std::string_view name = "Player input";
+	static constexpr Lane lane = Lane::ORDERED;
 
-		player::Input input;
-	};
+	player::Input input;
+};
 
-	// Asks to be somewhere else at once, facing the same way
-	struct Teleport
-	{
-		static constexpr std::string_view name = "Teleport";
-		static constexpr Lane lane = Lane::ORDERED;
+// Asks to be somewhere else at once, facing the same way
+struct Teleport
+{
+	static constexpr std::string_view name = "Teleport";
+	static constexpr Lane lane = Lane::ORDERED;
 
-		DVec3 position;
-	};
+	DVec3 position;
+};
 
-	// Asks for the terrain around somewhere other than the player, as a camera flying by itself needs
-	struct Watch
-	{
-		static constexpr std::string_view name = "Watch";
-		static constexpr Lane lane = Lane::ORDERED;
+// Asks for the terrain around somewhere other than the player, as a camera flying by itself needs
+struct Watch
+{
+	static constexpr std::string_view name = "Watch";
+	static constexpr Lane lane = Lane::ORDERED;
 
-		bool isElsewhere = false;
-		DVec3 position;
-	};
+	bool isElsewhere = false;
+	DVec3 position;
+};
 
-	// The last Entities that has arrived, so that the server need not repeat what was in it. One that is lost does no harm, as
-	// the next says the same and more
-	struct GotEntities
-	{
-		static constexpr std::string_view name = "Got entities";
-		static constexpr Lane lane = Lane::LOOSE;
+// The last Entities that has arrived, so that the server need not repeat what was in it. One that is lost does no harm, as
+// the next says the same and more
+struct GotEntities
+{
+	static constexpr std::string_view name = "Got entities";
+	static constexpr Lane lane = Lane::LOOSE;
 
-		uint64_t tick = 0;
-	};
+	uint64_t tick = 0;
+};
 
-	// Asks for all of the terrain to be made again
-	struct RemakeTerrain
-	{
-		static constexpr std::string_view name = "Remake terrain";
-		static constexpr Lane lane = Lane::ORDERED;
-	};
+// Asks for all of the terrain to be made again
+struct RemakeTerrain
+{
+	static constexpr std::string_view name = "Remake terrain";
+	static constexpr Lane lane = Lane::ORDERED;
+};
 
-	// Answered with a Pong of the same number, to time how long that takes
-	struct Ping
-	{
-		static constexpr std::string_view name = "Ping";
-		static constexpr Lane lane = Lane::LOOSE;
+// Answered with a Pong of the same number, to time how long that takes
+struct Ping
+{
+	static constexpr std::string_view name = "Ping";
+	static constexpr Lane lane = Lane::LOOSE;
 
-		uint32_t number = 0;
-	};
+	uint32_t number = 0;
+};
 
-	// Something the player typed for the server to do. What comes of it is told in CommandReply
-	struct RunCommand
-	{
-		static constexpr std::string_view name = "Run command";
-		static constexpr Lane lane = Lane::ORDERED;
+// Something the player typed for the server to do. What comes of it is told in CommandReply
+struct RunCommand
+{
+	static constexpr std::string_view name = "Run command";
+	static constexpr Lane lane = Lane::ORDERED;
 
-		std::string text;
-	};
+	std::string text;
+};
 
-	// --- To a client ---
+// --- To a client ---
 
-	// What a client has to know about a kind of block. What it looks like is in the client's own files
-	struct BlockKind
-	{
-		std::string name;
-		uint16_t variants = 0;
-		bool isSolid = true;
-		bool hasRandomTurn = false;
-	};
+// What a client has to know about a kind of block. What it looks like is in the client's own files
+struct BlockKind
+{
+	std::string name;
+	uint16_t variants = 0;
+	bool isSolid = true;
+	bool hasRandomTurn = false;
+};
 
-	// The answer to Join. Nothing else is sent before it
-	struct Welcome
-	{
-		static constexpr std::string_view name = "Welcome";
-		static constexpr Lane lane = Lane::ORDERED;
+// The answer to Join. Nothing else is sent before it
+struct Welcome
+{
+	static constexpr std::string_view name = "Welcome";
+	static constexpr Lane lane = Lane::ORDERED;
 
-		uint64_t tick = 0;
+	uint64_t tick = 0;
 
-		// Every kind of block but air, in the order of their numbers from 1. A block is a number everywhere else
-		std::vector<BlockKind> blocks;
-	};
+	// Every kind of block but air, in the order of their numbers from 1. A block is a number everywhere else
+	std::vector<BlockKind> blocks;
+};
 
-	// Why the server is about to close the connection, for the player to read
-	struct Goodbye
-	{
-		static constexpr std::string_view name = "Goodbye";
-		static constexpr Lane lane = Lane::ORDERED;
+// Why the server is about to close the connection, for the player to read
+struct Goodbye
+{
+	static constexpr std::string_view name = "Goodbye";
+	static constexpr Lane lane = Lane::ORDERED;
 
-		std::string reason;
-	};
+	std::string reason;
+};
 
-	// The chunks the client has from now on. It forgets the ones outside, and is sent those it lacks
-	struct TerrainArea
-	{
-		static constexpr std::string_view name = "Terrain area";
-		static constexpr Lane lane = Lane::TERRAIN;
+// The chunks the client has from now on. It forgets the ones outside, and is sent those it lacks
+struct TerrainArea
+{
+	static constexpr std::string_view name = "Terrain area";
+	static constexpr Lane lane = Lane::TERRAIN;
 
-		world::ChunkBox box;
+	world::ChunkBox box;
 
-		// How many chunks will follow. Only for showing how far along it is
-		uint32_t stillToCome = 0;
-	};
+	// How many chunks will follow. Only for showing how far along it is
+	uint32_t stillToCome = 0;
+};
 
-	// Everything in one chunk, in the lane of the area it belongs to so that the two never pass each other
-	struct ChunkBlocks
-	{
-		static constexpr std::string_view name = "Chunk";
-		static constexpr Lane lane = Lane::TERRAIN;
+// Everything in one chunk, in the lane of the area it belongs to so that the two never pass each other
+struct ChunkBlocks
+{
+	static constexpr std::string_view name = "Chunk";
+	static constexpr Lane lane = Lane::TERRAIN;
 
-		world::ChunkCoord coord;
+	world::ChunkCoord coord;
 
-		uint32_t stillToCome = 0;
+	uint32_t stillToCome = 0;
 
-		// As world::PackChunk makes it
-		std::vector<uint8_t> packed;
-	};
+	// As world::PackChunk makes it
+	std::vector<uint8_t> packed;
+};
 
-	// Every entity that has changed since the last of these the client is known to have, once a tick. Nothing waits for one
-	// that is lost, since the next has all that was in it
-	struct Entities
-	{
-		static constexpr std::string_view name = "Entities";
-		static constexpr Lane lane = Lane::LOOSE;
+// Every entity that has changed since the last of these the client is known to have, once a tick. Nothing waits for one
+// that is lost, since the next has all that was in it
+struct Entities
+{
+	static constexpr std::string_view name = "Entities";
+	static constexpr Lane lane = Lane::LOOSE;
 
-		// How many ticks the world has been through
-		uint64_t tick = 0;
-		world::EntityChanges changes;
+	// How many ticks the world has been through
+	uint64_t tick = 0;
+	world::EntityChanges changes;
 
-		// The one the client's own player controls, and how it is moving. Goes once walking is worked out on their machine
-		world::Entity player;
-		world::CharacterState character;
-	};
+	// The one the client's own player controls, and how it is moving. Goes once walking is worked out on their machine
+	world::Entity player;
+	world::CharacterState character;
+};
 
-	struct Pong
-	{
-		static constexpr std::string_view name = "Pong";
-		static constexpr Lane lane = Lane::LOOSE;
+struct Pong
+{
+	static constexpr std::string_view name = "Pong";
+	static constexpr Lane lane = Lane::LOOSE;
 
-		uint32_t number = 0;
-	};
+	uint32_t number = 0;
+};
 
-	struct CommandReply
-	{
-		static constexpr std::string_view name = "Command reply";
-		static constexpr Lane lane = Lane::ORDERED;
+struct CommandReply
+{
+	static constexpr std::string_view name = "Command reply";
+	static constexpr Lane lane = Lane::ORDERED;
 
-		commands::ReplyKind kind = commands::ReplyKind::ANSWER;
-		std::string text;
-	};
+	commands::ReplyKind kind = commands::ReplyKind::ANSWER;
+	std::string text;
+};
 
-	// Every command the player may use, and again whenever that changes. Only for showing them, as the server checks each
-	// that is sent
-	struct CommandList
-	{
-		static constexpr std::string_view name = "Command list";
-		static constexpr Lane lane = Lane::ORDERED;
+// Every command the player may use, and again whenever that changes. Only for showing them, as the server checks each
+// that is sent
+struct CommandList
+{
+	static constexpr std::string_view name = "Command list";
+	static constexpr Lane lane = Lane::ORDERED;
 
-		std::vector<commands::CommandInfo> commands;
-	};
+	std::vector<commands::CommandInfo> commands;
+};
 
-	// A message's place in its list is how it is told apart on the way
-	using ToServer = std::variant<Join, Ready, PlayerInput, Teleport, Watch, GotEntities, RemakeTerrain, Ping, RunCommand>;
-	using ToClient = std::variant<Welcome, Goodbye, TerrainArea, ChunkBlocks, Entities, Pong, CommandReply, CommandList>;
+// A message's place in its list is how it is told apart on the way
+using ToServer = std::variant<Join, Ready, PlayerInput, Teleport, Watch, GotEntities, RemakeTerrain, Ping, RunCommand>;
+using ToClient = std::variant<Welcome, Goodbye, TerrainArea, ChunkBlocks, Entities, Pong, CommandReply, CommandList>;
 
-	// Replaces what is in out_bytes
-	void Encode(const ToServer& in_message, std::vector<uint8_t>& out_bytes);
-	void Encode(const ToClient& in_message, std::vector<uint8_t>& out_bytes);
+// Replaces what is in out_bytes
+void Encode(const ToServer& in_message, std::vector<uint8_t>& out_bytes);
+void Encode(const ToClient& in_message, std::vector<uint8_t>& out_bytes);
 
-	// False if the bytes are not exactly one message
-	[[nodiscard]] bool Decode(std::span<const uint8_t> in_bytes, ToServer& out_message);
-	[[nodiscard]] bool Decode(std::span<const uint8_t> in_bytes, ToClient& out_message);
+// False if the bytes are not exactly one message
+[[nodiscard]] bool Decode(std::span<const uint8_t> in_bytes, ToServer& out_message);
+[[nodiscard]] bool Decode(std::span<const uint8_t> in_bytes, ToClient& out_message);
 }

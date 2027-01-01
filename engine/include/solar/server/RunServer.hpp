@@ -5,16 +5,16 @@
 
 namespace solar
 {
-	struct ServerConfig
-	{
-		// The packages to run, in order, each a folder in game/
-		std::span<const std::string_view> packages;
+struct ServerConfig
+{
+	// The packages to run, in order, each a folder in game/
+	std::span<const std::string_view> packages;
 
-		// The command line as main received it, program name first
-		int argumentCount = 0;
-		const char* const* arguments = nullptr;
-	};
+	// The command line as main received it, program name first
+	int argumentCount = 0;
+	const char* const* arguments = nullptr;
+};
 
-	// Runs a server by itself until it is told to stop with Ctrl+C. Returns what main should
-	int RunServer(const ServerConfig& in_config);
+// Runs a server by itself until it is told to stop with Ctrl+C. Returns what main should
+int RunServer(const ServerConfig& in_config);
 }

@@ -7,19 +7,22 @@
 
 namespace solar
 {
-	// Logging for as long as it exists, so that returning early cannot skip Shutdown
-	struct LogScope
+// Logging for as long as it exists, so that returning early cannot skip Shutdown
+struct LogScope
+{
+	// The name is what the log files are called
+	explicit LogScope(std::string_view in_name)
 	{
-		// The name is what the log files are called
-		explicit LogScope(std::string_view in_name)
-		{
-			log::Initialize(in_name);
-			log::LogCrashes();
-		}
+		log::Initialize(in_name);
+		log::LogCrashes();
+	}
 
-		~LogScope() { log::Shutdown(); }
+	~LogScope()
+	{
+		log::Shutdown();
+	}
 
-		LogScope(const LogScope&) = delete;
-		LogScope& operator=(const LogScope&) = delete;
-	};
+	LogScope(const LogScope&) = delete;
+	LogScope& operator=(const LogScope&) = delete;
+};
 }
