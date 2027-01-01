@@ -64,7 +64,7 @@ Texture3D<uint> roomLight : register(t5, space2);
 // How far each tile of the screen can be crossed from the camera before anything could be met, in metres
 Texture2D<float> beams : register(t6, space2);
 
-// How far up towards the sun anything could be met in each of its tiles, in metres along the way to it from the origin chunk
+// How high up anything could stand between the sun and each of its tiles, in blocks from the corner of the origin chunk
 Texture2D<float> sunBeams : register(t7, space2);
 
 // SDL_GPU puts a fragment shader's storage buffers after its storage textures in the same set, so
@@ -910,7 +910,7 @@ float GetSunBeam(float3 in_point, float in_furthest)
 		return in_furthest;
 	}
 
-	return sunBeams.Load(int3(tile, 0)) - dot(in_point, keyDirection.xyz);
+	return (sunBeams.Load(int3(tile, 0)) * ((float)blockVoxels / voxelsPerMetre) - in_point.y) / keyDirection.y;
 }
 
 struct InstanceHit
