@@ -67,6 +67,9 @@ namespace solar
 		// lost or doubled
 		void Tick();
 
+		// Waits for the graphics card to have room for another frame
+		void WaitUntilReady() { renderer.WaitUntilReady(); }
+
 		// Finds what was clicked. Called straight after the events are read, while the camera is still where it was when the
 		// player saw what they clicked on
 		void ReadClicks();

@@ -193,6 +193,10 @@ namespace solar
 		bool isRunning = true;
 		while (isRunning)
 		{
+			// Any waiting happens before the keyboard and mouse are read rather than after, so that what is drawn goes by where
+			// they are now
+			client.WaitUntilReady();
+
 			const auto currentTime = std::chrono::steady_clock::now();
 			double frameTime = std::chrono::duration<double>(currentTime - previousTime).count();
 			previousTime = currentTime;

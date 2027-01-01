@@ -38,6 +38,10 @@ namespace solar
 
 		[[nodiscard]] Error Initialize(Window& in_window, DebugUiCallback in_debugUiCallback = nullptr);
 
+		// Returns once there is room for another frame, which Render would wait for otherwise. By then whatever was read before it
+		// is old, so this goes first
+		void WaitUntilReady();
+
 		// The client decides what the scene contains and submits it every frame. The renderer
 		// only draws what it is handed
 		void Render(

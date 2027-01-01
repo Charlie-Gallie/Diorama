@@ -2365,6 +2365,14 @@ namespace solar
 		return true;
 	}
 
+	void Renderer::WaitUntilReady()
+	{
+		SOLAR_ASSERT(gpu != nullptr, "WaitUntilReady called before Initialize");
+
+		// If this fails so will drawing, which reports it
+		(void)SDL_WaitForGPUSwapchain(gpu->device.Get(), gpu->device.GetClaimedWindow());
+	}
+
 	void Renderer::Render(
 		const Camera& in_camera,
 		const VoxelInstance* in_instances,
