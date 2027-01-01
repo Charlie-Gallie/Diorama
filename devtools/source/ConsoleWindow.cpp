@@ -13,6 +13,7 @@
 #include <deque>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace solar::devtools
 {
@@ -50,6 +51,13 @@ namespace solar::devtools
 
 			ImGuiSelectionBasicStorage selection;
 			std::array<char, 128> searchText{};
+
+			// What is being typed, and whether to put the cursor there
+			std::array<char, 1024> typed{};
+			bool takesCursor = false;
+
+			// The answer is at the bottom, wherever it was scrolled to
+			bool goesToBottom = false;
 
 			bool wasOpen = false;
 		};
@@ -166,7 +174,8 @@ namespace solar::devtools
 			{
 				if (Console::IsShown(lines[index], in_settings, search))
 				{
-					AddRows(lines[index], in_columns, inout_view.rows);
+					// What was typed and its answers have the whole width
+					AddRows(lines[index], in_columns + (lines[index].kind == Console::LineKind::LOG ? 0 : prefixColumns), inout_view.rows);
 				}
 			}
 
@@ -175,9 +184,19 @@ namespace solar::devtools
 			return removed;
 		}
 
-		ImU32 ColourOf(log::Level in_level)
+		ImU32 ColourOf(const Console::Line& in_line)
 		{
-			switch (in_level)
+			if (in_line.kind == Console::LineKind::TYPED)
+			{
+				return IM_COL32(150, 200, 255, 255);
+			}
+
+			if (in_line.kind == Console::LineKind::REFUSAL)
+			{
+				return IM_COL32(255, 110, 100, 255);
+			}
+
+			switch (in_line.message.level)
 			{
 			case log::Level::TRACE:
 				return IM_COL32(140, 140, 140, 255);
@@ -215,7 +234,7 @@ namespace solar::devtools
 					text += '\n';
 				}
 
-				if (row.index == 0)
+				if (row.index == 0 && line.kind == Console::LineKind::LOG)
 				{
 					text += line.message.time;
 					text += ' ';
@@ -252,7 +271,7 @@ namespace solar::devtools
 			ImDrawList& drawList = *ImGui::GetWindowDrawList();
 			const ImU32 quiet = ImGui::GetColorU32(ImGuiCol_TextDisabled);
 
-			if (in_row.index == 0)
+			if (in_row.index == 0 && line.kind == Console::LineKind::LOG)
 			{
 				const std::string_view category = log::GetName(line.message.category);
 				drawList.AddText(position, quiet, line.message.time.c_str());
@@ -260,7 +279,7 @@ namespace solar::devtools
 			}
 
 			const char* const text = line.message.text.data() + in_row.start;
-			drawList.AddText(ImVec2(position.x + prefixColumns * in_columnWidth, position.y), ColourOf(line.message.level), text, text + in_row.length);
+			drawList.AddText(ImVec2(position.x + (line.kind == Console::LineKind::LOG ? prefixColumns * in_columnWidth : 0.0f), position.y), ColourOf(line), text, text + in_row.length);
 		}
 
 		void DrawFilters(Console& inout_console, ConsoleSettings& inout_settings, View& inout_view)
@@ -317,7 +336,10 @@ namespace solar::devtools
 		void DrawLines(const Console& in_console, const ConsoleSettings& in_settings, View& inout_view)
 		{
 			// Always with a scrollbar, as the rows are made to fit beside it
-			ImGui::BeginChild("lines", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders, ImGuiWindowFlags_AlwaysVerticalScrollbar);
+			// Leaves room for a line of help and the box to type in
+			const float below = ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing();
+
+			ImGui::BeginChild("lines", ImVec2(0.0f, -below), ImGuiChildFlags_Borders, ImGuiWindowFlags_AlwaysVerticalScrollbar);
 
 			// Rows touch, so that there is nowhere between them to miss
 			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 0.0f));
@@ -325,7 +347,7 @@ namespace solar::devtools
 			const float columnWidth = ImGui::CalcTextSize("0").x;
 			const int columns = std::max(static_cast<int>(ImGui::GetContentRegionAvail().x / columnWidth) - prefixColumns, leastTextColumns);
 			const float rowHeight = ImGui::GetTextLineHeightWithSpacing();
-			const bool isAtBottom = inout_view.wasOpen == false || ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f;
+			const bool isAtBottom = inout_view.wasOpen == false || std::exchange(inout_view.goesToBottom, false) || ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0f;
 
 			const int removed = UpdateRows(in_console, in_settings, columns, inout_view);
 
@@ -382,6 +404,66 @@ namespace solar::devtools
 			ImGui::PopStyleVar();
 			ImGui::EndChild();
 		}
+
+		int OnInput(ImGuiInputTextCallbackData* in_data)
+		{
+			// The key that closes the console types this
+			if (in_data->EventFlag == ImGuiInputTextFlags_CallbackCharFilter)
+			{
+				return in_data->EventChar == '`' ? 1 : 0;
+			}
+
+			Console& console = *static_cast<Console*>(in_data->UserData);
+			const std::string before(in_data->Buf, static_cast<size_t>(in_data->BufTextLen));
+			std::string text = before;
+
+			if (in_data->EventFlag == ImGuiInputTextFlags_CallbackCompletion)
+			{
+				console.Complete(text);
+			}
+			else if (in_data->EventFlag == ImGuiInputTextFlags_CallbackHistory)
+			{
+				text = in_data->EventKey == ImGuiKey_UpArrow ? console.GoBack(before) : console.GoForward(before);
+			}
+
+			if (text != before)
+			{
+				in_data->DeleteChars(0, in_data->BufTextLen);
+				in_data->InsertChars(0, text.c_str(), text.c_str() + text.size());
+			}
+
+			return 0;
+		}
+
+		void DrawInput(Console& inout_console, View& inout_view)
+		{
+			const std::string hint = inout_console.GetHint(inout_view.typed.data());
+
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			ImGui::TextUnformatted(hint.empty() ? "Tab finishes it, up goes back" : hint.c_str());
+			ImGui::PopStyleColor();
+
+			if (inout_view.takesCursor)
+			{
+				ImGui::SetKeyboardFocusHere();
+				inout_view.takesCursor = false;
+			}
+
+			constexpr ImGuiInputTextFlags flags = ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackCharFilter |
+				ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackHistory;
+
+			ImGui::SetNextItemWidth(-1.0f);
+
+			if (ImGui::InputTextWithHint("##typed", "Type a command, such as help", inout_view.typed.data(), inout_view.typed.size(), flags, OnInput, &inout_console))
+			{
+				inout_console.Type(inout_view.typed.data());
+				inout_view.typed[0] = '\0';
+
+				// Or the next one would have to be clicked for
+				inout_view.takesCursor = true;
+				inout_view.goesToBottom = true;
+			}
+		}
 	}
 
 	void DrawConsoleWindow(Console& inout_console, ConsoleSettings& inout_settings)
@@ -403,6 +485,7 @@ namespace solar::devtools
 		if (view.wasOpen == false)
 		{
 			ImGui::SetNextWindowFocus();
+			view.takesCursor = true;
 		}
 
 		const bool isVisible = ImGui::Begin("Console", &inout_console.isOpen);
@@ -414,6 +497,7 @@ namespace solar::devtools
 		{
 			DrawFilters(inout_console, inout_settings, view);
 			DrawLines(inout_console, inout_settings, view);
+			DrawInput(inout_console, view);
 			view.wasOpen = true;
 		}
 

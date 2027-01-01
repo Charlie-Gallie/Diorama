@@ -1,9 +1,11 @@
 #pragma once
 
+#include "commands/Registry.hpp"
 #include "modules/ModuleRuntime.hpp"
 #include "net/Endpoint.hpp"
 #include "packages/Package.hpp"
 #include "player/LocalPlayer.hpp"
+#include "solar/commands/Commands.hpp"
 #include "solar/core/DVec3.hpp"
 #include "solar/core/Error.hpp"
 #include "world/BlockTypes.hpp"
@@ -13,7 +15,9 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace solar
@@ -34,8 +38,15 @@ namespace solar
 		// Loads the packages in the order given and starts their modules
 		[[nodiscard]] Error Initialize(std::span<const std::string_view> in_packages, uint64_t in_seed);
 
-		// Somebody to play. There is one until others can join. The connection has to outlive this
-		void Connect(net::Connection& inout_connection) { client.Connect(inout_connection); }
+		// Somebody to play, and what they may do. Only whoever runs the server can be its owner. There is one until others can
+		// join. The connection has to outlive this
+		void Connect(net::Connection& inout_connection, commands::Access in_access);
+
+		// Runs something typed where the server was started in the next tick, and answers in the log
+		void RunFromTerminal(std::string in_line) { terminalLines.push_back(std::move(in_line)); }
+
+		// Whether somebody has told it to
+		bool WantsToStop() const { return wantsToStop; }
 
 		// One step of the simulation, world::tickSeconds long, starting with whatever has arrived
 		void Tick();
@@ -58,9 +69,18 @@ namespace solar
 		void Handle(const net::GotEntities& in_message);
 		void Handle(const net::RemakeTerrain& in_message);
 		void Handle(const net::Ping& in_message);
+		void Handle(const net::RunCommand& in_message);
 
 		// Where the terrain is needed: around the player, or wherever the client is looking instead
 		DVec3 GetTerrainFocus() const;
+
+		void AddCommands();
+
+		// What the commands in the server itself act on
+		world::CallContext MakeContext();
+
+		commands::Asker GetPlayerAsker() const;
+		void RunCommands();
 
 		void SendChunks();
 		void SendEntities();
@@ -88,10 +108,24 @@ namespace solar
 		// Where it is looking, if that is not at the player
 		std::optional<DVec3> watched;
 
+		// What the player may do, what they have typed since the last tick, and how many more commands they may send. That many come back
+		// with time, so a flood of them costs nothing
+		commands::Access access = commands::Access::EVERYONE;
+		std::vector<std::string> playerLines;
+		double commandAllowance = 0.0;
+		bool wasToldToSlowDown = false;
+
+		// Which commands they were last told of
+		uint64_t toldCommands = 0;
+
+		std::vector<std::string> terminalLines;
+		bool wantsToStop = false;
+
 		// Each is used by what is declared after it, so they are destroyed in the opposite order
 		world::BlockTypes blockTypes;
 		world::WorldState world{ blockTypes };
 		player::LocalPlayer player;
+		commands::Registry commands;
 		std::vector<Package> packages;
 		ModuleRuntime modules;
 		world::ChunkLoader chunks;

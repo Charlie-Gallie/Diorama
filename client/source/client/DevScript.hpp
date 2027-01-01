@@ -31,6 +31,7 @@ namespace solar
 	//   turn yaw                  glides to a yaw as Q and E do, without waiting for it
 	//   orbit degrees seconds     turns steadily by so much, as the arrow keys do, and waits
 	//   set name value            any setting as the settings file writes it
+	//   command anything         as typed into the console
 	//   wait seconds
 	//   screenshot name           not while recording, which has the frame already
 	//   record name               saves every frame until the next stop, with a line about each in name.txt
@@ -65,6 +66,9 @@ namespace solar
 
 			// Where to save it, or empty
 			std::string picture;
+
+			// What to type into the console
+			std::vector<std::string> typed;
 		};
 
 		// Called once a frame before the camera moves. Runs every command up to the next one that has to wait
@@ -92,6 +96,9 @@ namespace solar
 			std::string name;
 			std::vector<std::string> words;
 			std::vector<double> numbers;
+
+			// Everything after the name
+			std::string text;
 			int line = 0;
 		};
 

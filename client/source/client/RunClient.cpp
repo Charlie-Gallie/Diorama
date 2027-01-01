@@ -168,7 +168,8 @@ namespace solar
 			return 1;
 		}
 
-		server.Connect(link.GetServerEnd());
+		// It is their own game
+		server.Connect(link.GetServerEnd(), commands::Access::OWNER);
 
 		if (client.Join(server, link.GetClientEnd(), link.GetConditions()) != Error::NONE)
 		{

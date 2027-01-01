@@ -90,6 +90,9 @@ namespace solar::log
 		case Category::NETWORK:
 			return "NETWORK";
 
+		case Category::COMMANDS:
+			return "COMMANDS";
+
 		default:
 			return "UNKNOWN";
 		}

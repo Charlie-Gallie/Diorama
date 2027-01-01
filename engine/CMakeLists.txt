@@ -12,6 +12,9 @@ else()
 endif()
 
 target_sources(solar_engine PRIVATE
+	"source/commands/Commands.cpp"
+	"source/commands/Parse.cpp"
+	"source/commands/Registry.cpp"
 	"source/core/Assert.cpp"
 	"source/core/CrashLog.cpp"
 	"source/core/Error.cpp"
@@ -28,6 +31,7 @@ target_sources(solar_engine PRIVATE
 	"source/player/Player.cpp"
 	"source/server/RunServer.cpp"
 	"source/server/Server.cpp"
+	"source/server/Terminal.cpp"
 	"source/world/BlockTypes.cpp"
 	"source/world/CallContext.cpp"
 	"source/world/CharacterMotor.cpp"

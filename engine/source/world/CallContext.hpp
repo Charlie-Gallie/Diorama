@@ -8,6 +8,13 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+
+namespace solar::commands
+{
+	class Registry;
+	class Replies;
+}
 
 namespace solar::player
 {
@@ -56,6 +63,13 @@ namespace solar::world
 		// Only for a module that makes terrain. It runs on threads of its own while the game goes on, so it can only read what
 		// never changes, which is the seed and the kinds of block
 		GeneratorCall* generator = nullptr;
+
+		// Where the commands it adds go, and who they are from
+		commands::Registry* commands = nullptr;
+		std::string_view package;
+
+		// Only while it is running a command
+		commands::Replies* replies = nullptr;
 	};
 
 	// Whatever this thread runs while one of these exists acts on in_context

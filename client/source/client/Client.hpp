@@ -3,6 +3,7 @@
 #include "client/Benchmark.hpp"
 #include "client/DebugSettings.hpp"
 #include "client/DevScript.hpp"
+#include "commands/Registry.hpp"
 #include "cutaway/Cutaway.hpp"
 #include "net/Endpoint.hpp"
 #include "player/Controls.hpp"
@@ -94,7 +95,7 @@ namespace solar
 		bool IsScripted() const { return script.IsRunning(); }
 
 		bool IsMinimised() const { return window.IsMinimised(); }
-		bool WantsToQuit() const { return wasClosed || hasLostServer || (quitAfterBenchmark && benchmark.IsFinished()) || script.IsFinished(); }
+		bool WantsToQuit() const { return wasClosed || wasToldToQuit || hasLostServer || (quitAfterBenchmark && benchmark.IsFinished()) || script.IsFinished(); }
 
 		// Writes the settings if they have changed. They are saved while running too, so this only catches
 		// what was changed in the last moment before closing
@@ -107,9 +108,21 @@ namespace solar
 		void Handle(const net::ChunkBlocks& in_message);
 		void Handle(const net::Entities& in_message);
 		void Handle(const net::Pong& in_message);
+		void Handle(const net::CommandReply& in_message);
+		void Handle(const net::CommandList& in_message);
 
 		// The server has said something it never should, so there is no telling what else is wrong
 		void Leave(std::string_view in_reason);
+
+		// Adds the few commands that are only about this window and never reach the server
+		void AddCommands();
+
+		// Has whatever was typed into the console done, here or by the server
+		void RunTyped();
+		void RunTyped(const std::string& in_text);
+
+		// Its own and the server's
+		std::vector<commands::CommandInfo> ListCommands() const;
 
 		void SendPing();
 		void UpdateTraffic();
@@ -151,6 +164,9 @@ namespace solar
 
 		// Closed while it was still minimised, before anything could be drawn
 		bool wasClosed = false;
+
+		// By a command
+		bool wasToldToQuit = false;
 
 		net::ClientEndpoint connection;
 
@@ -194,6 +210,10 @@ namespace solar
 		DebugSettings settings;
 		DebugUiContext debugUi;
 		Console console;
+
+		// Its own commands, and the ones the server has said there are
+		commands::Registry commands;
+		std::vector<commands::CommandInfo> serverCommands;
 		Benchmark benchmark;
 		bool quitAfterBenchmark = false;
 		DevScript script;

@@ -10,6 +10,7 @@
 #include "solar/render/Renderer.hpp"
 #include "solar/text/Format.hpp"
 #include "solar/voxel/VoxImport.hpp"
+#include "world/CallContext.hpp"
 #include "world/ChunkPacking.hpp"
 
 #include <algorithm>
@@ -194,6 +195,8 @@ namespace solar
 		steering.SetView(shownYaw);
 		followCamera.Reset(settings.follow);
 
+		AddCommands();
+
 		debugUi.isPanelVisible = &isPanelVisible;
 		debugUi.console = &console;
 		debugUi.consoleSettings = &settings.console;
@@ -368,6 +371,96 @@ namespace solar
 		{
 			roundTripMilliseconds = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - pingSent).count();
 		}
+	}
+
+	void Client::Handle(const net::CommandReply& in_message)
+	{
+		console.AddReply(in_message.kind, in_message.text);
+	}
+
+	void Client::Handle(const net::CommandList& in_message)
+	{
+		serverCommands = in_message.commands;
+		console.SetCommands(ListCommands());
+	}
+
+	void Client::AddCommands()
+	{
+		const world::CallScope scope({ .world = &world, .commands = &commands, .package = "client" });
+
+		commands::Add("help", [this](std::optional<std::string> in_command)
+		{
+			commands::ReplyWithHelp(ListCommands(), in_command);
+		}, { .help = "Shows every command, or one", .parameters = "command", .access = commands::Access::EVERYONE });
+
+		commands::Add("clear", [this]
+		{
+			console.Clear();
+		}, { .help = "Empties the console", .access = commands::Access::EVERYONE });
+
+		commands::Add("fullscreen", [this](std::optional<bool> in_isOn)
+		{
+			window.SetFullscreen(in_isOn.value_or(window.IsFullscreen() == false));
+		}, { .help = "Fills the screen or goes back to a window, as F11 does", .access = commands::Access::EVERYONE });
+
+		commands::Add("quit", [this]
+		{
+			wasToldToQuit = true;
+		}, { .help = "Closes the game", .access = commands::Access::EVERYONE });
+
+		console.SetCommands(ListCommands());
+	}
+
+	std::vector<commands::CommandInfo> Client::ListCommands() const
+	{
+		std::vector<commands::CommandInfo> list = commands.List({ .caller = { .access = commands::Access::OWNER } });
+		list.insert(list.end(), serverCommands.begin(), serverCommands.end());
+		return list;
+	}
+
+	void Client::RunTyped()
+	{
+		for (const std::string& text : console.TakeTyped())
+		{
+			RunTyped(text);
+		}
+	}
+
+	void Client::RunTyped(const std::string& in_text)
+	{
+		std::string_view line = in_text;
+		const std::string_view name = commands::TakeName(line);
+
+		std::string own;
+		std::string theirs;
+
+		for (const commands::CommandInfo& command : commands.List({ .caller = { .access = commands::Access::OWNER } }))
+		{
+			own = commands::IsNamed(command.name, name) ? command.name : own;
+		}
+
+		for (const commands::CommandInfo& command : serverCommands)
+		{
+			theirs = commands::IsNamed(command.name, name) ? command.name : theirs;
+		}
+
+		if (own.empty() == false && theirs.empty() == false)
+		{
+			console.AddReply(commands::ReplyKind::REFUSAL, text::Format("Which do you mean, {} or {}?", own, theirs));
+			return;
+		}
+
+		// The server says so itself if it does not know it either
+		if (own.empty() && hasJoined && commands::IsPlainLine(in_text))
+		{
+			connection.Send(net::RunCommand{ .text = in_text });
+			return;
+		}
+
+		commands.Run(in_text, { .caller = { .access = commands::Access::OWNER } }, { .world = &world }, [this](commands::ReplyKind in_kind, std::string_view in_reply)
+		{
+			console.AddReply(in_kind, in_reply);
+		});
 	}
 
 	void Client::SendPing()
@@ -568,6 +661,11 @@ namespace solar
 			steering.SetView(settings.follow.yawDegrees);
 			followCamera.Reset(settings.follow);
 			shownYaw = settings.follow.yawDegrees;
+		}
+
+		for (const std::string& text : frame.typed)
+		{
+			console.Type(text);
 		}
 
 		if (frame.picture.empty() == false)
@@ -794,6 +892,7 @@ namespace solar
 		UpdateHotReload(in_deltaTime);
 		BuildInstances(in_alpha);
 		UpdateReadouts();
+		RunTyped();
 		console.Update();
 
 		renderer.SetShadingSettings(settings.shading);

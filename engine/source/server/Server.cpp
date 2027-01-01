@@ -28,11 +28,16 @@ namespace solar
 		// the terrain is missing and until all of it is there, as filling it matters more than a steady frame rate then
 		constexpr size_t mostChunksSent = 8;
 		constexpr size_t mostChunksSentFilling = 32;
+
+		// How many commands a player can send at once, and how many a second after that
+		constexpr double mostCommandsAtOnce = 20.0;
+		constexpr double commandsPerSecond = 10.0;
 	}
 
 	Error Server::Initialize(std::span<const std::string_view> in_packages, uint64_t in_seed)
 	{
 		world.seed = in_seed;
+		AddCommands();
 
 		for (const std::string_view name : in_packages)
 		{
@@ -76,11 +81,91 @@ namespace solar
 		ReadMessages();
 
 		world.entities.BeginTick();
+		RunCommands();
 		modules.Tick();
 		world.entities.EndTick();
 		++world.tick;
 
 		SendEntities();
+	}
+
+	void Server::Connect(net::Connection& inout_connection, commands::Access in_access)
+	{
+		client.Connect(inout_connection);
+		access = in_access;
+		commandAllowance = mostCommandsAtOnce;
+	}
+
+	world::CallContext Server::MakeContext()
+	{
+		return { .world = &world, .player = &player, .commands = &commands, .package = "server" };
+	}
+
+	void Server::AddCommands()
+	{
+		const world::CallScope scope(MakeContext());
+
+		commands::Add("help", [this](std::optional<std::string> in_command)
+		{
+			commands::ReplyWithHelp(commands.List({ .caller = { .access = commands::Access::OWNER }, .isTerminal = true }), in_command);
+		}, { .help = "Shows every command, or one", .parameters = "command", .access = commands::Access::OWNER, .isTerminalOnly = true });
+
+		commands::Add("stop", [this]
+		{
+			wantsToStop = true;
+			commands::Reply("Stopping");
+		}, { .help = "Closes the server", .access = commands::Access::OWNER, .isTerminalOnly = true });
+	}
+
+	commands::Asker Server::GetPlayerAsker() const
+	{
+		commands::Asker asker = { .caller = { .character = player.controlled, .access = access } };
+
+		if (world.entities.IsAlive(player.controlled))
+		{
+			asker.position = world.entities.GetTransform(player.controlled).position;
+		}
+
+		return asker;
+	}
+
+	void Server::RunCommands()
+	{
+		for (const std::string& line : std::exchange(terminalLines, {}))
+		{
+			commands.Run(line, { .caller = { .access = commands::Access::OWNER }, .isTerminal = true }, MakeContext(), [](commands::ReplyKind in_kind, std::string_view in_text)
+			{
+				if (in_kind == commands::ReplyKind::REFUSAL)
+				{
+					SOLAR_LOG_WARN(COMMANDS, "{}", in_text);
+				}
+				else
+				{
+					SOLAR_LOG_INFO(COMMANDS, "{}", in_text);
+				}
+			});
+		}
+
+		commandAllowance = std::min(commandAllowance + commandsPerSecond * world::tickSeconds, mostCommandsAtOnce);
+
+		for (const std::string& line : std::exchange(playerLines, {}))
+		{
+			if (commands::IsPlainLine(line))
+			{
+				SOLAR_LOG_TRACE(COMMANDS, "The player ran: {}", line);
+			}
+
+			commands.Run(line, GetPlayerAsker(), MakeContext(), [this](commands::ReplyKind in_kind, std::string_view in_text)
+			{
+				client.Send(net::CommandReply{ .kind = in_kind, .text = std::string(in_text) });
+			});
+		}
+
+		if (isReady && toldCommands != commands.GetRevision())
+		{
+			toldCommands = commands.GetRevision();
+			client.Send(net::CommandList{ .commands = commands.List(GetPlayerAsker()) });
+		}
 	}
 
 	void Server::LoadChunks()
@@ -292,6 +377,24 @@ namespace solar
 		client.Send(net::Pong{ .number = in_message.number });
 	}
 
+	void Server::Handle(const net::RunCommand& in_message)
+	{
+		if (commandAllowance < 1.0)
+		{
+			if (wasToldToSlowDown == false)
+			{
+				client.Send(net::CommandReply{ .kind = commands::ReplyKind::REFUSAL, .text = "That was too many commands at once, so some were ignored" });
+			}
+
+			wasToldToSlowDown = true;
+			return;
+		}
+
+		wasToldToSlowDown = false;
+		commandAllowance -= 1.0;
+		playerLines.push_back(in_message.text);
+	}
+
 	void Server::Disconnect(std::string_view in_reason)
 	{
 		SOLAR_LOG_WARN(NETWORK, "Disconnected a player: {}", in_reason);
@@ -304,5 +407,8 @@ namespace solar
 		isReady = false;
 		watched.reset();
 		player.input = {};
+		access = commands::Access::EVERYONE;
+		playerLines.clear();
+		toldCommands = 0;
 	}
 }

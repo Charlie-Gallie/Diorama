@@ -33,6 +33,8 @@ namespace solar
 			bool isNumeric;
 		};
 
+		constexpr size_t anyWords = static_cast<size_t>(-1);
+
 		constexpr Shape shapes[] = {
 			{ "teleport", 3, true },
 			{ "walk", 2, true },
@@ -45,6 +47,7 @@ namespace solar
 			{ "turn", 1, true },
 			{ "orbit", 2, true },
 			{ "set", 2, false },
+			{ "command", anyWords, false },
 			{ "wait", 1, true },
 			{ "screenshot", 1, false },
 			{ "record", 1, false },
@@ -83,6 +86,9 @@ namespace solar
 				continue;
 			}
 
+			std::getline(words >> std::ws, command.text);
+			words = std::istringstream(command.text);
+
 			bool areNumbers = true;
 
 			for (std::string word; words >> word;)
@@ -100,7 +106,7 @@ namespace solar
 				return in_shape.name == command.name;
 			});
 
-			if (shape == std::end(shapes) || shape->words != command.words.size() || (shape->isNumeric && areNumbers == false))
+			if (shape == std::end(shapes) || (shape->words != anyWords && shape->words != command.words.size()) || (shape->isNumeric && areNumbers == false))
 			{
 				SOLAR_LOG_ERR(CORE, "Line {} of {} makes no sense: {}", lineNumber, path, line);
 				return Error::INVALID_DATA;
@@ -266,6 +272,12 @@ namespace solar
 				SOLAR_LOG_WARN(CORE, "Line {}: there is no setting {} that can be {}", in_command.line, in_command.words[0], in_command.words[1]);
 			}
 
+			return true;
+		}
+
+		if (in_command.name == "command")
+		{
+			inout_frame.typed.push_back(in_command.text);
 			return true;
 		}
 

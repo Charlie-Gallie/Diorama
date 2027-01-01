@@ -3,6 +3,7 @@
 #include "core/Arguments.hpp"
 #include "core/LogScope.hpp"
 #include "server/Server.hpp"
+#include "server/Terminal.hpp"
 #include "solar/core/Assert.hpp"
 #include "solar/core/Log.hpp"
 
@@ -10,8 +11,10 @@
 #include <chrono>
 #include <csignal>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 namespace solar
 {
@@ -60,13 +63,20 @@ namespace solar
 		std::signal(SIGINT, [](int) { wantsToStop = true; });
 		std::signal(SIGTERM, [](int) { wantsToStop = true; });
 
-		SOLAR_LOG_INFO(CORE, "The server is running. Ctrl+C stops it");
+		SOLAR_LOG_INFO(CORE, "The server is running. Type help for what it can do, or stop to close it");
+
+		Terminal terminal;
 
 		const auto tickLength = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(world::tickSeconds));
 		auto nextTick = std::chrono::steady_clock::now();
 
-		while (wantsToStop == false && (ticks == 0 || server.GetWorld().tick < ticks))
+		while (wantsToStop == false && server.WantsToStop() == false && (ticks == 0 || server.GetWorld().tick < ticks))
 		{
+			for (std::string& line : terminal.TakeLines())
+			{
+				server.RunFromTerminal(std::move(line));
+			}
+
 			server.Tick();
 			server.LoadChunks();
 

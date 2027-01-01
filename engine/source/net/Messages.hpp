@@ -7,6 +7,8 @@
 // whoever receives it
 
 #include "net/Connection.hpp"
+#include "solar/commands/CommandInfo.hpp"
+#include "solar/commands/Commands.hpp"
 #include "solar/core/DVec3.hpp"
 #include "solar/player/Player.hpp"
 #include "world/ChunkBox.hpp"
@@ -22,7 +24,7 @@
 namespace solar::net
 {
 	// Changed whenever a message is, so that two builds that would misunderstand each other say so instead
-	inline constexpr uint32_t protocolVersion = 3;
+	inline constexpr uint32_t protocolVersion = 4;
 
 	// --- To the server ---
 
@@ -99,6 +101,15 @@ namespace solar::net
 		static constexpr Lane lane = Lane::LOOSE;
 
 		uint32_t number = 0;
+	};
+
+	// Something the player typed for the server to do. What comes of it is told in CommandReply
+	struct RunCommand
+	{
+		static constexpr std::string_view name = "Run command";
+		static constexpr Lane lane = Lane::ORDERED;
+
+		std::string text;
 	};
 
 	// --- To a client ---
@@ -183,9 +194,28 @@ namespace solar::net
 		uint32_t number = 0;
 	};
 
+	struct CommandReply
+	{
+		static constexpr std::string_view name = "Command reply";
+		static constexpr Lane lane = Lane::ORDERED;
+
+		commands::ReplyKind kind = commands::ReplyKind::ANSWER;
+		std::string text;
+	};
+
+	// Every command the player may use, and again whenever that changes. Only for showing them, as the server checks each
+	// that is sent
+	struct CommandList
+	{
+		static constexpr std::string_view name = "Command list";
+		static constexpr Lane lane = Lane::ORDERED;
+
+		std::vector<commands::CommandInfo> commands;
+	};
+
 	// A message's place in its list is how it is told apart on the way
-	using ToServer = std::variant<Join, Ready, PlayerInput, Teleport, Watch, GotEntities, RemakeTerrain, Ping>;
-	using ToClient = std::variant<Welcome, Goodbye, TerrainArea, ChunkBlocks, Entities, Pong>;
+	using ToServer = std::variant<Join, Ready, PlayerInput, Teleport, Watch, GotEntities, RemakeTerrain, Ping, RunCommand>;
+	using ToClient = std::variant<Welcome, Goodbye, TerrainArea, ChunkBlocks, Entities, Pong, CommandReply, CommandList>;
 
 	// Replaces what is in out_bytes
 	void Encode(const ToServer& in_message, std::vector<uint8_t>& out_bytes);
