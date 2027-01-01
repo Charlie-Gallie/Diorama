@@ -1,2 +1,5 @@
 # Formatting only: clang-format config matched to the existing style, and the codebase formatted with it
 f13e0654ab5888f383ee0cd0fbc506285b1a07b9
+
+# Formatting only: namespaces no longer indented, short functions and blocks on their own lines
+9cee1da426834eaab46c9c02b6fb1d00114e808d
