@@ -2,6 +2,8 @@
 
 #include "solar/core/Math.hpp"
 
+#include <vector>
+
 namespace solar::input
 {
 	enum class Key
@@ -55,7 +57,19 @@ namespace solar::input
 	// Key repeat is not counted. One caller per key, since asking clears the count
 	int ConsumePresses(Key in_key);
 
-	// Starts counting presses. Called once, after the platform is up
+	// A mouse button going down, and where the cursor was at that moment, as GetCursorPosition gives it. By the time anybody
+	// asks, it may have moved on
+	struct Click
+	{
+		MouseButton button = MouseButton::LEFT;
+		Vec2 position = { 0.0f, 0.0f };
+	};
+
+	// Every click since the last call, in the order they came. Counted from events like the presses of a key, so one that is
+	// over before the next frame is still there. One caller per frame
+	std::vector<Click> ConsumeClicks();
+
+	// Starts counting presses and clicks. Called once, after the platform is up
 	void Initialize();
 	void Shutdown();
 

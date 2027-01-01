@@ -143,6 +143,9 @@ namespace solar::devtools
 				Hint("Not over the terrain.");
 			}
 
+			ImGui::Text("Clicks     %d left, %d right", inout_context.leftClicks, inout_context.rightClicks);
+			ImGui::Text("Last on    %s", inout_context.clickedBlockName[0] != '\0' ? inout_context.clickedBlockName : "nothing");
+
 			ImGui::SeparatorText("Controls");
 			DrawControls();
 		}

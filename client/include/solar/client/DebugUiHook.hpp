@@ -82,6 +82,11 @@ namespace solar
 		const char* cursorBlockName = "";
 		double cursorDistance = 0.0;
 
+		// How many times the world has been clicked with each button, and the type of block the last one was on, or empty
+		int leftClicks = 0;
+		int rightClicks = 0;
+		const char* clickedBlockName = "";
+
 		// --- World ---
 
 		uint64_t seed = 0;

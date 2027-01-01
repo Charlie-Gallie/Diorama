@@ -142,17 +142,6 @@ namespace solar
 			return MakeOrbitCamera(in_target, in_yawDegrees, in_pitchDegrees, distance, in_fovYDegrees);
 		}
 
-		// Latched, so holding a key toggles once rather than once a frame
-		bool Pressed(input::Key in_key, bool& inout_wasDown)
-		{
-			const bool down = input::IsKeyDown(in_key);
-			const bool pressed = down && inout_wasDown == false;
-
-			inout_wasDown = down;
-
-			return pressed;
-		}
-
 		// Built on first use rather than at namespace scope, because the angles go through sin and
 		// cos so they cannot be a constant expression
 		const CameraPreset* CameraPresets()
@@ -691,31 +680,30 @@ namespace solar
 
 	void Client::UpdateDebugKeys()
 	{
-		// Typing "1" into a panel field used to toggle smooth normals as well. The latches are
-		// still updated while a panel has the keyboard, so releasing a key over a text field does
-		// not fire the toggle on the frame focus is lost. A running benchmark owns the camera and
-		// the shading, so the keys are ignored then too
+		// Typing "1" into a panel field used to toggle smooth normals as well. The presses are
+		// still consumed while a panel has the keyboard, so none is saved up to fire once it lets go.
+		// A running benchmark owns the camera and the shading, so the keys are ignored then too
 		const bool keyboardFree = input::IsUiCapturingKeyboard() == false && benchmark.IsRunning() == false;
 
-		if (Pressed(input::Key::NUM_1, smoothNormalsKeyWasDown) && keyboardFree)
+		if (input::ConsumePresses(input::Key::NUM_1) > 0 && keyboardFree)
 		{
 			settings.shading.smoothNormals = !settings.shading.smoothNormals;
 			SOLAR_LOG_INFO(RENDER, "Smooth normals {}", settings.shading.smoothNormals ? "on" : "off");
 		}
 
-		if (Pressed(input::Key::NUM_2, shadowsKeyWasDown) && keyboardFree)
+		if (input::ConsumePresses(input::Key::NUM_2) > 0 && keyboardFree)
 		{
 			settings.shading.shadows = !settings.shading.shadows;
 			SOLAR_LOG_INFO(RENDER, "Shadow rays {}", settings.shading.shadows ? "on" : "off");
 		}
 
-		if (Pressed(input::Key::NUM_3, occlusionKeyWasDown) && keyboardFree)
+		if (input::ConsumePresses(input::Key::NUM_3) > 0 && keyboardFree)
 		{
 			settings.shading.ambientOcclusion = !settings.shading.ambientOcclusion;
 			SOLAR_LOG_INFO(RENDER, "Ambient occlusion {}", settings.shading.ambientOcclusion ? "on" : "off");
 		}
 
-		if (Pressed(input::Key::NUM_4, heatmapKeyWasDown) && keyboardFree)
+		if (input::ConsumePresses(input::Key::NUM_4) > 0 && keyboardFree)
 		{
 			using Heatmap = ShadingSettings::Heatmap;
 
@@ -997,33 +985,63 @@ namespace solar
 
 	void Client::UpdateCursor()
 	{
-		cursorOnBlock = false;
-
-		int width = 0;
-		int height = 0;
-		window.GetSize(width, height);
-
 		// Nothing under a panel, or under a cursor that is hidden for looking
-		if (width <= 0 || height <= 0 || isLooking || input::IsUiCapturingMouse() || script.IsRunning())
+		cursorOnBlock = isLooking == false && input::IsUiCapturingMouse() == false && script.IsRunning() == false &&
+			FindBlockAt(input::GetCursorPosition(), cursorHit);
+	}
+
+	void Client::ReadClicks()
+	{
+		// Consumed whoever they are for, so a click on a panel is not saved up
+		const std::vector<input::Click> clicks = input::ConsumeClicks();
+
+		// Flying uses the right button to look, and a hidden cursor is not over anything
+		if (followPlayer == false || isLooking || benchmark.IsRunning() || input::IsUiCapturingMouse())
 		{
 			return;
 		}
 
-		// The ray through the cursor, built as the renderer builds a pixel's: across the view by the
+		for (const input::Click& click : clicks)
+		{
+			// Turns the camera
+			if (click.button == input::MouseButton::MIDDLE)
+			{
+				continue;
+			}
+
+			++(click.button == input::MouseButton::LEFT ? debugUi.leftClicks : debugUi.rightClicks);
+
+			world::BlockHit hit;
+			clickedBlockName = FindBlockAt(click.position, hit) ? blockTypes.Get(world::BlockTypeOf(world.terrain.GetBlock(hit.block[0], hit.block[1], hit.block[2]))).name : "";
+			debugUi.clickedBlockName = clickedBlockName.c_str();
+		}
+	}
+
+	bool Client::FindBlockAt(const Vec2& in_position, world::BlockHit& out_hit) const
+	{
+		int width = 0;
+		int height = 0;
+		window.GetSize(width, height);
+
+		if (width <= 0 || height <= 0)
+		{
+			return false;
+		}
+
+		// The ray through it, built as the renderer builds a pixel's: across the view by the
 		// field of view, scaled by the window's shape. The scene fills the whole window, so the window's
-		// own size is the right one to measure the cursor against
-		const Vec2 cursor = input::GetCursorPosition();
+		// own size is the right one to measure it against
 		const float aspect = static_cast<float>(width) / static_cast<float>(height);
 		const float tanHalf = glm::tan(camera.fovY * 0.5f);
-		const float ndcX = 2.0f * cursor.x / static_cast<float>(width) - 1.0f;
-		const float ndcY = 1.0f - 2.0f * cursor.y / static_cast<float>(height);
+		const float ndcX = 2.0f * in_position.x / static_cast<float>(width) - 1.0f;
+		const float ndcY = 1.0f - 2.0f * in_position.y / static_cast<float>(height);
 
 		const CameraBasis basis = GetCameraBasis(camera);
 		const Vec3 direction = basis.forward + basis.right * (ndcX * tanHalf * aspect) + basis.up * (ndcY * tanHalf);
 
 		const DVec3 origin = { camera.position.x, camera.position.y, camera.position.z };
 
-		cursorOnBlock = cutaway.Raycast(world.terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, cursorHit);
+		return cutaway.Raycast(world.terrain, origin, { direction.x, direction.y, direction.z }, cursorReach, out_hit);
 	}
 
 	void Client::UpdateTraffic()

@@ -212,6 +212,7 @@ namespace solar
 			accumulator += frameTime;
 
 			isRunning = UpdateEvents();
+			client.ReadClicks();
 
 			while (accumulator >= fixedDeltaTime)
 			{

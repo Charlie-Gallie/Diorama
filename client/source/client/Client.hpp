@@ -67,6 +67,10 @@ namespace solar
 		// lost or doubled
 		void Tick();
 
+		// Finds what was clicked. Called straight after the events are read, while the camera is still where it was when the
+		// player saw what they clicked on
+		void ReadClicks();
+
 		// Tells the server where the terrain is needed, if that is not around the player, and puts the chunks that have
 		// arrived on the GPU
 		void UpdateTerrain();
@@ -125,6 +129,9 @@ namespace solar
 
 		void UpdateCutaway(float in_deltaTime, float in_alpha);
 		void UpdateCursor();
+
+		// The block drawn at a place in the window, in the units of input::GetCursorPosition
+		bool FindBlockAt(const Vec2& in_position, world::BlockHit& out_hit) const;
 		void UpdateSelection();
 		void UpdateHotReload(float in_deltaTime);
 		void UpdateReadouts();
@@ -235,13 +242,9 @@ namespace solar
 		bool cursorOnBlock = false;
 		world::BlockHit cursorHit;
 		std::string cursorBlockName;
+		std::string clickedBlockName;
 
 		std::vector<DebugUiContext::Module> moduleReadouts;
-
-		bool smoothNormalsKeyWasDown = false;
-		bool shadowsKeyWasDown = false;
-		bool occlusionKeyWasDown = false;
-		bool heatmapKeyWasDown = false;
 
 		bool resetRequested = false;
 

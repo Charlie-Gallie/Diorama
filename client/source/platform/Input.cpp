@@ -5,6 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include <array>
+#include <utility>
 
 namespace solar::input
 {
@@ -18,6 +19,7 @@ namespace solar::input
 		bool isIgnored = false;
 
 		std::array<int, static_cast<size_t>(Key::COUNT_)> presses{};
+		std::vector<Click> clicks;
 
 		Vec2 scroll = { 0.0f, 0.0f };
 		float pinch = 1.0f;
@@ -60,6 +62,19 @@ namespace solar::input
 			return SDL_SCANCODE_UNKNOWN;
 		}
 
+		void AddClick(const SDL_MouseButtonEvent& in_event)
+		{
+			const Vec2 position = { in_event.x, in_event.y };
+
+			switch (in_event.button)
+			{
+			case SDL_BUTTON_LEFT:   clicks.push_back({ MouseButton::LEFT, position }); break;
+			case SDL_BUTTON_MIDDLE: clicks.push_back({ MouseButton::MIDDLE, position }); break;
+			case SDL_BUTTON_RIGHT:  clicks.push_back({ MouseButton::RIGHT, position }); break;
+			default: break;
+			}
+		}
+
 		void ObserveEvent(const SDL_Event& in_event)
 		{
 			if (isIgnored)
@@ -81,6 +96,12 @@ namespace solar::input
 			if (in_event.type == SDL_EVENT_PINCH_UPDATE)
 			{
 				pinch *= in_event.pinch.scale;
+				return;
+			}
+
+			if (in_event.type == SDL_EVENT_MOUSE_BUTTON_DOWN)
+			{
+				AddClick(in_event.button);
 				return;
 			}
 
@@ -128,6 +149,7 @@ namespace solar::input
 
 		// Whatever came before was meant for something else
 		presses = {};
+		clicks.clear();
 		scroll = { 0.0f, 0.0f };
 		pinch = 1.0f;
 	}
@@ -145,6 +167,11 @@ namespace solar::input
 		presses[index] = 0;
 
 		return count;
+	}
+
+	std::vector<Click> ConsumeClicks()
+	{
+		return std::exchange(clicks, {});
 	}
 
 	void SetUiCapture(bool in_keyboard, bool in_mouse)
