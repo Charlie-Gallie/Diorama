@@ -24,7 +24,7 @@
 namespace solar::net
 {
 // Changed whenever a message is, so that two builds that would misunderstand each other say so instead
-inline constexpr uint32_t protocolVersion = 7;
+inline constexpr uint32_t protocolVersion = 8;
 
 // --- To the server ---
 
@@ -140,6 +140,9 @@ struct Welcome
 
 	// Every kind of block but air, in the order of their numbers from 1. A block is a number everywhere else
 	std::vector<BlockKind> blocks;
+
+	// Whether the player may leave their character and fly about. The server decides what it sends either way.
+	bool canFly = false;
 };
 
 // Variations of blocks that something has used for the first time. They take the next numbers, in order.

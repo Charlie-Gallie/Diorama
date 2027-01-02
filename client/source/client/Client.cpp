@@ -285,6 +285,7 @@ void Client::Handle(const net::Welcome& in_message)
 
 	SOLAR_LOG_TRACE(NETWORK, "Joined at tick {}, with {} kinds of block", in_message.tick, in_message.blocks.size());
 	hasJoined = true;
+	canFly = in_message.canFly;
 	connection.Send(net::Ready{});
 }
 
@@ -751,6 +752,33 @@ void Client::Tick()
 	}
 }
 
+void Client::UpdateKeys()
+{
+	// Not for typing with, so it works whatever has the keyboard
+	if (input::ConsumePresses(input::Key::F11) % 2 == 1)
+	{
+		window.SetFullscreen(window.IsFullscreen() == false);
+	}
+
+	if (input::ConsumePresses(input::Key::F3) % 2 == 1)
+	{
+		debugUi.isFrameRateVisible = debugUi.isFrameRateVisible == false;
+	}
+
+	const bool isFlyKeyPressed = input::ConsumePresses(input::Key::F) > 0;
+
+	if (isFlyKeyPressed && canFly && input::IsUiCapturingKeyboard() == false && benchmark.IsRunning() == false)
+	{
+		followPlayer = followPlayer == false;
+		SOLAR_LOG_TRACE(CORE, "{}", followPlayer ? "Following the player" : "Flying freely");
+	}
+
+#if SOLAR_DEBUG_KEYS_ENABLED
+	UpdateDebugKeys();
+#endif
+}
+
+#if SOLAR_DEBUG_KEYS_ENABLED
 void Client::UpdateDebugKeys()
 {
 	// Typing "1" into a panel field used to toggle smooth normals as well. The presses are
@@ -791,17 +819,6 @@ void Client::UpdateDebugKeys()
 		// clang-format on
 	}
 
-	// Not for typing with, so it works whatever has the keyboard
-	if (input::ConsumePresses(input::Key::F11) % 2 == 1)
-	{
-		window.SetFullscreen(window.IsFullscreen() == false);
-	}
-
-	if (input::ConsumePresses(input::Key::F3) % 2 == 1)
-	{
-		debugUi.isFrameRateVisible = debugUi.isFrameRateVisible == false;
-	}
-
 	if (input::ConsumePresses(input::Key::GRAVE) % 2 == 1)
 	{
 		console.isOpen = console.isOpen == false;
@@ -811,13 +828,8 @@ void Client::UpdateDebugKeys()
 	{
 		isPanelVisible = !isPanelVisible;
 	}
-
-	if (input::ConsumePresses(input::Key::F) > 0 && keyboardFree)
-	{
-		followPlayer = !followPlayer;
-		SOLAR_LOG_TRACE(CORE, "{}", followPlayer ? "Following the player" : "Flying freely");
-	}
 }
+#endif
 
 void Client::Draw(float in_deltaTime, float in_alpha)
 {
@@ -827,7 +839,7 @@ void Client::Draw(float in_deltaTime, float in_alpha)
 		StartBenchmark(false);
 	}
 
-	UpdateDebugKeys();
+	UpdateKeys();
 	UpdateScript();
 
 	// Consumed every frame whoever uses it, so motion from before a drag or a look does not arrive as

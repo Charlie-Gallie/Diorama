@@ -359,7 +359,7 @@ void Server::Handle(const net::Join& in_message)
 		std::min(in_message.viewSize.z, mostView.z),
 	};
 
-	client.Send(net::Welcome{ .tick = world.tick, .blocks = TakeUntoldBlocks() });
+	client.Send(net::Welcome{ .tick = world.tick, .blocks = TakeUntoldBlocks(), .canFly = IsOwner() });
 	SOLAR_LOG_INFO(NETWORK, "A player has joined");
 }
 

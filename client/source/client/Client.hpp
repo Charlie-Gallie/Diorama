@@ -158,6 +158,7 @@ private:
 	// Where the terrain is needed: the player while following, or where the fly camera is looking
 	DVec3 GetTerrainFocus() const;
 
+	void UpdateKeys();
 	void UpdateDebugKeys();
 
 	// Holding the right button while flying or Alt while following turns the camera, hiding the cursor. True while it does
@@ -284,6 +285,9 @@ private:
 	bool isLooking = false;
 
 	bool followPlayer = true;
+
+	// As the server said when we joined.
+	bool canFly = false;
 
 	// The yaw the settings were last left at, to tell when something else has changed it
 	float shownYaw = 45.0f;
