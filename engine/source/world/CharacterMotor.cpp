@@ -195,28 +195,36 @@ bool SlipRound(const Terrain& in_terrain, const Shape& in_shape, int in_axis, do
 	const double up = (std::ceil(low - margin) - low) * blockMetres;
 	const double down = (high - std::floor(high + margin)) * blockMetres;
 
-	for (const double needed : { std::min(up, down), std::max(up, down) })
+	const double nearest = std::min(up, down);
+	const double nearestSide = up <= down ? 1.0 : -1.0;
+
+	// Then the edges of the blocks after those
+	for (double further = 0.0; nearest + further <= in_furthest; further += blockMetres)
 	{
-		if (needed <= margin || needed > in_furthest)
+		for (const double side : { nearestSide, -nearestSide })
 		{
-			continue;
-		}
+			const double needed = (side > 0.0 ? up : down) + further;
 
-		const double side = needed == up ? 1.0 : -1.0;
-		DVec3 round = inout_position;
-		Component(round, across) = at + side * needed;
+			if (needed <= margin || needed > in_furthest)
+			{
+				continue;
+			}
 
-		if (Overlaps(in_terrain, in_shape, round))
-		{
-			continue;
-		}
+			DVec3 round = inout_position;
+			Component(round, across) = at + side * needed;
 
-		DVec3 past = round;
+			if (Overlaps(in_terrain, in_shape, round))
+			{
+				continue;
+			}
 
-		if (MoveAxis(in_terrain, in_shape, in_axis, in_distance, past) == false)
-		{
-			Component(inout_position, across) = at + side * std::min(needed, in_slide);
-			return true;
+			DVec3 past = round;
+
+			if (MoveAxis(in_terrain, in_shape, in_axis, in_distance, past) == false)
+			{
+				Component(inout_position, across) = at + side * std::min(needed, in_slide);
+				return true;
+			}
 		}
 	}
 

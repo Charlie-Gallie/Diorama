@@ -68,8 +68,9 @@ void VisitSettings(First& inout_a, Second& inout_b, Visitor&& in_visit)
 	SOLAR_VISIT_SETTING(follow.turnOffsetDegrees);
 	SOLAR_VISIT_SETTING(follow.walkAlongGrid);
 	SOLAR_VISIT_SETTING(follow.swingsBehind);
-	SOLAR_VISIT_SETTING(follow.tapTime);
-	SOLAR_VISIT_SETTING(follow.turnSpeed);
+	SOLAR_VISIT_SETTING(follow.steerTime);
+	SOLAR_VISIT_SETTING(follow.sideTime);
+	SOLAR_VISIT_SETTING(follow.followSpeed);
 	SOLAR_VISIT_SETTING(follow.restsOnEightWays);
 	SOLAR_VISIT_SETTING(follow.alignToWalls);
 	SOLAR_VISIT_SETTING(follow.arrowsSpringBack);

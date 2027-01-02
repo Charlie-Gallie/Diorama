@@ -102,17 +102,19 @@ struct FollowCameraSettings
 	// grid, as that goes by the camera
 	bool swingsBehind = true;
 
-	// How long A or D is pressed before it does, in seconds. Anything shorter is a step to one side
-	float tapTime = 0.2f;
+	// How long A or D is held along with W before it does, in seconds, and how long A, D or S alone. Anything shorter
+	// is a step to that side, which leaves the camera where it is
+	float steerTime = 0.25f;
+	float sideTime = 1.5f;
 
-	// How fast they go round when A or D is held on, in degrees a second. It is slower with W as well, for a wider circle
-	float turnSpeed = 280.0f;
+	// How fast it comes round, in degrees a second. Held on, they go round in a circle at that speed
+	float followSpeed = 140.0f;
 
 	// Whether the camera only comes to rest on one of eight ways, 45 degrees apart, rather than wherever it had got to
 	bool restsOnEightWays = false;
 
 	// Somebody who runs along a wall or pushes against one is lined up with it
-	bool alignToWalls = true;
+	bool alignToWalls = false;
 
 	// Turning with the arrow keys, or by holding Alt or dragging with the middle button, is only a look around. The keys
 	// go on walking the same way meanwhile, and the camera springs back once let go

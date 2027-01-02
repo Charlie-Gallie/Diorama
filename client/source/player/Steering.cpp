@@ -20,10 +20,8 @@ constexpr float glideAsked = 12.0f;
 constexpr float glideRound = 8.0f;
 constexpr float glideToWall = 8.0f;
 
-// Once the camera follows a turn, how long in seconds until the turn goes on by itself, and until it does so at full
-// speed. In between is the time to let go for a turn of one step
-constexpr float goOnAfter = 0.12f;
-constexpr float goOnFully = 0.3f;
+// How far behind the camera can be for the turn to go on round by itself, in degrees, and how quickly that gets going
+constexpr float goOnWithin = 30.0f;
 constexpr float turnResponse = 12.0f;
 
 // How much slower that is with W held too, which makes the circle a wide one
@@ -35,11 +33,8 @@ constexpr float fullTurnSpeed = 4.0f;
 // Two keys pressed together for less than this, in seconds, are a finger on its way from one to the other
 constexpr float rolled = 0.15f;
 
-// How quickly time spent pressing a key drains away once it is let go, per second
-constexpr float pushDrain = 4.0f;
-
-// How long S is held before the camera comes round, in seconds, so a step back does not flip the view
-constexpr float turnBackAfter = 0.5f;
+// Nearer than this to being behind somebody walking back, in degrees, the camera has come round
+constexpr float roundWithin = 60.0f;
 
 // How long a wall is touched before a turn follows it, in seconds, and before somebody walking straight on is lined up
 // with it, which is long enough to brush past a corner or a tree
@@ -52,10 +47,13 @@ constexpr float pushingWithin = 0.45f;
 // Falling for longer than this, in seconds, is being in the air rather than going down stairs
 constexpr float fallTime = 0.25f;
 
-// How far ahead a turn that goes on is looked at, in seconds, and how long a key is held until it probably is one
+// How far ahead a turn is looked at, in seconds
 constexpr float turnAhead = 0.4f;
-constexpr float likelyTurn = 0.11f;
-constexpr float likelyTurnBack = 0.3f;
+
+float MoveTowards(float in_from, float in_to, float in_furthest)
+{
+	return in_from + std::clamp(in_to - in_from, -in_furthest, in_furthest);
+}
 
 float Snap(float in_degrees)
 {
@@ -107,8 +105,10 @@ void Steering::Tick(const WalkKeys& in_keys, const world::CharacterState& in_cha
 	{
 		// The camera stays put and the keys go by where it is
 		target = rest;
+		isFollowing = false;
 		turn = {};
 		wall = {};
+		untilFollow = turnAhead;
 
 		if (IsMoving())
 		{
@@ -146,9 +146,10 @@ void Steering::ChangeWay(const IVec2& in_before, bool in_isPressedAgain, float i
 	if (way.y >= 0)
 	{
 		isRound = false;
-		backTime = 0.0f;
 	}
 
+	held = 0.0f;
+	isFollowing = false;
 	target = rest;
 	glideRate = glideAsked;
 	turn = {};
@@ -179,12 +180,6 @@ void Steering::ChangeWay(const IVec2& in_before, bool in_isPressedAgain, float i
 	turn.side = way.x;
 	turn.from = rest;
 	turn.least = (heading - rest) * side;
-
-	if (pushSide != way.x)
-	{
-		pushSide = way.x;
-		push = 0.0f;
-	}
 }
 
 void Steering::FeelWalls(const world::CharacterState& in_character)
@@ -230,42 +225,34 @@ void Steering::Follow(const world::CharacterState& in_character, const FollowCam
 {
 	const bool isInAir = IsInAir(in_character);
 
-	if (turn.side == 0)
+	followSpeed = in_settings.followSpeed;
+
+	if (IsMoving() && isInAir == false)
 	{
-		push *= std::exp(-pushDrain * tick);
-	}
-	else if (isInAir == false)
-	{
-		push += tick;
+		held += tick;
 	}
 
-	if (way.y < 0 && isInAir == false)
-	{
-		backTime += tick;
-	}
-
-	const bool canFollowBack = way.y >= 0 || isRound || backTime >= turnBackAfter;
+	// With W they steer. Without it they step aside or back, which is how somebody lines up with a door, and W has to
+	// go on meaning the same
+	untilFollow = (way.y > 0 || isRound ? in_settings.steerTime : in_settings.sideTime) - held;
 
 	if (turn.side != 0)
 	{
-		if (turn.isMeant == false && push >= in_settings.tapTime && canFollowBack)
-		{
-			turn.isMeant = true;
-			isRound = way.y < 0;
-		}
+		turn.isMeant = turn.isMeant || untilFollow <= 0.0f;
+		isFollowing = turn.isMeant;
 
 		if (turn.isMeant)
 		{
 			TurnOn(in_character, in_settings);
 		}
 	}
-	else if (way.y < 0 && isRound == false)
+	else if (way.y < 0)
 	{
-		if (canFollowBack)
+		isFollowing = untilFollow <= 0.0f;
+
+		if (isFollowing)
 		{
-			isRound = true;
-			target = heading;
-			glideRate = glideAsked;
+			target = MoveTowards(target, Nearest(heading, target), followSpeed * tick);
 		}
 	}
 	else if (in_settings.alignToWalls && wall.time >= lineUpAfter)
@@ -274,11 +261,12 @@ void Steering::Follow(const world::CharacterState& in_character, const FollowCam
 		target = wall.view;
 		glideRate = glideToWall;
 	}
+
+	isRound = way.y < 0 && (isRound || std::fabs(std::remainder(heading - view, 360.0f)) < roundWithin);
 }
 
 void Steering::TurnOn(const world::CharacterState& in_character, const FollowCameraSettings& in_settings)
 {
-	turn.time += tick;
 	turn.sinceForward += tick;
 	turn.isAtWall = in_settings.alignToWalls && wall.time >= touchTime;
 
@@ -293,16 +281,18 @@ void Steering::TurnOn(const world::CharacterState& in_character, const FollowCam
 	else if (IsInAir(in_character) == false && (way.y == 0 || IsWallOnSide(turn.side) == false))
 	{
 		const float speed = static_cast<float>(std::hypot(in_character.velocity.x, in_character.velocity.z));
+		const float behind = std::fabs(heading - target);
 
-		wanted = static_cast<float>(turn.side) * in_settings.turnSpeed * (way.y != 0 ? wideShare : 1.0f);
-		wanted *= glm::smoothstep(goOnAfter, goOnFully, turn.time) * std::min(speed / fullTurnSpeed, 1.0f);
+		// Once the camera has caught up
+		wanted = static_cast<float>(turn.side) * followSpeed * (way.y != 0 ? wideShare : 1.0f);
+		wanted *= (1.0f - std::min(behind / goOnWithin, 1.0f)) * std::min(speed / fullTurnSpeed, 1.0f);
 	}
 
 	turn.rate += (wanted - turn.rate) * (1.0f - std::exp(-turnResponse * tick));
 	heading += turn.rate * tick;
 
 	// Along a wall the way walked is not the way they get anywhere
-	target = turn.isAtWall ? wall.view : heading;
+	target = MoveTowards(target, turn.isAtWall ? wall.view : heading, followSpeed * tick);
 }
 
 bool Steering::IsWallOnSide(int in_side) const
@@ -314,16 +304,16 @@ bool Steering::IsWallOnSide(int in_side) const
 
 float Steering::GetRest() const
 {
-	if (turn.isMeant == false || turn.isAtWall)
+	if (isFollowing == false || turn.isAtWall)
 	{
 		return target;
 	}
 
 	if (restsOnEightWays == false)
 	{
-		// With W held it slows down from where it is, so any angle can be steered to. Otherwise nobody is steering, and it
-		// goes right behind the way they went
-		return way.y > 0 ? view + viewSpeed / glideAsked : heading;
+		// It slows down from where it is, so any angle can be steered to and nothing goes on turning once a key is let
+		// go
+		return view + viewSpeed / glideAsked;
 	}
 
 	// The camera is some way behind the player all through a turn, and a key is let go when either looks right, so it is
@@ -336,17 +326,16 @@ float Steering::GetRest() const
 
 float Steering::GetTurnAhead() const
 {
-	float to = turn.isMeant && restsOnEightWays == false ? target : GetRest();
+	// The most it could turn in that time, from when it starts to
+	const float most = followSpeed * std::clamp(turnAhead - untilFollow, 0.0f, turnAhead);
+	const bool canFollow = turn.side != 0 || way.y < 0;
 
-	const bool isAboutToTurn = turn.side != 0 && turn.isMeant == false && way.y >= 0 && push >= likelyTurn;
-	const bool isAboutToComeRound = way.y < 0 && isRound == false && backTime >= likelyTurnBack;
-
-	if (isAboutToTurn || isAboutToComeRound)
+	if (canFollow == false || most <= 0.0f)
 	{
-		to = heading;
+		return GetRest() - view;
 	}
 
-	return to - view + turn.rate * turnAhead;
+	return MoveTowards(0.0f, heading + turn.rate * turnAhead - view, most);
 }
 
 void Steering::SetView(float in_degrees)

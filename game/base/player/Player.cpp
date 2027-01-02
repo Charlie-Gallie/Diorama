@@ -17,7 +17,9 @@ constexpr float pi = std::numbers::pi_v<float>;
 // this decides what it is asked to do.
 //
 // A quick tap of a key goes about one block, which is what makes it possible to line up a jump. That is up to how fast it
-// speeds up and slows down more than to how fast it walks
+// speeds up and slows down more than to how fast it walks.
+//
+// Catching a door frame with up to two thirds of its width slides it through, as nobody can line up with a door exactly
 constexpr world::CharacterSettings settings = {
 	.halfWidth = 0.225f,
 	.height = 1.8f,
@@ -29,7 +31,7 @@ constexpr world::CharacterSettings settings = {
 	.airAcceleration = 12.0f,
 	.lateJump = 0.1f,
 	.earlyJump = 0.12f,
-	.cornerSlip = 0.15f,
+	.cornerSlip = 0.3f,
 };
 
 // Beside the props at the origin rather than on top of them

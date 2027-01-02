@@ -10,16 +10,16 @@ namespace solar::player
 // Turns the walk keys into the way the player goes, and works out which way the camera should face to follow. It runs once a
 // tick beside the player and knows nothing of windows, keyboards or the terrain, so it can be tried out on its own.
 //
-// W goes away from the camera and the other keys to that side of it, at once. How long A or D is held decides the rest, with
-// nothing special about a tap:
+// W goes away from the camera and the other keys to that side of it, at once. The camera only ever turns while a key is
+// held, and stays where it had got to once it is let go:
 //
-//   - Let go quickly and it was a step to one side. The camera has not moved, and W still goes the way it did
-//   - Held a little longer the camera comes round behind. It ends up where it had got to when the key was let go, or on
-//     one of eight ways if the settings say so
-//   - Held on they go round in a circle, a tight one with A or D alone and a wide one with W as well
+//   - W with A or D steers. The camera comes round behind at a steady speed, so a short press turns a little, and held
+//     on they go round in a wide circle
+//   - A, D or S alone is a step to that side, and the camera stays put, so W still goes the way it did. Only somebody
+//     who goes on that way for a while has it come round
 //
-// The camera only follows ground that is really covered. Running along a wall it looks along the wall, and against one it
-// faces it squarely, so whatever is walked up to is lined up with.
+// The camera only follows ground that is really covered. If the settings say so it lines up with walls that they run
+// along or push against.
 //
 // The way walked is kept for as long as the same keys are held, so the camera coming round never bends it. Every angle is in
 // degrees about the vertical, measured as Camera does
@@ -106,9 +106,8 @@ private:
 		float from = 0.0f;
 		float least = 0.0f;
 
-		// Held for long enough that the camera follows, and the seconds since
+		// Held for long enough that the camera follows
 		bool isMeant = false;
-		float time = 0.0f;
 
 		// How fast the way walked is going round, in degrees a second
 		float rate = 0.0f;
@@ -123,14 +122,15 @@ private:
 
 	Turn turn;
 
-	// How long that side has been pressed, in seconds. It drains away once let go rather than starting again, so tapping
-	// away at a key adds up to holding it
-	float push = 0.0f;
-	int pushSide = 0;
+	// How long the same keys have been held, and how long until the camera follows, in seconds, and how fast it then
+	// does, in degrees a second
+	float held = 0.0f;
+	float untilFollow = 0.0f;
+	float followSpeed = 0.0f;
+	bool isFollowing = false;
 
-	// How long S has been held, and whether the camera has come round behind somebody walking back. S goes away from it from
-	// then on, until it is let go
-	float backTime = 0.0f;
+	// Whether the camera has come round behind somebody walking back. S goes away from it from then on, until it is let
+	// go
 	bool isRound = false;
 
 	// A wall that is in the way, or that nothing is
