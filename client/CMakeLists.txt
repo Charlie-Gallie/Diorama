@@ -23,6 +23,7 @@ add_library(solar_client STATIC
 	"source/player/FollowCamera.cpp"
 	"source/player/Steering.cpp"
 	"source/player/WalkKeys.cpp"
+	"source/render/ChunkAge.cpp"
 	"source/render/FrameCapture.cpp"
 	"source/render/ImGuiLayer.cpp"
 	"source/render/Renderer.cpp"

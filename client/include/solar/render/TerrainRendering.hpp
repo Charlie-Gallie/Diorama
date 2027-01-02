@@ -3,6 +3,8 @@
 #include "solar/core/Math.hpp"
 #include "solar/world/Block.hpp"
 
+#include <cstdint>
+
 namespace solar::voxel
 {
 struct Palette;
@@ -13,8 +15,11 @@ namespace solar
 {
 // One block's voxel content, a grid of world::blockVoxels along each side. Every block of a type
 // shares its patterns, which is why terrain costs a few bytes a block rather than a few kilobytes
+// Patterns come in groups that share a palette, and a look starts at the start of one
 struct BlockPattern
 {
+	static constexpr int groupSize = 8;
+
 	const voxel::VoxelGrid* grid = nullptr;
 	const voxel::Palette* palette = nullptr;
 };
@@ -30,8 +35,30 @@ struct BlockLook
 	// Whether it is turned by that same hash rather than the way it was placed
 	bool hasRandomTurn = false;
 
+	// How much of it has aged, from 0 to 1. If any has then its patterns are as AgedPattern says, for each way that
+	// the corners of a block can be, and where it has aged comes from its place in the world
+	float aged = 0.0f;
+
 	bool operator==(const BlockLook&) const = default;
 };
+
+// A block that has aged nowhere or all over is seen the most, so there are this many of each
+inline constexpr int agedEndPatterns = 8;
+inline constexpr int agedPatternCount = 2 * agedEndPatterns + 254;
+
+// Which of a look's patterns has aged at these corners, a bit for each with x as the lowest and z as the highest.
+// in_hash picks between those that are alike
+constexpr int AgedPattern(int in_corners, uint32_t in_hash)
+{
+	constexpr int allCorners = 255;
+
+	if (in_corners == 0 || in_corners == allCorners)
+	{
+		return static_cast<int>(in_hash % agedEndPatterns) + (in_corners == 0 ? 0 : agedEndPatterns);
+	}
+
+	return 2 * agedEndPatterns + in_corners - 1;
+}
 
 // One chunk's blocks for the renderer to copy, world::chunkBlockCount of them laid out as
 // world::ChunkBlockIndex says

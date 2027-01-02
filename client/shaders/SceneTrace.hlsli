@@ -360,7 +360,7 @@ BlockPatternRef GetBlockPattern(uint in_entry)
 
 	result.solid = true;
 	result.turns = GetTurns(in_entry);
-	result.colourBase = pattern * patternColours * patternRuns;
+	result.colourBase = pattern / patternsInGroup * (patternColours * patternRuns);
 	result.corner = int3(
 		pattern % patternTiles,
 		(pattern / patternTiles) % patternTiles,

@@ -21,6 +21,14 @@ constexpr size_t EXTRA_SHADES = 8;
 const std::vector<FileColor> RUST_COLORS = { { 70, 38, 26 }, { 112, 58, 32 }, { 150, 84, 44 }, { 176, 112, 66 } };
 const std::vector<FileColor> MOSS_COLORS = { { 38, 54, 31 }, { 55, 73, 42 }, { 74, 93, 51 }, { 97, 115, 63 } };
 
+// How far along something is, in the order the options have it.
+enum class Amount
+{
+	NONE,
+	SOME,
+	MUCH,
+};
+
 // What is chosen about a block, with what it is made of.
 struct Choices
 {
@@ -151,91 +159,147 @@ void FadeWood(Amount in_amount, std::vector<FileColor>& inout_colors)
 	}
 }
 
-// Everything that age does to one of the block's own parts.
-void AgePart(
-	const BlockFile& in_file,
-	const Choices& in_choices,
-	int in_part,
-	uint32_t in_seed,
-	BlockSketch& inout_sketch
-)
+// How much of a block has aged when it is worn and old, and has some and thick moss.
+constexpr float WORN_SHARES[] = { 0.0f, 0.3f, 0.6f };
+constexpr float MOSS_SHARES[] = { 0.0f, 0.3f, 0.65f };
+
+float GetAged(const Choices& in_choices)
 {
-	const BlockPart& part = in_file.parts[static_cast<size_t>(in_part)];
-	const std::string_view family = part.material.family;
-	const bool isWood = family == "wood";
-	const bool isHard = IsOneOf(family, { "wood", "stone", "plaster", "metal" });
-
-	if (isWood || IsOneOf(family, { "stone", "plaster" }))
-	{
-		Crack(in_part, in_choices.wear, isWood, in_seed, inout_sketch);
-	}
-
-	if (isHard && in_choices.isPainted)
-	{
-		const PartEffect paint = { .part = in_part, .amount = in_choices.wear, .becomes = in_choices.paint };
-		Paint(paint, isWood, in_seed, inout_sketch);
-	}
-
-	// What is painted wears as one with the paint.
-	for (const int worn : { in_part, in_choices.paint })
-	{
-		if (worn == in_choices.paint && (isHard && in_choices.isPainted) == false)
-		{
-			continue;
-		}
-
-		if (part.under >= 0)
-		{
-			const PartEffect through = { .part = worn, .amount = in_choices.wear, .becomes = part.under };
-			WearThrough(through, family == "ground", in_seed, inout_sketch);
-		}
-
-		if (family == "metal")
-		{
-			const PartEffect rust = { .part = worn, .amount = in_choices.wear, .becomes = in_choices.rust };
-			Rust(rust, in_seed, inout_sketch);
-		}
-	}
+	return std::max(
+		WORN_SHARES[static_cast<size_t>(in_choices.wear)], MOSS_SHARES[static_cast<size_t>(in_choices.growth)]
+	);
 }
 
-// Draws one drawing with what is chosen, as shades of the parts of in_choices.
-BlockSketch Sketch(
-	const BlockFile& in_file,
-	const Choices& in_choices,
-	const BlockDrawing& in_drawing,
-	uint32_t in_seed
-)
+// Where both have a share, the smaller one keeps to the middle of what has aged.
+float GetCut(const Choices& in_choices, float in_share)
+{
+	return (GetAged(in_choices) - in_share) * 0.9f;
+}
+
+// One of the block's drawings before it ages.
+struct Drawn
 {
 	BlockSketch sketch;
+
+	// Of each of the block's own parts.
+	std::vector<int> grains;
+};
+
+Drawn Draw(const BlockFile& in_file, const BlockDrawing& in_drawing)
+{
+	Drawn drawn;
 
 	for (size_t voxel = 0; voxel < in_drawing.size(); ++voxel)
 	{
 		const BlockShade& shade = in_file.shades[in_drawing[voxel]];
 		const size_t last = std::max<size_t>(in_file.parts[shade.part].shadeCount, 2) - 1;
 
-		sketch.parts[voxel] = in_drawing[voxel] != 0 ? shade.part : BlockSketch::AIR;
-		sketch.shades[voxel] = static_cast<float>(shade.step) / static_cast<float>(last);
+		drawn.sketch.parts[voxel] = in_drawing[voxel] != 0 ? shade.part : BlockSketch::AIR;
+		drawn.sketch.shades[voxel] = static_cast<float>(shade.step) / static_cast<float>(last);
 	}
 
 	for (size_t part = 0; part < in_file.parts.size(); ++part)
 	{
-		AgePart(in_file, in_choices, static_cast<int>(part), in_seed, sketch);
+		const bool isWood = in_file.parts[part].material.family == "wood";
+		drawn.grains.push_back(isWood ? FindGrain(drawn.sketch, static_cast<int>(part)) : NO_GRAIN);
 	}
 
-	if (in_choices.growth != Amount::NONE)
-	{
-		for (size_t part = 0; part < in_choices.parts.size(); ++part)
-		{
-			const int number = static_cast<int>(part);
-			const bool isOwn = part < in_file.parts.size();
-			const bool canGrow = isOwn
-				? IsOneOf(in_file.parts[part].material.family, { "wood", "stone", "plaster", "metal" })
-				: number != in_choices.moss;
+	return drawn;
+}
 
-			if (canGrow)
+// Everything that age does to one of the block's own parts.
+void AgePart(
+	const BlockFile& in_file,
+	const Choices& in_choices,
+	int in_part,
+	int in_grain,
+	const BlockAge& in_age,
+	BlockSketch& inout_sketch
+)
+{
+	const BlockPart& part = in_file.parts[static_cast<size_t>(in_part)];
+	const std::string_view family = part.material.family;
+	const bool isPainted = in_choices.isPainted && IsOneOf(family, { "wood", "stone", "plaster", "metal" });
+	const float cut = GetCut(in_choices, WORN_SHARES[static_cast<size_t>(in_choices.wear)]);
+
+	if (in_choices.wear == Amount::NONE)
+	{
+		if (isPainted)
+		{
+			Paint(in_part, in_choices.paint, inout_sketch);
+		}
+
+		return;
+	}
+
+	if (IsOneOf(family, { "wood", "stone", "plaster" }))
+	{
+		Weather(in_part, in_grain, in_age, inout_sketch);
+	}
+
+	if (isPainted)
+	{
+		// Painted whole, and then given back what was there where it has come off.
+		BlockSketch painted = inout_sketch;
+		Paint(in_part, in_choices.paint, painted);
+		WearThrough(
+			{ .part = in_choices.paint, .becomes = in_part, .cut = cut, .grain = in_grain }, in_age, painted
+		);
+
+		for (size_t voxel = 0; voxel < painted.parts.size(); ++voxel)
+		{
+			if (painted.parts[voxel] == in_choices.paint)
 			{
-				GrowMoss({ .part = number, .amount = in_choices.growth, .becomes = in_choices.moss }, in_seed, sketch);
+				inout_sketch.parts[voxel] = in_choices.paint;
+				inout_sketch.shades[voxel] = painted.shades[voxel];
 			}
+		}
+	}
+
+	if (family == "metal")
+	{
+		Rust({ .part = in_part, .becomes = in_choices.rust, .cut = cut }, in_age, inout_sketch);
+	}
+
+	if (part.under >= 0 && family == "ground")
+	{
+		TreadAway({ .part = in_part, .becomes = part.under, .cut = cut }, in_age, inout_sketch);
+	}
+	else if (part.under >= 0)
+	{
+		// Deeper in than where the paint has gone.
+		WearThrough({ .part = in_part, .becomes = part.under, .cut = cut + 0.15f }, in_age, inout_sketch);
+	}
+}
+
+// A drawing with everything that is chosen done to it, as shades of the parts of in_choices.
+BlockSketch Age(const BlockFile& in_file, const Choices& in_choices, const Drawn& in_drawn, const BlockAge& in_age)
+{
+	BlockSketch sketch = in_drawn.sketch;
+
+	for (size_t part = 0; part < in_file.parts.size(); ++part)
+	{
+		AgePart(in_file, in_choices, static_cast<int>(part), in_drawn.grains[part], in_age, sketch);
+	}
+
+	if (in_choices.growth == Amount::NONE)
+	{
+		return sketch;
+	}
+
+	const float cut = GetCut(in_choices, MOSS_SHARES[static_cast<size_t>(in_choices.growth)]);
+
+	for (size_t part = 0; part < in_choices.parts.size(); ++part)
+	{
+		const int number = static_cast<int>(part);
+		const bool isOwn = part < in_file.parts.size();
+		const bool canGrow = isOwn
+			? IsOneOf(in_file.parts[part].material.family, { "wood", "stone", "plaster", "metal" })
+			: number != in_choices.moss;
+
+		if (canGrow)
+		{
+			GrowMoss({ .part = number, .becomes = in_choices.moss, .cut = cut }, in_age, sketch);
 		}
 	}
 
@@ -347,40 +411,80 @@ Error BlockLooks::Make(std::string_view in_name, Batch& inout_batch)
 		}
 	}
 
-	for (size_t index = 0; index < choices.drawings->drawings.size(); ++index)
+	std::vector<Drawn> drawings;
+
+	for (const BlockDrawing& drawing : choices.drawings->drawings)
 	{
-		// So that drawings of one block do not all wear in the same places.
-		const uint32_t seed = static_cast<uint32_t>(index) * 97u;
-		const BlockSketch sketch = Sketch(*file, choices, choices.drawings->drawings[index], seed);
+		drawings.push_back(Draw(*file, drawing));
+	}
+
+	const float aged = GetAged(choices);
+	const int patternCount = aged > 0.0f ? agedPatternCount : static_cast<int>(drawings.size());
+
+	const auto add = [&](size_t in_drawing, const BlockAge& in_age)
+	{
+		const BlockSketch sketch = Age(*file, choices, drawings[in_drawing % drawings.size()], in_age);
 
 		voxel::VoxelGrid& grid = inout_batch.grids.emplace_back();
 		grid.size = IVec3(world::blockVoxels);
-		grid.materials.reserve(sketch.parts.size());
+		grid.materials.resize(sketch.parts.size());
 
 		for (size_t voxel = 0; voxel < sketch.parts.size(); ++voxel)
 		{
-			if (sketch.parts[voxel] == BlockSketch::AIR)
+			if (sketch.parts[voxel] != BlockSketch::AIR)
 			{
-				grid.materials.push_back(0);
-				continue;
+				const auto part = static_cast<size_t>(sketch.parts[voxel]);
+				const auto last = static_cast<float>(choices.parts[part].shadeCount - 1);
+				const auto step = static_cast<size_t>(std::lround(std::clamp(sketch.shades[voxel], 0.0f, 1.0f) * last));
+
+				grid.materials[voxel] = static_cast<uint8_t>(firstColors[part] + step);
 			}
-
-			const auto part = static_cast<size_t>(sketch.parts[voxel]);
-			const auto last = static_cast<float>(choices.parts[part].shadeCount - 1);
-			const auto step = static_cast<size_t>(std::lround(std::clamp(sketch.shades[voxel], 0.0f, 1.0f) * last));
-
-			grid.materials.push_back(static_cast<uint8_t>(firstColors[part] + step));
 		}
 
 		inout_batch.owners.push_back(inout_batch.palettes.size());
+	};
+
+	const int firstPattern = static_cast<int>(inout_batch.grids.size());
+
+	if (aged > 0.0f)
+	{
+		constexpr int ALL_CORNERS = 255;
+
+		// In the order of AgedPattern.
+		for (int seed = 0; seed < 2 * agedEndPatterns; ++seed)
+		{
+			add(static_cast<size_t>(seed), { .corners = seed < agedEndPatterns ? 0 : ALL_CORNERS, .seed = seed });
+		}
+
+		for (int corners = 1; corners < ALL_CORNERS; ++corners)
+		{
+			// Spread out, so that blocks with nearly the same corners differ.
+			const int seed = corners * 37 / 8 + corners;
+			add(static_cast<size_t>(seed), { .corners = corners, .seed = seed });
+		}
+	}
+	else
+	{
+		for (size_t index = 0; index < drawings.size(); ++index)
+		{
+			add(index, {});
+		}
 	}
 
-	const int drawingCount = static_cast<int>(choices.drawings->drawings.size());
+	// The next one has to start at a group of its own.
+	while (inout_batch.grids.size() % BlockPattern::groupSize != 0)
+	{
+		voxel::VoxelGrid last = inout_batch.grids.back();
+		inout_batch.grids.push_back(std::move(last));
+		inout_batch.owners.push_back(inout_batch.palettes.size());
+	}
 
 	inout_batch.looks.push_back({
-		.firstPattern = static_cast<int>(inout_batch.grids.size()) - drawingCount,
-		.variantCount = drawingCount,
-		.hasRandomTurn = file->hasRandomTurn,
+		.firstPattern = firstPattern,
+		.variantCount = patternCount,
+		// Turned any way, what has aged would not meet what has in the next block.
+		.hasRandomTurn = file->hasRandomTurn && aged == 0.0f,
+		.aged = aged,
 	});
 	inout_batch.palettes.push_back(palette);
 

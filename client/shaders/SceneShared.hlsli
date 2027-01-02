@@ -43,15 +43,16 @@ namespace solar::shader
 	// than along one axis so it never runs into a texture's depth limit
 	static const int patternTiles = 16;
 
-	// Colours each pattern has to itself in the block colour buffer, so a pattern's own material
+	// Colours each group of patterns has to itself in the block colour buffer, so a pattern's own material
 	// index picks its colour directly
 	static const int patternColours = 256;
+	static const int patternsInGroup = 8;
 
 	// Added to the distance the scene leaves in its alpha, in metres, where it hit an instance. Further than
 	// the terrain is ever drawn
 	static const float instanceDistance = 256.0f;
 
-	// Each pattern has three runs of that many: the colours themselves, then the average colour of the voxels
+	// Each group has three runs of that many: the colours themselves, then the average colour of the voxels
 	// around each material, then which way the surface around it faces overall. Detail too fine for the
 	// screen is drawn with the last two, or it would make patterns of its own
 	static const int patternRuns = 3;

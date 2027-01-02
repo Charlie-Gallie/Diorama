@@ -168,7 +168,7 @@ float4 main(PSInput in_input) : SV_Target
 		const bool isLit = Trace(hit.position + hit.normal * 0.01f, TO_LIGHT).material == 0;
 		const float sun = isLit ? SUN * max(dot(hit.normal, TO_LIGHT), 0.0f) : 0.0f;
 		const float ambient = lerp(GROUND, SKY, hit.normal.y * 0.5f + 0.5f);
-		const uint color = (uint)(held.pattern.x * patternColours * patternRuns) + hit.material;
+		const uint color = (uint)(held.pattern.x / patternsInGroup * (patternColours * patternRuns)) + hit.material;
 
 		sum += float4(blockColors[color].rgb * (sun + ambient), 1.0f);
 	}

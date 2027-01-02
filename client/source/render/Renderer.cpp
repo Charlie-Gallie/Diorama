@@ -1,6 +1,7 @@
 #include "solar/render/Renderer.hpp"
 
 #include "CameraData.hpp"
+#include "ChunkAge.hpp"
 #include "CutawayData.hpp"
 #include "EnvironmentData.hpp"
 #include "FrameCapture.hpp"
@@ -64,9 +65,15 @@ constexpr size_t roomLightBytes = static_cast<size_t>(shader::roomLightHeight) *
 // Room for how far every block that can fade has, with some to spare as the columns of a box start at a number of their own
 constexpr size_t fadeBytes = static_cast<size_t>(BlockFades::columnCount) * (BlockFades::height + 32);
 
-// The other two runs of a pattern's colours, as SceneShared.hlsli describes. Worked out from the voxels
-// that have a face to the air, or the hidden middle of a block would count
-void AverageSurfaces(const voxel::VoxelGrid& in_grid, const voxel::Palette& in_palette, Vec4* out_averages, Vec4* out_facings)
+// What is added up to get the other two runs of a group's colours, as SceneShared.hlsli describes
+struct SurfaceSums
+{
+	std::array<Vec4, shader::patternColours> colors{};
+	std::array<Vec3, shader::patternColours> facings{};
+};
+
+// Adds one pattern. Only the voxels that have a face to the air, or the hidden middle of a block would count
+void AddSurfaces(const voxel::VoxelGrid& in_grid, const voxel::Palette& in_palette, SurfaceSums& inout_sums)
 {
 	// Wide enough to take in a stone or a course of tiles with the joint around it
 	constexpr int reach = 2;
@@ -83,6 +90,10 @@ void AverageSurfaces(const voxel::VoxelGrid& in_grid, const voxel::Palette& in_p
 
 	// Only faces inside the block's own space, since the ones on its outside usually have a neighbour
 	std::vector<Vec4> surface(in_grid.materials.size(), Vec4(0.0f));
+
+	// What each of those adds to the ones around it, which is nothing for the rest
+	std::vector<Vec4> colors(in_grid.materials.size(), Vec4(0.0f));
+
 	const auto forEachVoxel = [](const IVec3& in_min, const IVec3& in_max, const auto& in_visit)
 	{
 		for (int z = in_min.z; z < in_max.z; ++z)
@@ -99,12 +110,15 @@ void AverageSurfaces(const voxel::VoxelGrid& in_grid, const voxel::Palette& in_p
 
 	forEachVoxel(IVec3(0), size, [&](const IVec3& in_voxel)
 	{
-		if (materialAt(in_voxel) == 0)
+		const size_t material = materialAt(in_voxel);
+
+		if (material == 0)
 		{
 			return;
 		}
 
-		Vec4& faces = surface[voxel::VoxelIndex(size, in_voxel.x, in_voxel.y, in_voxel.z)];
+		const size_t index = voxel::VoxelIndex(size, in_voxel.x, in_voxel.y, in_voxel.z);
+		Vec4& faces = surface[index];
 
 		for (const IVec3& side : sides)
 		{
@@ -116,10 +130,12 @@ void AverageSurfaces(const voxel::VoxelGrid& in_grid, const voxel::Palette& in_p
 				faces += Vec4(isInside ? Vec3(side) : Vec3(0.0f), 1.0f);
 			}
 		}
-	});
 
-	std::array<Vec4, shader::patternColours> colourSums{};
-	std::array<Vec3, shader::patternColours> facingSums{};
+		if (faces.w > 0.0f)
+		{
+			colors[index] = Vec4(Vec3(in_palette.colours[material]), 1.0f);
+		}
+	});
 
 	forEachVoxel(IVec3(0), size, [&](const IVec3& in_voxel)
 	{
@@ -128,29 +144,48 @@ void AverageSurfaces(const voxel::VoxelGrid& in_grid, const voxel::Palette& in_p
 			return;
 		}
 
-		const size_t material = materialAt(in_voxel);
+		const IVec3 from = glm::max(in_voxel - reach, IVec3(0));
+		const IVec3 to = glm::min(in_voxel + reach + 1, size);
+		Vec4 color(0.0f);
+		Vec4 facing(0.0f);
 
-		forEachVoxel(glm::max(in_voxel - reach, IVec3(0)), glm::min(in_voxel + reach + 1, size), [&](const IVec3& in_near)
+		// A row at a time, as this is most of what it takes to load a block
+		for (int z = from.z; z < to.z; ++z)
 		{
-			const Vec4& faces = surface[voxel::VoxelIndex(size, in_near.x, in_near.y, in_near.z)];
-
-			if (faces.w > 0.0f)
+			for (int y = from.y; y < to.y; ++y)
 			{
-				colourSums[material] += Vec4(Vec3(in_palette.colours[materialAt(in_near)]), 1.0f);
-				facingSums[material] += Vec3(faces);
+				const size_t row = voxel::VoxelIndex(size, 0, y, z);
+
+				for (size_t x = static_cast<size_t>(from.x); x < static_cast<size_t>(to.x); ++x)
+				{
+					color += colors[row + x];
+					facing += surface[row + x];
+				}
 			}
-		});
+		}
+
+		const size_t material = materialAt(in_voxel);
+		inout_sums.colors[material] += color;
+		inout_sums.facings[material] += Vec3(facing);
 	});
+}
 
-	for (size_t material = 0; material < colourSums.size(); ++material)
+void AverageSurfaces(
+	const SurfaceSums& in_sums,
+	const voxel::Palette& in_palette,
+	Vec4* out_averages,
+	Vec4* out_facings
+)
+{
+	for (size_t material = 0; material < in_sums.colors.size(); ++material)
 	{
-		const float count = colourSums[material].w;
-		const float length = glm::length(facingSums[material]);
+		const float count = in_sums.colors[material].w;
+		const float length = glm::length(in_sums.facings[material]);
 
-		out_averages[material] = count > 0.0f ? colourSums[material] / count : in_palette.colours[material];
+		out_averages[material] = count > 0.0f ? in_sums.colors[material] / count : in_palette.colours[material];
 
 		// Only a slope faces a way that none of its voxels do. Anything flatter keeps the face that was hit
-		const Vec3 facing = length > 0.0f ? facingSums[material] / length : Vec3(0.0f);
+		const Vec3 facing = length > 0.0f ? in_sums.facings[material] / length : Vec3(0.0f);
 		const Vec3 along = glm::abs(facing);
 		const bool isSlope = count > 0.0f && length / count > 0.3f && glm::max(along.x, glm::max(along.y, along.z)) < 0.9f;
 
@@ -422,6 +457,12 @@ bool AreUsable(std::span<const BlockPattern> in_patterns, std::span<const BlockL
 		return false;
 	}
 
+	if (in_patterns.size() % BlockPattern::groupSize != 0)
+	{
+		SOLAR_LOG_ERR(RENDER, "Block patterns should come in groups of {}", BlockPattern::groupSize);
+		return false;
+	}
+
 	for (const BlockPattern& pattern : in_patterns)
 	{
 		if (pattern.grid == nullptr || pattern.palette == nullptr || pattern.grid->size != IVec3(world::blockVoxels))
@@ -435,10 +476,11 @@ bool AreUsable(std::span<const BlockPattern> in_patterns, std::span<const BlockL
 
 	for (const BlockLook& look : in_looks)
 	{
-		if (look.firstPattern < 0 || look.variantCount < 0 ||
+		if (look.firstPattern < 0 || look.variantCount < 0 || look.firstPattern % BlockPattern::groupSize != 0 ||
+			(look.aged > 0.0f && look.variantCount != agedPatternCount) ||
 			static_cast<size_t>(look.firstPattern) + static_cast<size_t>(look.variantCount) > in_patterns.size())
 		{
-			SOLAR_LOG_ERR(RENDER, "A block type names patterns that do not exist");
+			SOLAR_LOG_ERR(RENDER, "A block type names patterns that do not exist, or not as they should be");
 			return false;
 		}
 	}
@@ -446,8 +488,60 @@ bool AreUsable(std::span<const BlockPattern> in_patterns, std::span<const BlockL
 	return true;
 }
 
-// What one pattern's colors take in the buffer
-constexpr size_t patternColorBytes = sizeof(Vec4) * shader::patternColours * shader::patternRuns;
+// What one group's colors take in the buffer
+constexpr size_t groupColorBytes = sizeof(Vec4) * shader::patternColours * shader::patternRuns;
+
+static_assert(BlockPattern::groupSize == shader::patternsInGroup);
+
+// What the colors of so many patterns take
+constexpr size_t ColorBytesOf(int in_patternCount)
+{
+	return static_cast<size_t>(in_patternCount / BlockPattern::groupSize) * groupColorBytes;
+}
+
+// Works out the colors of every group. Those next to each other with the same palette get the same averages, or one
+// block would change color from the next in the distance
+std::vector<Vec4> MakeGroupColors(std::span<const BlockPattern> in_patterns)
+{
+	// Enough to be fair to them all
+	constexpr size_t mostSampled = 8;
+	constexpr size_t groupColors = static_cast<size_t>(shader::patternColours) * shader::patternRuns;
+
+	std::vector<Vec4> colors;
+	colors.reserve(in_patterns.size() / BlockPattern::groupSize * groupColors);
+
+	for (size_t first = 0; first < in_patterns.size();)
+	{
+		const voxel::Palette& palette = *in_patterns[first].palette;
+		size_t end = first;
+
+		while (end < in_patterns.size() && in_patterns[end].palette == &palette)
+		{
+			end += BlockPattern::groupSize;
+		}
+
+		const size_t stride = std::max<size_t>((end - first) / mostSampled, 1);
+		SurfaceSums sums;
+
+		for (size_t index = first; index < end; index += stride)
+		{
+			AddSurfaces(*in_patterns[index].grid, palette, sums);
+		}
+
+		std::vector<Vec4> group(groupColors);
+		std::copy(palette.colours.begin(), palette.colours.end(), group.begin());
+		AverageSurfaces(
+			sums, palette, group.data() + shader::patternColours, group.data() + 2 * shader::patternColours
+		);
+
+		for (; first < end; first += BlockPattern::groupSize)
+		{
+			colors.insert(colors.end(), group.begin(), group.end());
+		}
+	}
+
+	return colors;
+}
 
 // Copies patterns into a library from in_first on. One transfer buffer holds them all, as a driver only allows so many
 [[nodiscard]] bool UploadPatterns(
@@ -458,24 +552,44 @@ constexpr size_t patternColorBytes = sizeof(Vec4) * shader::patternColours * sha
 	std::span<const BlockPattern> in_patterns
 )
 {
-	constexpr size_t voxelBytes = size_t{ world::blockVoxels } * world::blockVoxels * world::blockVoxels;
+	constexpr size_t side = world::blockVoxels;
+	constexpr size_t voxelBytes = side * side * side;
+
+	// As many as lie next to each other along X go as one, as each region costs about as much however large it is
+	struct Row
+	{
+		size_t first = 0;
+		size_t count = 0;
+	};
+
+	std::vector<Row> rows;
+
+	for (size_t first = 0; first < in_patterns.size(); first += rows.back().count)
+	{
+		const size_t column = (static_cast<size_t>(in_first) + first) % shader::patternTiles;
+		const size_t count = std::min(shader::patternTiles - column, in_patterns.size() - first);
+		rows.push_back({ .first = first, .count = count });
+	}
 
 	const size_t colorsStart = in_patterns.size() * voxelBytes;
-	std::vector<uint8_t> bytes(colorsStart + in_patterns.size() * patternColorBytes);
-	std::vector<Vec4> colors(static_cast<size_t>(shader::patternColours) * shader::patternRuns);
+	const std::vector<Vec4> colors = MakeGroupColors(in_patterns);
+	const size_t colorBytes = colors.size() * sizeof(Vec4);
+	std::vector<uint8_t> bytes(colorsStart + colorBytes);
 
-	for (size_t index = 0; index < in_patterns.size(); ++index)
+	for (const Row& row : rows)
 	{
-		const BlockPattern& pattern = in_patterns[index];
+		uint8_t* out = bytes.data() + row.first * voxelBytes;
 
-		std::copy(pattern.grid->materials.begin(), pattern.grid->materials.end(), bytes.data() + index * voxelBytes);
-		std::copy(pattern.palette->colours.begin(), pattern.palette->colours.end(), colors.begin());
-		AverageSurfaces(
-			*pattern.grid, *pattern.palette,
-			colors.data() + shader::patternColours, colors.data() + 2 * shader::patternColours
-		);
-		SDL_memcpy(bytes.data() + colorsStart + index * patternColorBytes, colors.data(), patternColorBytes);
+		for (size_t line = 0; line < side * side; ++line)
+		{
+			for (size_t index = row.first; index < row.first + row.count; ++index, out += side)
+			{
+				SDL_memcpy(out, in_patterns[index].grid->materials.data() + line * side, side);
+			}
+		}
 	}
+
+	SDL_memcpy(bytes.data() + colorsStart, colors.data(), colorBytes);
 
 	const GpuHandle<SDL_GPUTransferBuffer> transfer = StageBytes(in_gpuDevice, bytes.data(), bytes.size());
 
@@ -484,21 +598,21 @@ constexpr size_t patternColorBytes = sizeof(Vec4) * shader::patternColours * sha
 		return false;
 	}
 
-	for (size_t index = 0; index < in_patterns.size(); ++index)
+	for (const Row& row : rows)
 	{
 		// Tiled across X first, then Y, then Z, so that thousands stay well inside every axis limit
-		const int place = in_first + static_cast<int>(index);
+		const int place = in_first + static_cast<int>(row.first);
 
 		SDL_GPUTextureTransferInfo source{};
 		source.transfer_buffer = transfer.Get();
-		source.offset = static_cast<Uint32>(index * voxelBytes);
+		source.offset = static_cast<Uint32>(row.first * voxelBytes);
 
 		SDL_GPUTextureRegion destination{};
 		destination.texture = in_library.texture.Get();
 		destination.x = static_cast<Uint32>(place % shader::patternTiles * world::blockVoxels);
 		destination.y = static_cast<Uint32>(place / shader::patternTiles % shader::patternTiles * world::blockVoxels);
 		destination.z = static_cast<Uint32>(place / (shader::patternTiles * shader::patternTiles) * world::blockVoxels);
-		destination.w = world::blockVoxels;
+		destination.w = static_cast<Uint32>(row.count * side);
 		destination.h = world::blockVoxels;
 		destination.d = world::blockVoxels;
 
@@ -511,8 +625,8 @@ constexpr size_t patternColorBytes = sizeof(Vec4) * shader::patternColours * sha
 
 	SDL_GPUBufferRegion destination{};
 	destination.buffer = in_library.colors.Get();
-	destination.offset = static_cast<Uint32>(static_cast<size_t>(in_first) * patternColorBytes);
-	destination.size = static_cast<Uint32>(in_patterns.size() * patternColorBytes);
+	destination.offset = static_cast<Uint32>(ColorBytesOf(in_first));
+	destination.size = static_cast<Uint32>(colorBytes);
 
 	SDL_UploadToGPUBuffer(in_copyPass, &source, &destination, false);
 
@@ -551,7 +665,7 @@ constexpr size_t patternColorBytes = sizeof(Vec4) * shader::patternColours * sha
 		const IVec3 size = tiles * world::blockVoxels;
 
 		grown.texture = GpuHandle<SDL_GPUTexture>(in_gpuDevice, CreateVoxelTexture(in_gpuDevice, size));
-		grown.colors = CreateStorageBuffer(in_gpuDevice, static_cast<size_t>(grown.capacity) * patternColorBytes);
+		grown.colors = CreateStorageBuffer(in_gpuDevice, ColorBytesOf(grown.capacity));
 
 		if (grown.texture.Get() == nullptr || grown.colors.Get() == nullptr)
 		{
@@ -584,7 +698,7 @@ constexpr size_t patternColorBytes = sizeof(Vec4) * shader::patternColours * sha
 		);
 		SDL_CopyGPUBufferToBuffer(
 			copyPass, &oldColors, &newColors,
-			static_cast<Uint32>(static_cast<size_t>(first) * patternColorBytes), false
+			static_cast<Uint32>(ColorBytesOf(first)), false
 		);
 	}
 
@@ -1400,7 +1514,11 @@ void DrawHeldBlock(
 
 	// Only the four turns about the vertical are drawn, as in the scene.
 	const int turns = look.hasRandomTurn ? 0 : static_cast<int>(world::BlockOrientationOf(in_block) & 3u);
-	const shader::HeldBlockConstants data = { .pattern = { look.firstPattern, turns, 0, 0 } };
+
+	// One that has aged at two opposite corners, as then both what has and what has not are seen
+	constexpr int someCorners = 0b00101100;
+	const int pattern = look.firstPattern + (look.aged > 0.0f ? AgedPattern(someCorners, 0) : 0);
+	const shader::HeldBlockConstants data = { .pattern = { pattern, turns, 0, 0 } };
 
 	SDL_GPUTexture* const patterns = in_gpu.patterns.texture.Get();
 	SDL_GPUBuffer* const colors = in_gpu.patterns.colors.Get();
@@ -2537,6 +2655,7 @@ Error Renderer::SetTerrainChunks(const TerrainChunk* in_chunks, int in_count)
 		const int64_t cornerX = static_cast<int64_t>(chunk.coord.x) * world::chunkBlocks;
 		const int64_t cornerY = static_cast<int64_t>(chunk.coord.y) * world::chunkBlocks;
 		const int64_t cornerZ = static_cast<int64_t>(chunk.coord.z) * world::chunkBlocks;
+		ChunkAge age(chunk.coord);
 
 		for (int z = 0; z < world::chunkBlocks; ++z)
 		{
@@ -2557,11 +2676,19 @@ Error Renderer::SetTerrainChunks(const TerrainChunk* in_chunks, int in_count)
 
 					const BlockLook& look = looks[type.value];
 					const uint32_t hash = HashBlock(cornerX + x, cornerY + y, cornerZ + z);
-					const uint32_t variant = hash % static_cast<uint32_t>(look.variantCount);
-					const uint32_t pattern = static_cast<uint32_t>(look.firstPattern) + variant;
 
 					// The top two bits, which the variant hardly depends on
 					const uint32_t orientation = look.hasRandomTurn ? hash >> 30 : world::BlockOrientationOf(entry);
+
+					uint32_t variant = hash % static_cast<uint32_t>(look.variantCount);
+
+					if (look.aged > 0.0f)
+					{
+						const int corners = age.GetCorners({ x, y, z }, orientation & 3u, look.aged);
+						variant = static_cast<uint32_t>(AgedPattern(corners, hash));
+					}
+
+					const uint32_t pattern = static_cast<uint32_t>(look.firstPattern) + variant;
 
 					out[blockIndex] = (pattern + 1) | (orientation << shader::gpuBlockOrientationShift);
 					top = std::max(top, y + 1);
