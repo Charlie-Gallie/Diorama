@@ -15,6 +15,7 @@
 	#include <mutex>
 	#include <stop_token>
 	#include <string>
+	#include <string_view>
 
 namespace solar
 {
@@ -30,6 +31,9 @@ constexpr const char* watchedFolders[] = {
 	SOLAR_SOURCE_DIR "engine/include",
 };
 
+// What a package's blocks and models are in, which no module is built from.
+constexpr std::string_view SKIPPED_FOLDER = "assets";
+
 Error GetNewestSourceTime(int64_t& out_time)
 {
 	int64_t newest = 0;
@@ -38,7 +42,7 @@ Error GetNewestSourceTime(int64_t& out_time)
 	{
 		int64_t time = 0;
 
-		if (filesystem::GetNewestModifiedTime(folder, time) != Error::NONE)
+		if (filesystem::GetNewestModifiedTime(folder, time, SKIPPED_FOLDER) != Error::NONE)
 		{
 			return Error::FILESYSTEM_FAILURE;
 		}

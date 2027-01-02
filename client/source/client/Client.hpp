@@ -178,6 +178,8 @@ private:
 
 	void UpdateSelection();
 	void UpdateHotReload(float in_deltaTime);
+	void ReloadChangedModels();
+	void ReloadChangedBlocks();
 	void UpdateReadouts();
 	void BuildInstances(float in_alpha);
 
@@ -281,6 +283,15 @@ private:
 
 	WatchedModel watched[maxModels];
 	int watchedCount = 0;
+
+	// The same for the files of every block and material.
+	struct WatchedBlocks
+	{
+		int64_t loadedTime = 0;
+		int64_t lastSeenTime = 0;
+	};
+
+	WatchedBlocks blockFiles;
 	float sinceLastPoll = 0.0f;
 
 	// Start unset so the first load always happens, instead of assuming the renderer was

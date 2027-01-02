@@ -5,10 +5,12 @@
 #include <cmath>
 #include <functional>
 #include <optional>
+#include <set>
 #include <utility>
 
 #include "core/PlainName.hpp"
 #include "packages/TomlFile.hpp"
+#include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
 #include "world/BlockTypes.hpp"
 
@@ -16,6 +18,9 @@ namespace solar
 {
 namespace
 {
+constexpr std::string_view BLOCK_FOLDER = "blocks";
+constexpr std::string_view MATERIAL_FOLDER = "materials";
+
 constexpr char AIR_LETTER = '.';
 
 // These would end or escape the text that the letters are written in.
@@ -39,6 +44,15 @@ struct Source
 	std::string_view package;
 };
 
+// Where a package keeps one kind of its files, such as "game/base/assets/blocks".
+std::string FolderOf(std::string_view in_package, std::string_view in_folder)
+{
+	std::string path = "game/";
+	path.append(in_package).append("/assets/").append(in_folder);
+
+	return path;
+}
+
 // Empty for a name that no file could have.
 std::string PathOf(std::string_view in_name, std::string_view in_folder, std::string_view in_extension)
 {
@@ -57,8 +71,8 @@ std::string PathOf(std::string_view in_name, std::string_view in_folder, std::st
 		return {};
 	}
 
-	std::string path = "game/";
-	path.append(package).append("/assets/").append(in_folder).append("/").append(name).append(in_extension);
+	std::string path = FolderOf(package, in_folder);
+	path.append("/").append(name).append(in_extension);
 
 	return path;
 }
@@ -176,7 +190,7 @@ const std::vector<FileColor>* FindMaterial(
 		return &known->second;
 	}
 
-	const std::string path = PathOf(name, "materials", MATERIAL_EXTENSION);
+	const std::string path = PathOf(name, MATERIAL_FOLDER, MATERIAL_EXTENSION);
 	std::vector<FileColor> colors;
 
 	if (path.empty() || ReadMaterial(path, colors) == false)
@@ -447,7 +461,7 @@ Error BlockReader::Read(std::string_view in_name, BlockFile& out_block)
 {
 	out_block = {};
 
-	const std::string path = PathOf(in_name, "blocks", BLOCK_EXTENSION);
+	const std::string path = PathOf(in_name, BLOCK_FOLDER, BLOCK_EXTENSION);
 
 	if (path.empty())
 	{
@@ -492,5 +506,35 @@ Error BlockReader::Read(std::string_view in_name, BlockFile& out_block)
 	}
 
 	return ReadDrawings(path, *drawings, letters, out_block.drawings) ? Error::NONE : Error::INVALID_DATA;
+}
+
+Error GetBlockFilesTime(const world::BlockTypes& in_blockTypes, int64_t& out_time)
+{
+	std::set<std::string_view> packages;
+
+	for (int type = world::airBlock.value + 1; type < in_blockTypes.GetCount(); ++type)
+	{
+		const std::string_view name = in_blockTypes.Get({ static_cast<uint16_t>(type) }).name;
+		packages.insert(name.substr(0, name.find(':')));
+	}
+
+	out_time = 0;
+
+	for (const std::string_view package : packages)
+	{
+		for (const std::string_view folder : { BLOCK_FOLDER, MATERIAL_FOLDER })
+		{
+			const std::string path = FolderOf(package, folder);
+			int64_t modified = 0;
+
+			// A package need not have materials of its own.
+			if (filesystem::GetNewestModifiedTime(path.c_str(), modified) == Error::NONE)
+			{
+				out_time = std::max(out_time, modified);
+			}
+		}
+	}
+
+	return out_time != 0 ? Error::NONE : Error::FILESYSTEM_FAILURE;
 }
 }

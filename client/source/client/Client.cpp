@@ -2,6 +2,7 @@
 
 #include "client/BlockPatterns.hpp"
 #include "modules/ModuleRuntime.hpp"
+#include "packages/BlockFile.hpp"
 #include "server/Server.hpp"
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
@@ -345,7 +346,14 @@ void Client::Handle(const net::Welcome& in_message)
 		}
 	}
 
-	if (LoadBlockPatterns(blockTypes, renderer) != Error::NONE)
+	// Taken before the files are read, so that one saved meanwhile is read again.
+	(void)GetBlockFilesTime(blockTypes, blockFiles.loadedTime);
+	blockFiles.lastSeenTime = blockFiles.loadedTime;
+
+	// There is no terrain yet to forget.
+	bool wasTerrainForgotten = false;
+
+	if (LoadBlockPatterns(blockTypes, renderer, wasTerrainForgotten) != Error::NONE)
 	{
 		Leave("Some of its blocks could not be loaded");
 		return;
@@ -1481,6 +1489,12 @@ void Client::UpdateHotReload(float in_deltaTime)
 
 	sinceLastPoll = 0.0f;
 
+	ReloadChangedModels();
+	ReloadChangedBlocks();
+}
+
+void Client::ReloadChangedModels()
+{
 	bool changed = false;
 
 	for (int index = 0; index < watchedCount; ++index)
@@ -1515,6 +1529,45 @@ void Client::UpdateHotReload(float in_deltaTime)
 	// parse is reported once and then left alone until it is saved again. Nothing is uploaded
 	// unless every model imported, so a bad save leaves the scene exactly as it was
 	(void)LoadScene();
+}
+
+void Client::ReloadChangedBlocks()
+{
+	int64_t time = 0;
+
+	if (hasJoined == false || GetBlockFilesTime(blockTypes, time) != Error::NONE)
+	{
+		return;
+	}
+
+	// Only once they have stopped changing, as with models.
+	const bool hasSettled = time != blockFiles.loadedTime && time == blockFiles.lastSeenTime;
+
+	blockFiles.lastSeenTime = time;
+
+	if (hasSettled == false)
+	{
+		return;
+	}
+
+	// Even if they cannot be read, so that a mistake is reported once.
+	blockFiles.loadedTime = time;
+
+	bool wasTerrainForgotten = false;
+	const Error error = LoadBlockPatterns(blockTypes, renderer, wasTerrainForgotten);
+
+	if (wasTerrainForgotten)
+	{
+		terrainView.AddAll(world.terrain);
+	}
+
+	if (error != Error::NONE)
+	{
+		SOLAR_LOG_ERR(CORE, "The blocks were not updated");
+		return;
+	}
+
+	SOLAR_LOG_INFO(CORE, "Updated the blocks from their files");
 }
 
 void Client::UpdateSelection()

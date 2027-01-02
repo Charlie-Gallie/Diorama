@@ -99,9 +99,16 @@ public:
 	[[nodiscard]] Error SetVoxelModels(const VoxelModel* in_models, int in_count);
 
 	// Uploads the patterns every block type is drawn with, replacing whatever was there. in_looks is
-	// indexed by block type, and each look names a run of in_patterns. Chunks are resolved to their
-	// patterns as they upload, so this forgets every chunk and they have to be sent again
-	[[nodiscard]] Error SetBlockPatterns(const BlockPattern* in_patterns, int in_patternCount, const BlockLook* in_looks, int in_lookCount);
+	// indexed by block type, and each look names a run of in_patterns.
+	// Chunks are resolved to the numbers of their patterns as they upload, so if any look changed then every
+	// chunk is forgotten and has to be sent again, which out_wasTerrainForgotten says.
+	[[nodiscard]] Error SetBlockPatterns(
+		const BlockPattern* in_patterns,
+		int in_patternCount,
+		const BlockLook* in_looks,
+		int in_lookCount,
+		bool& out_wasTerrainForgotten
+	);
 
 	// Where the loaded terrain is centred and how far out from there it is sure to reach, in metres.
 	// Everything fades into the sky before that distance, so the edge of what is loaded never shows

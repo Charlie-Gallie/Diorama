@@ -29,6 +29,8 @@ struct BlockLook
 
 	// Whether it is turned by that same hash rather than the way it was placed
 	bool hasRandomTurn = false;
+
+	bool operator==(const BlockLook&) const = default;
 };
 
 // One chunk's blocks for the renderer to copy, world::chunkBlockCount of them laid out as

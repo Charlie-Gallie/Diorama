@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 
 namespace solar::world
 {
@@ -59,6 +60,33 @@ void TerrainView::SetBox(const ChunkBox& in_box, Renderer& inout_renderer)
 	std::erase_if(waiting, [this](const ChunkCoord& in_chunk)
 	{
 		return box.Contains(in_chunk) == false;
+	});
+}
+
+void TerrainView::AddAll(const Terrain& in_terrain)
+{
+	const ChunkCoord middle = ChunkOf(focus);
+
+	const auto distanceTo = [&middle](const ChunkCoord& in_chunk)
+	{
+		const int64_t x = std::abs(in_chunk.x - middle.x);
+		const int64_t y = std::abs(in_chunk.y - middle.y);
+		const int64_t z = std::abs(in_chunk.z - middle.z);
+
+		return std::max({ x, y, z });
+	};
+
+	// Air is what the renderer has where it has forgotten a chunk, so the ones that are not kept can be left out.
+	waiting.clear();
+
+	in_terrain.ForEachChunk([this](const ChunkCoord& in_chunk, const Chunk&)
+	{
+		waiting.push_back(in_chunk);
+	});
+
+	std::sort(waiting.begin(), waiting.end(), [&distanceTo](const ChunkCoord& in_left, const ChunkCoord& in_right)
+	{
+		return distanceTo(in_left) < distanceTo(in_right);
 	});
 }
 

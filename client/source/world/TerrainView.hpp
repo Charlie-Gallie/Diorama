@@ -43,6 +43,9 @@ public:
 		waiting.push_back(in_chunk);
 	}
 
+	// Has every chunk drawn again, for when the renderer has forgotten them.
+	void AddAll(const Terrain& in_terrain);
+
 	// How many the server has yet to send
 	void SetStillToCome(uint32_t in_count)
 	{

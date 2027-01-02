@@ -11,6 +11,13 @@ namespace solar
 {
 class Renderer;
 
-// Reads every pattern of every kind of block and hands them to the renderer
-[[nodiscard]] Error LoadBlockPatterns(const world::BlockTypes& in_blockTypes, Renderer& inout_renderer);
+// Reads the files of every kind of block and hands their drawings to the renderer.
+// Nothing changes if any of them is wrong.
+//
+// out_wasTerrainForgotten is whether the renderer needs every chunk again.
+[[nodiscard]] Error LoadBlockPatterns(
+	const world::BlockTypes& in_blockTypes,
+	Renderer& inout_renderer,
+	bool& out_wasTerrainForgotten
+);
 }

@@ -2129,8 +2129,16 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 	return Error::NONE;
 }
 
-Error Renderer::SetBlockPatterns(const BlockPattern* in_patterns, int in_patternCount, const BlockLook* in_looks, int in_lookCount)
+Error Renderer::SetBlockPatterns(
+	const BlockPattern* in_patterns,
+	int in_patternCount,
+	const BlockLook* in_looks,
+	int in_lookCount,
+	bool& out_wasTerrainForgotten
+)
 {
+	out_wasTerrainForgotten = false;
+
 	SOLAR_ASSERT(gpu != nullptr, "SetBlockPatterns called before Initialize");
 
 	SDL_GPUDevice* const gpuDevice = gpu->device.Get();
@@ -2242,14 +2250,19 @@ Error Renderer::SetBlockPatterns(const BlockPattern* in_patterns, int in_pattern
 
 	gpu->patternTexture = std::move(newPatternTexture);
 	gpu->blockColourBuffer = std::move(newColourBuffer);
-	gpu->blockLooks.assign(in_looks, in_looks + in_lookCount);
 	gpu->patternCount = in_patternCount;
 
-	// The resident chunks were resolved against the old patterns, so they are forgotten and have
-	// to be sent again
-	if (FillTerrain(*gpu, { { IVec3(0), terrainSlots * world::chunkBlocks } }, openAir) != Error::NONE)
+	// The resident chunks hold the numbers of patterns, which still mean the same if only what the
+	// patterns look like has changed.
+	if (std::equal(gpu->blockLooks.begin(), gpu->blockLooks.end(), in_looks, in_looks + in_lookCount) == false)
 	{
-		return Error::RENDERER_FAILURE;
+		gpu->blockLooks.assign(in_looks, in_looks + in_lookCount);
+		out_wasTerrainForgotten = true;
+
+		if (FillTerrain(*gpu, { { IVec3(0), terrainSlots * world::chunkBlocks } }, openAir) != Error::NONE)
+		{
+			return Error::RENDERER_FAILURE;
+		}
 	}
 
 	SOLAR_LOG_TRACE(

@@ -109,7 +109,7 @@ Error filesystem::GetModifiedTime(const char* in_path, int64_t& out_time)
 	return Error::NONE;
 }
 
-Error filesystem::GetNewestModifiedTime(const char* in_directory, int64_t& out_time)
+Error filesystem::GetNewestModifiedTime(const char* in_directory, int64_t& out_time, std::string_view in_skipped)
 {
 	const std::string fullPath = ResolvePath(in_directory);
 	const std::filesystem::path folder(std::u8string(fullPath.begin(), fullPath.end()));
@@ -129,6 +129,13 @@ Error filesystem::GetNewestModifiedTime(const char* in_directory, int64_t& out_t
 	for (std::filesystem::recursive_directory_iterator entry(folder, error); !error && entry != std::filesystem::end(entry); entry.increment(error))
 	{
 		std::error_code unreadable;
+
+		if (in_skipped.empty() == false && entry->is_directory(unreadable) && entry->path().filename() == in_skipped)
+		{
+			entry.disable_recursion_pending();
+			continue;
+		}
+
 		const std::filesystem::file_time_type time = entry->last_write_time(unreadable);
 
 		if (!unreadable)

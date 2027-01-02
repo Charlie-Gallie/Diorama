@@ -5,7 +5,6 @@
 #include <vector>
 
 #include "packages/BlockFile.hpp"
-#include "solar/core/Log.hpp"
 #include "solar/render/Renderer.hpp"
 #include "solar/voxel/Palette.hpp"
 #include "solar/voxel/VoxelGrid.hpp"
@@ -33,12 +32,18 @@ voxel::Palette MakePalette(const std::vector<FileColor>& in_colors)
 }
 }
 
-Error LoadBlockPatterns(const world::BlockTypes& in_blockTypes, Renderer& inout_renderer)
+Error LoadBlockPatterns(
+	const world::BlockTypes& in_blockTypes,
+	Renderer& inout_renderer,
+	bool& out_wasTerrainForgotten
+)
 {
+	out_wasTerrainForgotten = false;
+
 	const auto typeCount = static_cast<size_t>(in_blockTypes.GetCount());
 
-	// Indexed by block type. Air has no variants, so it takes the first entry and draws nothing.
-	std::vector<BlockLook> looks;
+	// Indexed by block type. Air is the first, and has nothing to draw.
+	std::vector<BlockLook> looks(typeCount);
 	std::vector<voxel::Palette> palettes(typeCount);
 	std::vector<voxel::VoxelGrid> grids;
 
@@ -47,21 +52,9 @@ Error LoadBlockPatterns(const world::BlockTypes& in_blockTypes, Renderer& inout_
 
 	BlockReader reader;
 
-	for (size_t type = 0; type < typeCount; ++type)
+	for (size_t type = world::airBlock.value + 1; type < typeCount; ++type)
 	{
 		const world::BlockDefinition& definition = in_blockTypes.Get({ static_cast<uint16_t>(type) });
-
-		looks.push_back({
-			.firstPattern = static_cast<int>(grids.size()),
-			.variantCount = definition.variants,
-			.hasRandomTurn = definition.hasRandomTurn,
-		});
-
-		if (definition.variants == 0)
-		{
-			continue;
-		}
-
 		BlockFile block;
 
 		if (const Error error = reader.Read(definition.name, block); error != Error::NONE)
@@ -69,15 +62,11 @@ Error LoadBlockPatterns(const world::BlockTypes& in_blockTypes, Renderer& inout_
 			return error;
 		}
 
-		if (block.drawings.size() != static_cast<size_t>(definition.variants))
-		{
-			SOLAR_LOG_ERR(
-				CORE, "{} has {} drawings here and {} on the server",
-				definition.name, block.drawings.size(), definition.variants
-			);
-			return Error::INVALID_DATA;
-		}
-
+		looks[type] = {
+			.firstPattern = static_cast<int>(grids.size()),
+			.variantCount = static_cast<int>(block.drawings.size()),
+			.hasRandomTurn = block.hasRandomTurn,
+		};
 		palettes[type] = MakePalette(block.colors);
 
 		for (const BlockDrawing& drawing : block.drawings)
@@ -96,7 +85,8 @@ Error LoadBlockPatterns(const world::BlockTypes& in_blockTypes, Renderer& inout_
 	}
 
 	return inout_renderer.SetBlockPatterns(
-		patterns.data(), static_cast<int>(patterns.size()), looks.data(), static_cast<int>(looks.size())
+		patterns.data(), static_cast<int>(patterns.size()), looks.data(), static_cast<int>(looks.size()),
+		out_wasTerrainForgotten
 	);
 }
 }

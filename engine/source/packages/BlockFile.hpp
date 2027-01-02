@@ -11,6 +11,11 @@
 #include "solar/core/Error.hpp"
 #include "solar/world/Block.hpp"
 
+namespace solar::world
+{
+class BlockTypes;
+}
+
 namespace solar
 {
 // Only ever used from here, as the names of both are still to be chosen.
@@ -67,4 +72,8 @@ private:
 	// By name, with the package.
 	std::map<std::string, std::vector<FileColor>, std::less<>> materials;
 };
+
+// When anything last changed in the folders these blocks and their materials are in.
+// Only to be compared with another from here.
+[[nodiscard]] Error GetBlockFilesTime(const world::BlockTypes& in_blockTypes, int64_t& out_time);
 }

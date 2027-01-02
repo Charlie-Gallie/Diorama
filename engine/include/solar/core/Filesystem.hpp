@@ -28,8 +28,13 @@ struct Buffer;
 
 // The newest modification time of a folder and everything inside it, all the way down, for
 // noticing that anything in it has changed. Only to be compared with another from here, as it counts
-// from a different moment than GetModifiedTime. Resolved exactly as ReadFile resolves a path
-[[nodiscard]] Error GetNewestModifiedTime(const char* in_directory, int64_t& out_time);
+// from a different moment than GetModifiedTime. Resolved exactly as ReadFile resolves a path.
+// Folders called in_skipped are left out, with everything inside them.
+[[nodiscard]] Error GetNewestModifiedTime(
+	const char* in_directory,
+	int64_t& out_time,
+	std::string_view in_skipped = {}
+);
 
 // The names of the files in a folder that end in in_extension, in order and without it.
 // Resolved exactly as ReadFile resolves a path.
