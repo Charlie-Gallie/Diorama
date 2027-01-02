@@ -118,6 +118,29 @@ BlockType BlockTypes::FindOrMake(std::string_view in_name)
 	return byName.at(name);
 }
 
+bool BlockTypes::FindOrKeep(const std::string& in_name, BlockType& out_type)
+{
+	out_type = FindOrMake(in_name);
+
+	if (out_type != airBlock || in_name == Get(airBlock).name)
+	{
+		return true;
+	}
+
+	SOLAR_LOG_WARN(WORLD, "The world has {}, which this game does not. Something else stands in for it", in_name);
+
+	const std::scoped_lock lock(mutex);
+
+	if (AddLocked({ .name = in_name, .isMissing = true }) == false)
+	{
+		return false;
+	}
+
+	out_type = byName.at(in_name);
+
+	return true;
+}
+
 bool BlockTypes::Has(BlockEntry in_entry) const
 {
 	const BlockType type = BlockTypeOf(in_entry);

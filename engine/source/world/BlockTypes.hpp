@@ -25,6 +25,9 @@ struct BlockDefinition
 	// Whether it stops whatever walks into it.
 	bool isSolid = true;
 
+	// Whether it only keeps the place of a block that a saved world has and this game does not.
+	bool isMissing = false;
+
 	// What can be chosen about it. Null if nothing can, and for a variation, as it has been chosen already.
 	std::shared_ptr<const BlockOptions> options;
 };
@@ -51,6 +54,10 @@ public:
 	// Makes a variation that nothing has asked for yet.
 	// Air for a name there is no block for, and the reason is logged if it is a variation that cannot be.
 	BlockType FindOrMake(std::string_view in_name);
+
+	// The same for a name from a saved world. One that is no block any more keeps its name and gets a
+	// number, so that nothing is lost if it comes back. False if there are no numbers left.
+	[[nodiscard]] bool FindOrKeep(const std::string& in_name, BlockType& out_type);
 
 	// Air's for a number nothing has.
 	const BlockDefinition& Get(BlockType in_type) const

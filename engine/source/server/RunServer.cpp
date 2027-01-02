@@ -21,6 +21,7 @@ namespace solar
 namespace
 {
 constexpr std::string_view seedArgument = "--seed=";
+constexpr std::string_view WORLD_ARGUMENT = "--world=";
 constexpr std::string_view ticksArgument = "--ticks=";
 
 // This far behind it gives up on catching up, as a long stall would otherwise be followed by a burst
@@ -39,6 +40,9 @@ int RunServer(const ServerConfig& in_config)
 
 	uint64_t seed = world::defaultSeed;
 
+	// Nothing is kept if it is empty, as with --world= by itself.
+	std::string_view worldName = DEFAULT_WORLD;
+
 	// Runs until stopped if it is 0
 	uint64_t ticks = 0;
 
@@ -46,7 +50,12 @@ int RunServer(const ServerConfig& in_config)
 	{
 		const std::string_view argument = in_config.arguments[index];
 
-		if (ReadArgument(argument, seedArgument, seed) == false && ReadArgument(argument, ticksArgument, ticks) == false)
+		if (argument.starts_with(WORLD_ARGUMENT))
+		{
+			worldName = argument.substr(WORLD_ARGUMENT.size());
+		}
+		else if (ReadArgument(argument, seedArgument, seed) == false &&
+				 ReadArgument(argument, ticksArgument, ticks) == false)
 		{
 			SOLAR_LOG_WARN(CORE, "Ignoring unknown argument {}", argument);
 		}
@@ -54,9 +63,18 @@ int RunServer(const ServerConfig& in_config)
 
 	Server server;
 
-	if (server.Initialize(in_config.packages, seed) != Error::NONE)
+	const std::string worldFolder = worldName.empty() ? std::string() : FindWorldFolder(in_config.gameName, worldName);
+
+	if (server.Initialize(in_config.packages, seed, worldFolder) != Error::NONE)
 	{
 		SOLAR_LOG_FATAL(CORE, "Failed to start the server");
+		return 1;
+	}
+
+	// Nobody may be watching, and everybody who joined would lose what they did.
+	if (worldName.empty() == false && server.IsSaving() == false)
+	{
+		SOLAR_LOG_FATAL(CORE, "The world cannot be saved. Start with --world= to run without saving");
 		return 1;
 	}
 

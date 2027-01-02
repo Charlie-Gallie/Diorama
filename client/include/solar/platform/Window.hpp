@@ -33,6 +33,8 @@ public:
 	// so looking around is not bounded by the edges of the screen.
 	void SetRelativeMouseMode(bool in_enabled);
 
+	void SetTitle(const char* in_title);
+
 	bool IsMinimised() const;
 
 	// Covers the whole screen, or goes back to how the window was. Windows then shows the picture as it is rather than

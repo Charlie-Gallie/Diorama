@@ -5,6 +5,7 @@
 #include "net/Endpoint.hpp"
 #include "packages/Package.hpp"
 #include "player/LocalPlayer.hpp"
+#include "saves/WorldSave.hpp"
 #include "solar/commands/Commands.hpp"
 #include "solar/core/DVec3.hpp"
 #include "solar/core/Error.hpp"
@@ -32,11 +33,25 @@ class Server
 public:
 	Server() = default;
 
+	// Saves the world first.
+	~Server();
+
 	Server(const Server&) = delete;
 	Server& operator=(const Server&) = delete;
 
-	// Loads the packages in the order given and starts their modules
-	[[nodiscard]] Error Initialize(std::span<const std::string_view> in_packages, uint64_t in_seed);
+	// Loads the packages in the order given and starts their modules.
+	// The world is kept in in_worldFolder and has the seed if it is new. It is not kept if that is empty.
+	[[nodiscard]] Error Initialize(
+		std::span<const std::string_view> in_packages,
+		uint64_t in_seed,
+		const std::string& in_worldFolder = {}
+	);
+
+	// Whether what happens to the world is kept.
+	bool IsSaving() const
+	{
+		return save.CanWrite();
+	}
 
 	// Somebody to play, and what they may do. Only somebody in this very program can be the owner, whatever is
 	// asked for here. There is one until others can join. The connection has to outlive this
@@ -153,6 +168,7 @@ private:
 	// Each is used by what is declared after it, so they are destroyed in the opposite order
 	world::BlockTypes blockTypes;
 	world::WorldState world{ blockTypes };
+	WorldSave save;
 	player::LocalPlayer player;
 	commands::Registry commands;
 	std::vector<Package> packages;

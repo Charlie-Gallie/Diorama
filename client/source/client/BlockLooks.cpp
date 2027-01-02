@@ -351,6 +351,48 @@ std::vector<BlockPattern> BlockLooks::Batch::GetPatterns() const
 	return patterns;
 }
 
+void BlockLooks::Batch::FillGroup()
+{
+	while (grids.size() % BlockPattern::groupSize != 0)
+	{
+		voxel::VoxelGrid last = grids.back();
+		grids.push_back(std::move(last));
+		owners.push_back(palettes.size());
+	}
+}
+
+void BlockLooks::MakeMissing(Batch& inout_batch)
+{
+	constexpr uint8_t BLACK = 1;
+	constexpr uint8_t MAGENTA = 2;
+	constexpr int SQUARE = world::blockVoxels / 2;
+
+	voxel::Palette palette;
+	palette.colours[BLACK] = Vec4(0.0f, 0.0f, 0.0f, 1.0f);
+	palette.colours[MAGENTA] = Vec4(0.8f, 0.0f, 0.8f, 1.0f);
+
+	inout_batch.looks.push_back({ .firstPattern = static_cast<int>(inout_batch.grids.size()), .variantCount = 1 });
+	inout_batch.owners.push_back(inout_batch.palettes.size());
+
+	voxel::VoxelGrid& grid = inout_batch.grids.emplace_back();
+	grid.size = IVec3(world::blockVoxels);
+
+	for (int z = 0; z < world::blockVoxels; ++z)
+	{
+		for (int y = 0; y < world::blockVoxels; ++y)
+		{
+			for (int x = 0; x < world::blockVoxels; ++x)
+			{
+				const bool isBlack = (x / SQUARE + y / SQUARE + z / SQUARE) % 2 == 0;
+				grid.materials.push_back(isBlack ? BLACK : MAGENTA);
+			}
+		}
+	}
+
+	inout_batch.FillGroup();
+	inout_batch.palettes.push_back(palette);
+}
+
 const BlockFile* BlockLooks::FindFile(const std::string& in_kind)
 {
 	if (const auto known = files.find(in_kind); known != files.end())
@@ -503,13 +545,7 @@ Error BlockLooks::Make(std::string_view in_name, Batch& inout_batch)
 		}
 	}
 
-	// The next one has to start at a group of its own.
-	while (inout_batch.grids.size() % BlockPattern::groupSize != 0)
-	{
-		voxel::VoxelGrid last = inout_batch.grids.back();
-		inout_batch.grids.push_back(std::move(last));
-		inout_batch.owners.push_back(inout_batch.palettes.size());
-	}
+	inout_batch.FillGroup();
 
 	inout_batch.looks.push_back({
 		.firstPattern = firstPattern,
@@ -542,9 +578,15 @@ Error BlockLooks::LoadAll(
 
 	for (int type = world::airBlock.value + 1; type < in_blockTypes.GetCount(); ++type)
 	{
-		const std::string& name = in_blockTypes.Get({ static_cast<uint16_t>(type) }).name;
+		const world::BlockDefinition& block = in_blockTypes.Get({ static_cast<uint16_t>(type) });
 
-		if (const Error error = fresh.Make(name, batch); error != Error::NONE)
+		if (block.isMissing)
+		{
+			MakeMissing(batch);
+			continue;
+		}
+
+		if (const Error error = fresh.Make(block.name, batch); error != Error::NONE)
 		{
 			return error;
 		}
@@ -563,7 +605,13 @@ Error BlockLooks::Add(const world::BlockTypes& in_blockTypes, int in_first, Rend
 
 	for (int type = in_first; type < in_blockTypes.GetCount(); ++type)
 	{
-		if (Make(in_blockTypes.Get({ static_cast<uint16_t>(type) }).name, batch) != Error::NONE)
+		const world::BlockDefinition& block = in_blockTypes.Get({ static_cast<uint16_t>(type) });
+
+		if (block.isMissing)
+		{
+			MakeMissing(batch);
+		}
+		else if (Make(block.name, batch) != Error::NONE)
 		{
 			batch.looks.push_back({});
 		}

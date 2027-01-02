@@ -52,7 +52,19 @@ DVec3 ToMeters(const world::BlockPosition& in_block)
 }
 }
 
-Error Server::Initialize(std::span<const std::string_view> in_packages, uint64_t in_seed)
+Server::~Server()
+{
+	if (save.CanWrite() && save.Save(world) != Error::NONE)
+	{
+		SOLAR_LOG_ERR(CORE, "The last changes to the world could not be saved");
+	}
+}
+
+Error Server::Initialize(
+	std::span<const std::string_view> in_packages,
+	uint64_t in_seed,
+	const std::string& in_worldFolder
+)
 {
 	world.seed = in_seed;
 	AddCommands();
@@ -68,6 +80,12 @@ Error Server::Initialize(std::span<const std::string_view> in_packages, uint64_t
 		}
 
 		packages.push_back(std::move(package));
+	}
+
+	// After the blocks, which it names, and before the modules, which may ask for the seed.
+	if (in_worldFolder.empty() == false && save.Open(in_worldFolder, world) != Error::NONE)
+	{
+		SOLAR_LOG_ERR(CORE, "Could not open the world in {}, so this is a new one that is not saved", in_worldFolder);
 	}
 
 	if (const Error error = modules.Initialize(world, player, commands); error != Error::NONE)
@@ -103,6 +121,7 @@ void Server::Tick()
 	modules.Tick();
 	world.entities.EndTick();
 	++world.tick;
+	save.Update(world);
 
 	SendEntities();
 }
@@ -137,6 +156,22 @@ void Server::AddCommands()
 	}, { .help = "Shows every command, or one", .parameters = "command", .access = commands::Access::OWNER, .isTerminalOnly = true });
 
 	commands::AddCall();
+
+	commands::Add("save", [this]
+	{
+		if (save.CanWrite() == false)
+		{
+			commands::Refuse("This world is not being saved");
+		}
+		else if (save.Save(world) != Error::NONE)
+		{
+			commands::Refuse("Could not save the world, see the log");
+		}
+		else
+		{
+			commands::Reply("Saved the world");
+		}
+	}, { .help = "Saves the world now rather than in a few seconds", .access = commands::Access::OWNER });
 
 	commands::Add("stop", [this]
 	{
@@ -239,7 +274,7 @@ std::vector<net::BlockKind> Server::TakeUntoldBlocks()
 	for (const int count = blockTypes.GetCount(); toldBlocks < count; ++toldBlocks)
 	{
 		const world::BlockDefinition& block = blockTypes.Get({ static_cast<uint16_t>(toldBlocks) });
-		blocks.push_back({ .name = block.name, .isSolid = block.isSolid });
+		blocks.push_back({ .name = block.name, .isSolid = block.isSolid, .isMissing = block.isMissing });
 	}
 
 	return blocks;

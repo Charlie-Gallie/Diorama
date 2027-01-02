@@ -173,4 +173,38 @@ bool UnpackChunk(std::span<const uint8_t> in_packed, const BlockTypes& in_blockT
 
 	return in_packed.empty();
 }
+
+bool RenumberChunk(
+	std::span<const uint8_t> in_packed,
+	const std::function<bool(BlockType in_type, BlockType& out_type)>& in_renumber,
+	std::vector<uint8_t>& out_packed
+)
+{
+	uint32_t kindCount = 0;
+
+	if (ReadNumber(in_packed, kindCount) == false || kindCount > chunkBlockCount)
+	{
+		return false;
+	}
+
+	out_packed.clear();
+	WriteNumber(kindCount, out_packed);
+
+	for (uint32_t index = 0; index < kindCount; ++index)
+	{
+		BlockEntry kind;
+		BlockType type;
+
+		if (ReadNumber(in_packed, kind.value) == false || in_renumber(BlockTypeOf(kind), type) == false)
+		{
+			return false;
+		}
+
+		WriteNumber(MakeBlock(type, BlockOrientationOf(kind)).value, out_packed);
+	}
+
+	out_packed.insert(out_packed.end(), in_packed.begin(), in_packed.end());
+
+	return true;
+}
 }

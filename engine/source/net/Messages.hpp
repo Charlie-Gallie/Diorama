@@ -24,7 +24,7 @@
 namespace solar::net
 {
 // Changed whenever a message is, so that two builds that would misunderstand each other say so instead
-inline constexpr uint32_t protocolVersion = 8;
+inline constexpr uint32_t protocolVersion = 9;
 
 // --- To the server ---
 
@@ -128,6 +128,9 @@ struct BlockKind
 {
 	std::string name;
 	bool isSolid = true;
+
+	// As in world::BlockDefinition.
+	bool isMissing = false;
 };
 
 // The answer to Join. Nothing else is sent before it

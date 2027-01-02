@@ -293,7 +293,7 @@ bool Client::AddBlockKinds(const std::vector<net::BlockKind>& in_blocks)
 {
 	return std::all_of(in_blocks.begin(), in_blocks.end(), [this](const net::BlockKind& in_block)
 	{
-		return blockTypes.Add({ .name = in_block.name, .isSolid = in_block.isSolid });
+		return blockTypes.Add({ .name = in_block.name, .isSolid = in_block.isSolid, .isMissing = in_block.isMissing });
 	});
 }
 

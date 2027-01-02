@@ -19,6 +19,7 @@ target_sources(solar_engine PRIVATE
 	"source/core/Assert.cpp"
 	"source/core/CrashLog.cpp"
 	"source/core/Error.cpp"
+	"source/core/FileLock.cpp"
 	"source/core/Filesystem.cpp"
 	"source/core/Log.cpp"
 	"source/core/LogFile.cpp"
@@ -36,6 +37,7 @@ target_sources(solar_engine PRIVATE
 	"source/packages/TomlFile.cpp"
 	"source/platform/Platform.cpp"
 	"source/player/Player.cpp"
+	"source/saves/WorldSave.cpp"
 	"source/server/RunServer.cpp"
 	"source/server/Server.cpp"
 	"source/server/Terminal.cpp"
@@ -102,8 +104,8 @@ target_link_libraries(solar_engine PUBLIC glm::glm)
 target_link_libraries(solar_engine PRIVATE SDL3::SDL3) # Keep SDL out of public headers
 target_link_libraries(solar_engine PRIVATE spdlog::spdlog) # Backend for solar::Log*, never exposed
 target_link_libraries(solar_engine PRIVATE wasmtime::wasmtime) # Only source/modules/ includes it
-target_link_libraries(solar_engine PRIVATE pfr) # Reads struct fields for the module API and for messages
-target_link_libraries(solar_engine PRIVATE tomlplusplus) # Only source/packages/ includes it
+target_link_libraries(solar_engine PRIVATE pfr) # Reads struct fields for the module API, messages and saves
+target_link_libraries(solar_engine PRIVATE tomlplusplus) # Only source/packages/ and source/saves/ include it
 
 # Turns the addresses in a crash into functions and lines
 if(WIN32)

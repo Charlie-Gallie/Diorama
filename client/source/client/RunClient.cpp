@@ -14,6 +14,8 @@
 #include <charconv>
 #include <chrono>
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <thread>
 
@@ -33,6 +35,7 @@ constexpr double maxFrameTime = 0.25;
 constexpr std::string_view windowedArgument = "--windowed";
 constexpr std::string_view scriptArgument = "--script=";
 constexpr std::string_view seedArgument = "--seed=";
+constexpr std::string_view WORLD_ARGUMENT = "--world=";
 constexpr std::string_view benchmarkArgument = "--benchmark";
 constexpr std::string_view pingArgument = "--ping=";
 constexpr std::string_view unevennessArgument = "--unevenness=";
@@ -45,6 +48,10 @@ struct Options
 	uint64_t seed = world::defaultSeed;
 	bool isBenchmarking = false;
 	std::string_view script;
+
+	// Nothing is kept if it is empty, as with --world= by itself.
+	// Unless one is named, that goes for scripts and the benchmark, which should find the same world every time.
+	std::optional<std::string_view> world;
 
 	// As in net::FakeConditions
 	uint64_t ping = 0;
@@ -93,6 +100,10 @@ Options ReadOptions(const ClientConfig& in_config)
 			options.window.isMaximised = false;
 			options.window.canStartFullscreen = false;
 			ReadWindowSize(argument.substr(windowedArgument.size()), options.window.width, options.window.height);
+		}
+		else if (argument.starts_with(WORLD_ARGUMENT))
+		{
+			options.world = argument.substr(WORLD_ARGUMENT.size());
 		}
 		else if (argument == benchmarkArgument)
 		{
@@ -172,10 +183,19 @@ int RunClient(const ClientConfig& in_config)
 		return 0;
 	}
 
-	if (server.Initialize(in_config.packages, options.seed) != Error::NONE)
+	const bool isPlaying = options.isBenchmarking == false && options.script.empty();
+	const std::string_view worldName = options.world.value_or(isPlaying ? DEFAULT_WORLD : std::string_view());
+	const std::string worldFolder = worldName.empty() ? std::string() : FindWorldFolder(in_config.gameName, worldName);
+
+	if (server.Initialize(in_config.packages, options.seed, worldFolder) != Error::NONE)
 	{
 		SOLAR_LOG_FATAL(CORE, "Failed to start the server");
 		return 1;
+	}
+
+	if (worldName.empty() == false && server.IsSaving() == false)
+	{
+		client.SetTitle((std::string(in_config.windowTitle) + " (Not Saved)").c_str());
 	}
 
 	// It is their own game

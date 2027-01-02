@@ -13,6 +13,12 @@ namespace solar
 {
 namespace
 {
+// As UTF-8, which a plain string would not be taken for.
+bool IsAbsolute(const std::string& in_path)
+{
+	return std::filesystem::path(std::u8string(in_path.begin(), in_path.end())).is_absolute();
+}
+
 // Dev builds look in the source tree first, so a model saved in MagicaVoxel is picked up by a
 // running game rather than waiting for the next build to copy it across. Shipping has no
 // source tree, so SOLAR_SOURCE_DIR is not defined there and this falls straight through.
@@ -20,7 +26,7 @@ namespace
 std::string ResolvePath(const char* in_path)
 {
 	// Already says exactly where it is, such as a dev build's module build folder
-	if (std::filesystem::path(in_path).is_absolute())
+	if (IsAbsolute(in_path))
 	{
 		return in_path;
 	}
@@ -79,12 +85,50 @@ Error filesystem::WriteFile(const char* in_path, const void* in_data, size_t in_
 		return Error::FILESYSTEM_FAILURE;
 	}
 
-	const std::string fullPath = std::string(basePath) + in_path;
+	const std::string fullPath = IsAbsolute(in_path) ? in_path : std::string(basePath) + in_path;
 	const std::string temporaryPath = fullPath + ".tmp";
 
 	if (SDL_SaveFile(temporaryPath.c_str(), in_data, in_bytes) == false || SDL_RenamePath(temporaryPath.c_str(), fullPath.c_str()) == false)
 	{
 		SOLAR_LOG_ERR(CORE, "Failed to write file \"{}\": {}", fullPath, SDL_GetError());
+		return Error::FILESYSTEM_FAILURE;
+	}
+
+	return Error::NONE;
+}
+
+std::string filesystem::GetUserFolder(const char* in_gameName)
+{
+	char* const path = SDL_GetPrefPath(nullptr, in_gameName);
+
+	if (path == nullptr)
+	{
+		SOLAR_LOG_ERR(CORE, "Failed to find a folder for {}: {}", in_gameName, SDL_GetError());
+		return {};
+	}
+
+	std::string folder = path;
+	SDL_free(path);
+
+	return folder;
+}
+
+Error filesystem::MakeFolder(const std::string& in_path)
+{
+	if (SDL_CreateDirectory(in_path.c_str()) == false)
+	{
+		SOLAR_LOG_ERR(CORE, "Failed to make the folder \"{}\": {}", in_path, SDL_GetError());
+		return Error::FILESYSTEM_FAILURE;
+	}
+
+	return Error::NONE;
+}
+
+Error filesystem::RenameFile(const std::string& in_path, const std::string& in_newPath)
+{
+	if (SDL_RenamePath(in_path.c_str(), in_newPath.c_str()) == false)
+	{
+		SOLAR_LOG_ERR(CORE, "Failed to rename \"{}\": {}", in_path, SDL_GetError());
 		return Error::FILESYSTEM_FAILURE;
 	}
 

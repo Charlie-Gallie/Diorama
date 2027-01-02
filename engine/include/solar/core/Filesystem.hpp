@@ -17,9 +17,19 @@ struct Buffer;
 // The contents of the buffer will be freed (if required)
 [[nodiscard]] Error ReadFile(const char* in_path, Buffer& out_buffer);
 
-// Replaces the whole file, always beside the executable and never in the source tree. Written to
+// Replaces the whole file, beside the executable and never in the source tree unless the path is absolute. Written to
 // one side and moved into place, so being stopped half way leaves the old file as it was
 [[nodiscard]] Error WriteFile(const char* in_path, const void* in_data, size_t in_bytes);
+
+// A folder of this user's own for the game to keep things in, which every build of it shares.
+// Ends with a separator, and is empty if there is none.
+std::string GetUserFolder(const char* in_gameName);
+
+// Makes the folder and whatever is missing above it. The path has to be absolute.
+[[nodiscard]] Error MakeFolder(const std::string& in_path);
+
+// Gives a file another name. Both paths have to be absolute, and a file that has the new name is replaced.
+[[nodiscard]] Error RenameFile(const std::string& in_path, const std::string& in_newPath);
 
 // Nanoseconds since the epoch, for noticing that a file has been written since it was read.
 // Resolved exactly as ReadFile resolves it, so a watcher cannot end up watching one file

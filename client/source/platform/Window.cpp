@@ -49,6 +49,14 @@ void Window::SetRelativeMouseMode(bool in_enabled)
 	}
 }
 
+void Window::SetTitle(const char* in_title)
+{
+	if (SDL_SetWindowTitle(handle, in_title) == false)
+	{
+		SOLAR_LOG_WARN(PLATFORM, "Couldn't change the window's title: {}", SDL_GetError());
+	}
+}
+
 bool Window::IsMinimised() const
 {
 	return (SDL_GetWindowFlags(handle) & SDL_WINDOW_MINIMIZED) != 0;

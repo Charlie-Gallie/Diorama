@@ -81,6 +81,16 @@ public:
 	// Puts an edited chunk back as it was when it was removed. False if it was never edited.
 	[[nodiscard]] bool TryRestoreChunk(const ChunkCoord& in_coord);
 
+	// Has a chunk that was edited before, as PackChunk makes it, put back once it is wanted.
+	void AddEdited(const ChunkCoord& in_coord, std::vector<uint8_t> in_packed);
+
+	// An edited chunk as PackChunk makes it, whether or not it is here.
+	std::vector<uint8_t> PackEdited(const ChunkCoord& in_coord) const;
+
+	// The edited chunks that have had blocks set since the last call, each of them once.
+	// Unlike those of TakeChanged, they may have gone meanwhile.
+	std::unordered_set<ChunkCoord, ChunkCoordHash> TakeUnsaved();
+
 	// The chunks that have had blocks set since the last call, each of them once.
 	std::vector<ChunkCoord> TakeChanged();
 
@@ -116,6 +126,7 @@ private:
 	// Every chunk that has been edited, as PackChunk makes it. Empty for one that is here.
 	std::unordered_map<ChunkCoord, std::vector<uint8_t>, ChunkCoordHash> edited;
 	std::vector<ChunkCoord> changed;
+	std::unordered_set<ChunkCoord, ChunkCoordHash> unsaved;
 
 	// Memory from chunks that have gone. Walking drops and adds a whole side of the terrain at once, and handing that back to
 	// the system only to ask for it again took several milliseconds

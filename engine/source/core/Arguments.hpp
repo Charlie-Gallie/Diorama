@@ -9,6 +9,9 @@
 
 namespace solar
 {
+// What a world is called unless --world says otherwise.
+inline constexpr std::string_view DEFAULT_WORLD = "world";
+
 // Reads the number out of an argument such as --seed=123, where in_name is "--seed=". False if it is some
 // other argument. One that is not a number is reported, and out_value stays as it was
 inline bool ReadArgument(std::string_view in_argument, std::string_view in_name, uint64_t& out_value)

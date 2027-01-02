@@ -60,6 +60,11 @@ public:
 	// Opens the window and sets up drawing
 	[[nodiscard]] Error Initialize(const WindowOptions& in_window, DebugUiCallback in_debugUi);
 
+	void SetTitle(const char* in_title)
+	{
+		window.SetTitle(in_title);
+	}
+
 	// Loads what is needed whatever the world is and asks to join the server. All three have to outlive this. The
 	// conditions are for the debug panel to change
 	[[nodiscard]] Error Join(const Server& in_server, net::Connection& inout_connection, net::FakeConditions& inout_conditions);

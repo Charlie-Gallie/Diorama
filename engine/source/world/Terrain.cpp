@@ -74,6 +74,7 @@ void Terrain::SetBlock(int64_t in_x, int64_t in_y, int64_t in_z, BlockEntry in_e
 	chunk->blocks[location.index] = in_entry;
 	chunk->revision = ++lastRevision;
 	edited.try_emplace(location.chunk);
+	unsaved.insert(location.chunk);
 
 	if (std::find(changed.begin(), changed.end(), location.chunk) == changed.end())
 	{
@@ -124,10 +125,7 @@ void Terrain::RemoveChunk(const ChunkCoord& in_coord)
 
 	if (found != edited.end() && HasChunk(in_coord))
 	{
-		static const std::array<BlockEntry, chunkBlockCount> AIR{};
-
-		const Chunk* const chunk = FindChunk(in_coord);
-		PackChunk(chunk != nullptr ? chunk->blocks : AIR, found->second);
+		found->second = PackEdited(in_coord);
 	}
 
 	DropChunk(in_coord);
@@ -156,6 +154,34 @@ bool Terrain::TryRestoreChunk(const ChunkCoord& in_coord)
 	found->second.clear();
 
 	return true;
+}
+
+void Terrain::AddEdited(const ChunkCoord& in_coord, std::vector<uint8_t> in_packed)
+{
+	SOLAR_ASSERT(HasChunk(in_coord) == false, "A chunk that is here already would not be replaced");
+
+	edited.insert_or_assign(in_coord, std::move(in_packed));
+}
+
+std::vector<uint8_t> Terrain::PackEdited(const ChunkCoord& in_coord) const
+{
+	if (const auto found = edited.find(in_coord); found != edited.end() && found->second.empty() == false)
+	{
+		return found->second;
+	}
+
+	static const std::array<BlockEntry, chunkBlockCount> AIR{};
+
+	const Chunk* const chunk = FindChunk(in_coord);
+	std::vector<uint8_t> packed;
+	PackChunk(chunk != nullptr ? chunk->blocks : AIR, packed);
+
+	return packed;
+}
+
+std::unordered_set<ChunkCoord, ChunkCoordHash> Terrain::TakeUnsaved()
+{
+	return std::exchange(unsaved, {});
 }
 
 std::vector<ChunkCoord> Terrain::TakeChanged()

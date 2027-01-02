@@ -11,6 +11,9 @@ namespace solar
 struct ClientConfig
 {
 	const char* windowTitle = "Solar Engine";
+
+	// The folder its worlds are kept in, among those of the user's other programs.
+	const char* gameName = "Solar Engine";
 	int32_t windowWidth = 1280;
 	int32_t windowHeight = 720;
 

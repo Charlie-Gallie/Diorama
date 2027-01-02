@@ -49,10 +49,16 @@ private:
 		std::vector<size_t> owners;
 
 		std::vector<BlockPattern> GetPatterns() const;
+
+		// Repeats the last grid, as the next block has to start at a group of its own.
+		void FillGroup();
 	};
 
 	// in_name has what is chosen in it.
 	[[nodiscard]] Error Make(std::string_view in_name, Batch& inout_batch);
+
+	// Something that cannot be mistaken for a block, for one that this game does not have.
+	static void MakeMissing(Batch& inout_batch);
 
 	// Null if it could not be read.
 	const BlockFile* FindFile(const std::string& in_kind);
