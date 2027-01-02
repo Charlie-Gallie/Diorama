@@ -1,0 +1,59 @@
+random_turn = true
+
+[parts]
+stone = { material = "stone", shades = "abcdefgh" }
+path  = { material = "path", shades = "ABCDEFGH" }
+dirt  = { material = "dirt", shades = "01234567" }
+
+[drawings]
+all = [
+# bottom                                                                                                  top
+'''
+44ffccbbdd 44ffccbbdd 44aaggddEE 44aaggddEE 22eeDDFFbb 22eeDDFFbb 2222AAAAff 2222AAAAff 33bbeeAAFF 33bbeeAAFF
+44ffccbbdd 44ffccbbdd 44aaggddEE 44aaggddEE 22eeDDFFbb 22eeDDFFbb 2222AAAAff 2222AAAAff 33bbeeAAFF 33bbeeAAFF
+g33FFbbccD g33FFbbccD eeeff44gga eeeff44gga gggccaaaaa gggccaaaaa b44aaAA222 b44aaAA222 gCCddCCeeG gCCddCCeeG
+g33FFbbccD g33FFbbccD eeeff44gga eeeff44gga gggccaaaaa gggccaaaaa b44aaAA222 b44aaAA222 gCCddCCeeG gCCddCCeeG
+bbFF44eeBB bbFF44eeBB GGaaEEddBB GGaaEEddBB 22CCEEccee 22CCEEccee eeddGGffCC eeddGGffCC cc44bb33cc cc44bb33cc
+bbFF44eeBB bbFF44eeBB GGaaEEddBB GGaaEEddBB 22CCEEccee 22CCEEccee eeddGGffCC eeddGGffCC cc44bb33cc cc44bb33cc
+gcc22eeee4 gcc22eeee4 eEE33ggddG eEE33ggddG aBB44EEAAd aBB44EEAAd bccEE44EE1 bccEE44EE1 a11BBFFccD a11BBFFccD
+gcc22eeee4 gcc22eeee4 eEE33ggddG eEE33ggddG aBB44EEAAd aBB44EEAAd bccEE44EE1 bccEE44EE1 a11BBFFccD a11BBFFccD
+11DDCCeeCC 11DDCCeeCC DDggddBBbb DDggddBBbb ggaaggaagg ggaaggaagg 1122ggccbb 1122ggccbb 44ddAAddcc 44ddAAddcc
+11DDCCeeCC 11DDCCeeCC DDggddBBbb DDggddBBbb ggaaggaagg ggaaggaagg 1122ggccbb 1122ggccbb 44ddAAddcc 44ddAAddcc
+''',
+'''
+22DDeeFFAA 22DDeeFFAA bbee22eeaa bbee22eeaa ggBBBBcc22 ggBBBBcc22 ffddBB1122 ffddBB1122 cc44eeggGG cc44eeggGG
+22DDeeFFAA 22DDeeFFAA bbee22eeaa bbee22eeaa ggBBBBcc22 ggBBBBcc22 ffddBB1122 ffddBB1122 cc44eeggGG cc44eeggGG
+FccAAeegg2 FccAAeegg2 dbbFFFFee1 dbbFFFFee1 accbbFFffG accbbFFffG 4dd44AAeeE 4dd44AAeeE Dee22eeCCd Dee22eeCCd
+FccAAeegg2 FccAAeegg2 dbbFFFFee1 dbbFFFFee1 accbbFFffG accbbFFffG 4dd44AAeeE 4dd44AAeeE Dee22eeCCd Dee22eeCCd
+33dd11bbdd 33dd11bbdd FFdd22cccc FFdd22cccc DDCCBB44CC DDCCBB44CC DDffCC22CC DDffCC22CC ffcc11gggg ffcc11gggg
+33dd11bbdd 33dd11bbdd FFdd22cccc FFdd22cccc DDCCBB44CC DDCCBB44CC DDffCC22CC DDffCC22CC ffcc11gggg ffcc11gggg
+4bbaaaaAAd 4bbaaaaAAd 2aaee33EEe 2aaee33EEe 1eeGGeeffc 1eeGGeeffc F22EEGGDDb F22EEGGDDb cffEEffFFE cffEEffFFE
+4bbaaaaAAd 4bbaaaaAAd 2aaee33EEe 2aaee33EEe 1eeGGeeffc 1eeGGeeffc F22EEGGDDb F22EEGGDDb cffEEffFFE cffEEffFFE
+dd22bbffCC dd22bbffCC eeGGee33bb eeGGee33bb cceeGGgg44 cceeGGgg44 114433bbAA 114433bbAA bbggAA22AA bbggAA22AA
+dd22bbffCC dd22bbffCC eeGGee33bb eeGGee33bb cceeGGgg44 cceeGGgg44 114433bbAA 114433bbAA bbggAA22AA bbggAA22AA
+''',
+'''
+BBbbddbbBB BBbbddbbBB ffbb112244 ffbb112244 BBBBddddFF BBBBddddFF CCddBBee44 CCddBBee44 eeEEDDbb22 eeEEDDbb22
+BBbbddbbBB BBbbddbbBB ffbb112244 ffbb112244 BBBBddddFF BBBBddddFF CCddBBee44 CCddBBee44 eeEEDDbb22 eeEEDDbb22
+fBBbbccffA fBBbbccffA 4FF11FFaad 4FF11FFaad d33FFbb33e d33FFbb33e Fccff1122e Fccff1122e FDDbb11ddA FDDbb11ddA
+fBBbbccffA fBBbbccffA 4FF11FFaad 4FF11FFaad d33FFbb33e d33FFbb33e Fccff1122e Fccff1122e FDDbb11ddA FDDbb11ddA
+ffbbddBBbb ffbbddBBbb ddffddeeBB ddffddeeBB BBaaddccff BBaaddccff ggeeeeffee ggeeeeffee CC4411GGaa CC4411GGaa
+ffbbddBBbb ffbbddBBbb ddffddeeBB ddffddeeBB BBaaddccff BBaaddccff ggeeeeffee ggeeeeffee CC4411GGaa CC4411GGaa
+A1144eeffA A1144eeffA 4CCffEEddE 4CCffEEddE c33aaddFFE c33aaddFFE fddgg33bbG fddgg33bbG 3ccbbBBaa1 3ccbbBBaa1
+A1144eeffA A1144eeffA 4CCffEEddE 4CCffEEddE c33aaddFFE c33aaddFFE fddgg33bbG fddgg33bbG 3ccbbBBaa1 3ccbbBBaa1
+FFDDggEEFF FFDDggEEFF 33aaAAbbcc 33aaAAbbcc BBeeCCFF11 BBeeCCFF11 DDCCccaadd DDCCccaadd DD22aaeeCC DD22aaeeCC
+FFDDggEEFF FFDDggEEFF 33aaAAbbcc 33aaAAbbcc BBeeCCFF11 BBeeCCFF11 DDCCccaadd DDCCccaadd DD22aaeeCC DD22aaeeCC
+''',
+'''
+aaddggAA44 aaddggAA44 ggAAbbAAaa ggAAbbAAaa bbDDee22bb bbDDee22bb aaddAAddBB aaddAAddBB CCbb11ffff CCbb11ffff
+aaddggAA44 aaddggAA44 ggAAbbAAaa ggAAbbAAaa bbDDee22bb bbDDee22bb aaddAAddBB aaddAAddBB CCbb11ffff CCbb11ffff
+dDD33ccbbg dDD33ccbbg 2BB11ffff1 2BB11ffff1 3aaeeAAdd2 3aaeeAAdd2 faa33bbccc faa33bbccc 2BBggeeDDd 2BBggeeDDd
+dDD33ccbbg dDD33ccbbg 2BB11ffff1 2BB11ffff1 3aaeeAAdd2 3aaeeAAdd2 faa33bbccc faa33bbccc 2BBggeeDDd 2BBggeeDDd
+33ddggee33 33ddggee33 33ffAAGGCC 33ffAAGGCC ddDDGGGGDD ddDDGGGGDD GGggeeCCaa GGggeeCCaa GGee44EEbb GGee44EEbb
+33ddggee33 33ddggee33 33ffAAGGCC 33ffAAGGCC ddDDGGGGDD ddDDGGGGDD GGggeeCCaa GGggeeCCaa GGee44EEbb GGee44EEbb
+EaaffffDDd EaaffffDDd BDDCC44ggd BDDCC44ggd e44aa33bbe e44aa33bbe f22AA44ffg f22AA44ffg BddeeeeccG BddeeeeccG
+EaaffffDDd EaaffffDDd BDDCC44ggd BDDCC44ggd e44aa33bbe e44aa33bbe f22AA44ffg f22AA44ffg BddeeeeccG BddeeeeccG
+CC44aaee22 CC44aaee22 ccee11ffEE ccee11ffEE ccbbff44bb ccbbff44bb ddddcc44ff ddddcc44ff bbeeddFFEE bbeeddFFEE
+CC44aaee22 CC44aaee22 ccee11ffEE ccee11ffEE ccbbff44bb ccbbff44bb ddddcc44ff ddddcc44ff bbeeddFFEE bbeeddFFEE
+''',
+]

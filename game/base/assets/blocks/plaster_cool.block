@@ -1,0 +1,55 @@
+[parts]
+plaster_cool = { material = "plaster_cool", shades = "abcdefgh" }
+
+[drawings]
+all = [
+# bottom                                                                                                  top
+'''
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffggggg fffffggggg fffffggggg fffffggggg fffffggggg
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffggggg fffffggggg fffffggggg fffffggggg fffffggggg
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffggggg fffffggggg fffffggggg fffffggggg fffffggggg
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffggggg fffffggggg fffffggggg fffffggggg fffffggggg
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffggggg fffffggggg fffffggggg fffffggggg fffffggggg
+''',
+'''
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggfffff gggggfffff gggggfffff gggggfffff gggggfffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggfffff gggggfffff gggggfffff gggggfffff gggggfffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggfffff gggggfffff gggggfffff gggggfffff gggggfffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggfffff gggggfffff gggggfffff gggggfffff gggggfffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggfffff gggggfffff gggggfffff gggggfffff gggggfffff
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee
+fffffeeeee fffffeeeee fffffeeeee fffffeeeee fffffeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee
+''',
+'''
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggfffff gggggfffff gggggfffff gggggfffff gggggfffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggfffff gggggfffff gggggfffff gggggfffff gggggfffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggfffff gggggfffff gggggfffff gggggfffff gggggfffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggfffff gggggfffff gggggfffff gggggfffff gggggfffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggfffff gggggfffff gggggfffff gggggfffff gggggfffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeefffff eeeeefffff eeeeefffff eeeeefffff eeeeefffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeefffff eeeeefffff eeeeefffff eeeeefffff eeeeefffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeefffff eeeeefffff eeeeefffff eeeeefffff eeeeefffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeefffff eeeeefffff eeeeefffff eeeeefffff eeeeefffff
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeefffff eeeeefffff eeeeefffff eeeeefffff eeeeefffff
+''',
+'''
+gggggggggg gggggggggg gggggggggg gggggggggg gggggggggg fffffggggg fffffggggg fffffggggg fffffggggg fffffggggg
+gggggggggg gggggggggg gggggggggg gggggggggg gggggggggg fffffggggg fffffggggg fffffggggg fffffggggg fffffggggg
+gggggggggg gggggggggg gggggggggg gggggggggg gggggggggg fffffggggg fffffggggg fffffggggg fffffggggg fffffggggg
+gggggggggg gggggggggg gggggggggg gggggggggg gggggggggg fffffggggg fffffggggg fffffggggg fffffggggg fffffggggg
+gggggggggg gggggggggg gggggggggg gggggggggg gggggggggg fffffggggg fffffggggg fffffggggg fffffggggg fffffggggg
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggeeeee gggggeeeee gggggeeeee gggggeeeee gggggeeeee
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggeeeee gggggeeeee gggggeeeee gggggeeeee gggggeeeee
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggeeeee gggggeeeee gggggeeeee gggggeeeee gggggeeeee
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggeeeee gggggeeeee gggggeeeee gggggeeeee gggggeeeee
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee gggggeeeee gggggeeeee gggggeeeee gggggeeeee gggggeeeee
+''',
+]

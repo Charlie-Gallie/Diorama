@@ -18,8 +18,8 @@ namespace solar
 // What it holds is written in text files, so that the server, the client and the tools all read the
 // same thing:
 //
-//   package.toml        what it is and which modules it has
-//   data/blocks.toml    its blocks, if it has any
+//   package.toml       what it is and which modules it has
+//   assets/blocks/     its blocks, if it has any, with a file for each
 struct Package
 {
 	// The folder's name, and what everything in it is named after, as in "base:stone"

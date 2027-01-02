@@ -1,0 +1,22 @@
+# Unturned, it stands against the wall at +z
+
+[parts]
+cream = { material = "cream", shades = "abcdefgh" }
+glass = { material = "glass", shades = "ABCDEFGH" }
+
+[drawings]
+all = [
+# bottom                                                                                                  top
+'''
+.......... .......... .......... .......... .......... .......... .......... .......... .......... ..........
+.......... .......... .......... .......... .......... .......... .......... .......... .......... ..........
+.......... .......... .......... .......... .......... .......... .......... .......... .......... ..........
+eeeeeeeeee e........e e........e e........e e........e e........e e........e e........e e........e eeeeeeeeee
+eeeeeeeeee eFCCCCCCFe eCCCCCCFFe eCCCCCFFFe eCCCCFFFCe eCCCFFFCCe eCCFFFCCCe eCFFFCCCCe eFFFCCCCCe eeeeeeeeee
+eeeeeeeeee eFCCCCCCFe eCCCCCCFFe eCCCCCFFFe eCCCCFFFCe eCCCFFFCCe eCCFFFCCCe eCFFFCCCCe eFFFCCCCCe eeeeeeeeee
+eeeeeeeeee e........e e........e e........e e........e e........e e........e e........e e........e eeeeeeeeee
+.......... .......... .......... .......... .......... .......... .......... .......... .......... ..........
+.......... .......... .......... .......... .......... .......... .......... .......... .......... ..........
+.......... .......... .......... .......... .......... .......... .......... .......... .......... ..........
+''',
+]

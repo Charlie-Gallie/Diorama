@@ -19,9 +19,6 @@ struct BlockDefinition
 	// number only stands for it until the game closes
 	std::string name;
 
-	// Where its patterns are, up to the variant's number, such as "game/base/assets/blocks/stone"
-	std::string patternPath;
-
 	// How many patterns it has, one of which is picked for each block from where the block is
 	int variants = 1;
 
@@ -32,9 +29,6 @@ struct BlockDefinition
 	// Which way it was placed is then ignored
 	bool hasRandomTurn = false;
 };
-
-// "game/base/assets/blocks/stone" for "base:stone". Empty for a name that no block could have
-std::string PatternPathOf(std::string_view in_name);
 
 // Every kind of block there is this session, and the number each one has. All of a server's worlds
 // share one, so a number means the same block everywhere

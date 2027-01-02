@@ -246,16 +246,16 @@ target_compile_options(solar_warnings INTERFACE
 )
 
 # --- Game files ---
-# What the game reads besides its modules: assets, data and what each package says about itself. Copied next to the executable so paths can be resolved from SDL_GetBasePath rather than the working directory
+# What the game reads besides its modules: assets and what each package says about itself.
+# Copied next to the executable so paths can be resolved from SDL_GetBasePath rather than the working directory,
 # which differs between F5, a shortcut and a shipped install.
 # copy_directory_if_different runs every build but only touches files that actually changed.
+# The blocks are removed first, as the game takes every one it finds and would keep the deleted ones.
 add_custom_target(game_files ALL
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game/base/assets/blocks"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
             "${CMAKE_SOURCE_DIR}/game/base/assets"
             "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game/base/assets"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different
-            "${CMAKE_SOURCE_DIR}/game/base/data"
-            "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game/base/data"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             "${CMAKE_SOURCE_DIR}/game/base/package.toml"
             "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/game/base/package.toml"

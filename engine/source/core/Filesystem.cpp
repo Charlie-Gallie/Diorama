@@ -147,6 +147,42 @@ Error filesystem::GetNewestModifiedTime(const char* in_directory, int64_t& out_t
 	return Error::NONE;
 }
 
+Error filesystem::ListFiles(
+	const char* in_directory,
+	std::string_view in_extension,
+	std::vector<std::string>& out_names
+)
+{
+	const std::string fullPath = ResolvePath(in_directory);
+	const std::filesystem::path folder(std::u8string(fullPath.begin(), fullPath.end()));
+
+	std::error_code error;
+	std::filesystem::directory_iterator entry(folder, error);
+
+	out_names.clear();
+
+	for (; !error && entry != std::filesystem::end(entry); entry.increment(error))
+	{
+		const std::u8string name = entry->path().filename().u8string();
+		const std::string_view text(reinterpret_cast<const char*>(name.data()), name.size());
+
+		if (text.ends_with(in_extension))
+		{
+			out_names.emplace_back(text.substr(0, text.size() - in_extension.size()));
+		}
+	}
+
+	if (error)
+	{
+		SOLAR_LOG_ERR(CORE, "Failed to list the files in \"{}\": {}", fullPath, error.message());
+		return Error::FILESYSTEM_FAILURE;
+	}
+
+	std::sort(out_names.begin(), out_names.end());
+
+	return Error::NONE;
+}
+
 void filesystem::FreeBuffer(Buffer& inout_buffer)
 {
 	// SDL does nothing if it's null

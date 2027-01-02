@@ -3,7 +3,6 @@
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
 
-#include <cmath>
 #include <cstring>
 
 namespace solar::voxel
@@ -105,15 +104,6 @@ bool ReadChunkHeader(ByteReader& inout_reader, ChunkHeader& out_header)
 bool IsChunk(const ChunkHeader& in_header, const char* in_id)
 {
 	return std::memcmp(in_header.id, in_id, 4) == 0;
-}
-
-float SrgbToLinear(uint8_t in_value)
-{
-	const float normalised = in_value / 255.0f;
-
-	return normalised <= 0.04045f
-		? normalised / 12.92f
-		: std::pow((normalised + 0.055f) / 1.055f, 2.4f);
 }
 
 void SetDefaultPalette(Palette& out_palette)

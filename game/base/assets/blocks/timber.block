@@ -1,0 +1,55 @@
+[parts]
+timber = { material = "timber", shades = "abcdefgh" }
+
+[drawings]
+all = [
+# bottom                                                                                                  top
+'''
+ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc
+ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc ggffbbeecc
+bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff
+bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff
+ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc
+ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc
+eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc
+eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc
+ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff
+ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff
+''',
+'''
+bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff
+bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff bbddeeddff
+ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc
+ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc
+eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc
+eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc
+ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff
+ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff
+ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg
+ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg
+''',
+'''
+ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc
+ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc ffffggbbcc
+eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc
+eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc
+ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff
+ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff
+ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg
+ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg
+ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc
+ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc
+''',
+'''
+eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc
+eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc eeddffbbcc
+ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff
+ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff ddddddggff
+ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg
+ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg ffbbbbbbgg
+ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc
+ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc ddggcceecc
+cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb
+cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb cceeddbbbb
+''',
+]

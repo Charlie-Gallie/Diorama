@@ -1,140 +1,62 @@
 #include "packages/Package.hpp"
 
 #include "core/PlainName.hpp"
+#include "packages/BlockFile.hpp"
+#include "packages/TomlFile.hpp"
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
 #include "world/BlockTypes.hpp"
 
-// Its errors are returned rather than thrown
-#define TOML_EXCEPTIONS 0
-#include <toml++/toml.hpp>
-
 #include <algorithm>
 #include <cstdint>
-#include <initializer_list>
 #include <optional>
 #include <string>
-#include <utility>
+#include <string_view>
+#include <vector>
 
 namespace solar
 {
 namespace
 {
-[[nodiscard]] Error ReadToml(const std::string& in_path, toml::table& out_table)
+[[nodiscard]] Error LoadBlocks(
+	const std::string& in_folder,
+	std::string_view in_package,
+	world::BlockTypes& inout_blockTypes
+)
 {
-	filesystem::Buffer file;
-
-	if (filesystem::ReadFile(in_path.c_str(), file) != Error::NONE)
-	{
-		return Error::FILESYSTEM_FAILURE;
-	}
-
-	toml::parse_result parsed = toml::parse(std::string_view(reinterpret_cast<const char*>(file.data), file.bytes), in_path);
-
-	if (parsed.failed())
-	{
-		SOLAR_LOG_ERR(CORE, "{}:{}: {}", in_path, parsed.error().source().begin.line, parsed.error().description());
-		return Error::INVALID_DATA;
-	}
-
-	out_table = std::move(parsed).table();
-
-	return Error::NONE;
-}
-
-// Reads a value if it is there and leaves out_value alone if it is not. False, having said so, if it is
-// there as something else
-template <typename T>
-[[nodiscard]] bool ReadValue(const std::string& in_path, const toml::table& in_table, std::string_view in_key, std::string_view in_expected, T& out_value)
-{
-	const toml::node* const node = in_table.get(in_key);
-
-	if (node == nullptr)
-	{
-		return true;
-	}
-
-	const std::optional<T> value = node->value_exact<T>();
-
-	if (value.has_value() == false)
-	{
-		SOLAR_LOG_ERR(CORE, "{}:{}: {} should be {}", in_path, node->source().begin.line, in_key, in_expected);
-		return false;
-	}
-
-	out_value = *value;
-
-	return true;
-}
-
-// A misspelt key would otherwise do nothing at all, without a word
-[[nodiscard]] bool HasOnly(const std::string& in_path, const toml::table& in_table, std::initializer_list<std::string_view> in_keys)
-{
-	for (const auto& [key, node] : in_table)
-	{
-		if (std::find(in_keys.begin(), in_keys.end(), key.str()) == in_keys.end())
-		{
-			SOLAR_LOG_ERR(CORE, "{}:{}: nothing is called {}", in_path, key.source().begin.line, key.str());
-			return false;
-		}
-	}
-
-	return true;
-}
-
-[[nodiscard]] Error LoadBlocks(const std::string& in_folder, std::string_view in_package, world::BlockTypes& inout_blockTypes)
-{
-	const std::string path = in_folder + "/data/blocks.toml";
+	const std::string folder = in_folder + "/assets/blocks";
 	int64_t modified = 0;
 
 	// A package need not have any
-	if (filesystem::GetModifiedTime(path.c_str(), modified) != Error::NONE)
+	if (filesystem::GetModifiedTime(folder.c_str(), modified) != Error::NONE)
 	{
 		return Error::NONE;
 	}
 
-	toml::table file;
+	std::vector<std::string> names;
 
-	if (const Error error = ReadToml(path, file); error != Error::NONE)
+	if (const Error error = filesystem::ListFiles(folder.c_str(), BLOCK_EXTENSION, names); error != Error::NONE)
 	{
 		return error;
 	}
 
-	for (const auto& [key, node] : file)
+	BlockReader reader;
+
+	for (const std::string& name : names)
 	{
-		const std::string_view name = key.str();
-		const toml::table* const block = node.as_table();
+		const std::string fullName = std::string(in_package) + ":" + name;
+		BlockFile block;
 
-		if (block == nullptr || IsPlainName(name) == false)
+		if (const Error error = reader.Read(fullName, block); error != Error::NONE)
 		{
-			SOLAR_LOG_ERR(CORE, "{}:{}: {} should be a table named with a to z, 0 to 9 and _ only", path, key.source().begin.line, name);
-			return Error::INVALID_DATA;
-		}
-
-		int64_t variants = 1;
-		bool isSolid = true;
-		bool hasRandomTurn = false;
-
-		if (HasOnly(path, *block, { "variants", "solid", "random_turn" }) == false ||
-			ReadValue(path, *block, "variants", "a whole number", variants) == false ||
-			ReadValue(path, *block, "solid", "true or false", isSolid) == false ||
-			ReadValue(path, *block, "random_turn", "true or false", hasRandomTurn) == false)
-		{
-			return Error::INVALID_DATA;
-		}
-
-		if (variants < 1 || variants > world::mostBlockVariants)
-		{
-			SOLAR_LOG_ERR(CORE, "{}:{}: {} can have 1 to {} variants, not {}", path, key.source().begin.line, name, world::mostBlockVariants, variants);
-			return Error::INVALID_DATA;
+			return error;
 		}
 
 		const bool wasAdded = inout_blockTypes.Add({
-			.name = std::string(in_package) + ":" + std::string(name),
-			.patternPath = world::PatternPathOf(std::string(in_package) + ":" + std::string(name)),
-			.variants = static_cast<int>(variants),
-			.isSolid = isSolid,
-			.hasRandomTurn = hasRandomTurn,
+			.name = fullName,
+			.variants = static_cast<int>(block.drawings.size()),
+			.isSolid = block.isSolid,
+			.hasRandomTurn = block.hasRandomTurn,
 		});
 
 		if (wasAdded == false)

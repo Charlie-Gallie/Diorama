@@ -1,0 +1,19 @@
+[parts]
+planks = { material = "planks", shades = "abcdefgh" }
+
+[drawings]
+all = [
+# bottom                                                                                                  top
+'''
+bbbbbbbbbb bbbbbbbbbb bb......bb bb......bb bb......bb bb......bb bb......bb bb......bb bbbbbbbbbb bbbbbbbbbb
+bbbbbbbbbb bbbbbbbbbb bbeeeeeebb bbffffffbb bbffffffbb bbffffffbb bbggggggbb bbggggggbb bbbbbbbbbb bbbbbbbbbb
+bb......bb bbeeeeeebb .eeeeeeee. .ffffffff. .ffffffff. .ffffffff. .gggggggg. .gggggggg. bbggggggbb bb......bb
+bb......bb bbeeeeeebb .eeeeeeee. .ffffffff. .ffffffff. .ffffffff. .gggggggg. .gggggggg. bbggggggbb bb......bb
+bb......bb bbeeeeeebb .eeeeeeee. .ffffffff. .ffffffff. .ffffffff. .gggggggg. .gggggggg. bbggggggbb bb......bb
+bb......bb bbeeeeeebb .eeeeeeee. .ffffffff. .ffffffff. .ffffffff. .gggggggg. .gggggggg. bbggggggbb bb......bb
+bb......bb bbeeeeeebb .eeeeeeee. .ffffffff. .ffffffff. .ffffffff. .gggggggg. .gggggggg. bbggggggbb bb......bb
+bb......bb bbeeeeeebb .eeeeeeee. .ffffffff. .ffffffff. .ffffffff. .gggggggg. .gggggggg. bbggggggbb bb......bb
+bbbbbbbbbb bbbbbbbbbb bbeeeeeebb bbffffffbb bbffffffbb bbffffffbb bbggggggbb bbggggggbb bbbbbbbbbb bbbbbbbbbb
+bbbbbbbbbb bbbbbbbbbb bb......bb bb......bb bb......bb bb......bb bb......bb bb......bb bbbbbbbbbb bbbbbbbbbb
+''',
+]

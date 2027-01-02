@@ -1,0 +1,20 @@
+[parts]
+red   = { material = "red", shades = "abcdefgh" }
+cream = { material = "cream", shades = "ABCDEFGH" }
+
+[drawings]
+all = [
+# bottom                                                                                                  top
+'''
+Ddeeddeedd Ddeeddeedd Ddeeddeedd Ddeeddeedd Ddeeddeedd Ddeeddeedd Ddeeddeedd Ddeeddeedd Ddeeddeedd Ddeeddeedd
+ddeeddeedD ddeeddeedD ddeeddeedD ddeeddeedD ddeeddeedD ddeeddeedD ddeeddeedD ddeeddeedD ddeeddeedD ddeeddeedD
+eeddeeddDe eeddeeddDe eeddeeddDe eeddeeddDe eeddeeddDe eeddeeddDe eeddeeddDe eeddeeddDe eeddeeddDe eeddeeddDe
+eeddeedDee eeddeedDee eeddeedDee eeddeedDee eeddeedDee eeddeedDee eeddeedDee eeddeedDee eeddeedDee eeddeedDee
+ddeeddDedd ddeeddDedd ddeeddDedd ddeeddDedd ddeeddDedd ddeeddDedd ddeeddDedd ddeeddDedd ddeeddDedd ddeeddDedd
+ddeedDeedd ddeedDeedd ddeedDeedd ddeedDeedd ddeedDeedd ddeedDeedd ddeedDeedd ddeedDeedd ddeedDeedd ddeedDeedd
+eeddDeddee eeddDeddee eeddDeddee eeddDeddee eeddDeddee eeddDeddee eeddDeddee eeddDeddee eeddDeddee eeddDeddee
+eedDeeddee eedDeeddee eedDeeddee eedDeeddee eedDeeddee eedDeeddee eedDeeddee eedDeeddee eedDeeddee eedDeeddee
+ddDeddeedd ddDeddeedd ddDeddeedd ddDeddeedd ddDeddeedd ddDeddeedd ddDeddeedd ddDeddeedd ddDeddeedd ddDeddeedd
+dDeeddeedd dDeeddeedd dDeeddeedd dDeeddeedd dDeeddeedd dDeeddeedd dDeeddeedd dDeeddeedd dDeeddeedd dDeeddeedd
+''',
+]

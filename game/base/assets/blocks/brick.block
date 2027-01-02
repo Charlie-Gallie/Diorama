@@ -1,0 +1,56 @@
+[parts]
+brick = { material = "brick", shades = "abcdefgh" }
+path  = { material = "path", shades = "ABCDEFGH" }
+
+[drawings]
+all = [
+# bottom                                                                                                  top
+'''
+CCCCCCCCCC CggggCdddC CggggCdddC CggggCdddC CggggCdddC CCCCCCCCCC bbbCddddCg bbbCddddCg bbbCddddCg bbbCddddCg
+CCCCCCCCCC gggggCdddd gggggCdddd gggggCdddd gggggCdddd CCCCCCCCCC bbbCddddCg bbbCddddCg bbbCddddCg bbbCddddCg
+CCCCCCCCCC gggggCdddd gggggCdddd gggggCdddd gggggCdddd CCCCCCCCCC bbbCddddCg bbbCddddCg bbbCddddCg bbbCddddCg
+CCCCCCCCCC gggggCdddd gggggCdddd gggggCdddd gggggCdddd CCCCCCCCCC CddCbbbbCC CddCbbbbCC CddCbbbbCC CddCbbbbCC
+CCCCCCCCCC gggggCdddd gggggCdddd gggggCdddd gggggCdddd CCCCCCCCCC dddCbbbbCg dddCbbbbCg dddCbbbbCg dddCbbbbCg
+CCCCCCCCCC CbbbbCaaaC CbbbbCaaaC CbbbbCaaaC CbbbbCaaaC CCCCCCCCCC dddCbbbbCg dddCbbbbCg dddCbbbbCg dddCbbbbCg
+CCCCCCCCCC bbbbbCaaaa bbbbbCaaaa bbbbbCaaaa bbbbbCaaaa CCCCCCCCCC dddCbbbbCg dddCbbbbCg dddCbbbbCg dddCbbbbCg
+CCCCCCCCCC bbbbbCaaaa bbbbbCaaaa bbbbbCaaaa bbbbbCaaaa CCCCCCCCCC dddCbbbbCg dddCbbbbCg dddCbbbbCg dddCbbbbCg
+CCCCCCCCCC bbbbbCaaaa bbbbbCaaaa bbbbbCaaaa bbbbbCaaaa CCCCCCCCCC CddCbbbbCC CddCbbbbCC CddCbbbbCC CddCbbbbCC
+CCCCCCCCCC bbbbbCaaaa bbbbbCaaaa bbbbbCaaaa bbbbbCaaaa CCCCCCCCCC dddCbbbbCf dddCbbbbCf dddCbbbbCf dddCbbbbCf
+''',
+'''
+CCCCCCCCCC CffffCaaaC CffffCaaaC CffffCaaaC CffffCaaaC CCCCCCCCCC bbbCddddCd bbbCddddCd bbbCddddCd bbbCddddCd
+CCCCCCCCCC fffffCaaaa fffffCaaaa fffffCaaaa fffffCaaaa CCCCCCCCCC bbbCddddCd bbbCddddCd bbbCddddCd bbbCddddCd
+CCCCCCCCCC fffffCaaaa fffffCaaaa fffffCaaaa fffffCaaaa CCCCCCCCCC bbbCddddCd bbbCddddCd bbbCddddCd bbbCddddCd
+CCCCCCCCCC fffffCaaaa fffffCaaaa fffffCaaaa fffffCaaaa CCCCCCCCCC CggChhhhCC CggChhhhCC CggChhhhCC CggChhhhCC
+CCCCCCCCCC fffffCaaaa fffffCaaaa fffffCaaaa fffffCaaaa CCCCCCCCCC gggChhhhCb gggChhhhCb gggChhhhCb gggChhhhCb
+CCCCCCCCCC CccccCaaaC CccccCaaaC CccccCaaaC CccccCaaaC CCCCCCCCCC gggChhhhCb gggChhhhCb gggChhhhCb gggChhhhCb
+CCCCCCCCCC cccccCaaaa cccccCaaaa cccccCaaaa cccccCaaaa CCCCCCCCCC gggChhhhCb gggChhhhCb gggChhhhCb gggChhhhCb
+CCCCCCCCCC cccccCaaaa cccccCaaaa cccccCaaaa cccccCaaaa CCCCCCCCCC gggChhhhCb gggChhhhCb gggChhhhCb gggChhhhCb
+CCCCCCCCCC cccccCaaaa cccccCaaaa cccccCaaaa cccccCaaaa CCCCCCCCCC CggCddddCC CggCddddCC CggCddddCC CggCddddCC
+CCCCCCCCCC cccccCaaaa cccccCaaaa cccccCaaaa cccccCaaaa CCCCCCCCCC gggCddddCf gggCddddCf gggCddddCf gggCddddCf
+''',
+'''
+CCCCCCCCCC CbbbbCdddC CbbbbCdddC CbbbbCdddC CbbbbCdddC CCCCCCCCCC gggCccccCf gggCccccCf gggCccccCf gggCccccCf
+CCCCCCCCCC bbbbbCdddd bbbbbCdddd bbbbbCdddd bbbbbCdddd CCCCCCCCCC gggCccccCf gggCccccCf gggCccccCf gggCccccCf
+CCCCCCCCCC bbbbbCdddd bbbbbCdddd bbbbbCdddd bbbbbCdddd CCCCCCCCCC gggCccccCf gggCccccCf gggCccccCf gggCccccCf
+CCCCCCCCCC bbbbbCdddd bbbbbCdddd bbbbbCdddd bbbbbCdddd CCCCCCCCCC CaaCaaaaCC CaaCaaaaCC CaaCaaaaCC CaaCaaaaCC
+CCCCCCCCCC bbbbbCdddd bbbbbCdddd bbbbbCdddd bbbbbCdddd CCCCCCCCCC aaaCaaaaCc aaaCaaaaCc aaaCaaaaCc aaaCaaaaCc
+CCCCCCCCCC CddddCfffC CddddCfffC CddddCfffC CddddCfffC CCCCCCCCCC aaaCaaaaCc aaaCaaaaCc aaaCaaaaCc aaaCaaaaCc
+CCCCCCCCCC dddddCffff dddddCffff dddddCffff dddddCffff CCCCCCCCCC aaaCaaaaCc aaaCaaaaCc aaaCaaaaCc aaaCaaaaCc
+CCCCCCCCCC dddddCffff dddddCffff dddddCffff dddddCffff CCCCCCCCCC aaaCaaaaCc aaaCaaaaCc aaaCaaaaCc aaaCaaaaCc
+CCCCCCCCCC dddddCffff dddddCffff dddddCffff dddddCffff CCCCCCCCCC CaaChhhhCC CaaChhhhCC CaaChhhhCC CaaChhhhCC
+CCCCCCCCCC dddddCffff dddddCffff dddddCffff dddddCffff CCCCCCCCCC aaaChhhhCb aaaChhhhCb aaaChhhhCb aaaChhhhCb
+''',
+'''
+CCCCCCCCCC CbbbbCfffC CbbbbCfffC CbbbbCfffC CbbbbCfffC CCCCCCCCCC fffCccccCd fffCccccCd fffCccccCd fffCccccCd
+CCCCCCCCCC bbbbbCffff bbbbbCffff bbbbbCffff bbbbbCffff CCCCCCCCCC fffCccccCd fffCccccCd fffCccccCd fffCccccCd
+CCCCCCCCCC bbbbbCffff bbbbbCffff bbbbbCffff bbbbbCffff CCCCCCCCCC fffCccccCd fffCccccCd fffCccccCd fffCccccCd
+CCCCCCCCCC bbbbbCffff bbbbbCffff bbbbbCffff bbbbbCffff CCCCCCCCCC CggCffffCC CggCffffCC CggCffffCC CggCffffCC
+CCCCCCCCCC bbbbbCffff bbbbbCffff bbbbbCffff bbbbbCffff CCCCCCCCCC gggCffffCh gggCffffCh gggCffffCh gggCffffCh
+CCCCCCCCCC CccccCaaaC CccccCaaaC CccccCaaaC CccccCaaaC CCCCCCCCCC gggCffffCh gggCffffCh gggCffffCh gggCffffCh
+CCCCCCCCCC cccccCaaaa cccccCaaaa cccccCaaaa cccccCaaaa CCCCCCCCCC gggCffffCh gggCffffCh gggCffffCh gggCffffCh
+CCCCCCCCCC cccccCaaaa cccccCaaaa cccccCaaaa cccccCaaaa CCCCCCCCCC gggCffffCh gggCffffCh gggCffffCh gggCffffCh
+CCCCCCCCCC cccccCaaaa cccccCaaaa cccccCaaaa cccccCaaaa CCCCCCCCCC ChhChhhhCC ChhChhhhCC ChhChhhhCC ChhChhhhCC
+CCCCCCCCCC cccccCaaaa cccccCaaaa cccccCaaaa cccccCaaaa CCCCCCCCCC hhhChhhhCa hhhChhhhCa hhhChhhhCa hhhChhhhCa
+''',
+]

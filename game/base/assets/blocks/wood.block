@@ -1,0 +1,55 @@
+[parts]
+wood = { material = "wood", shades = "abcdefgh" }
+
+[drawings]
+all = [
+# bottom                                                                                                  top
+'''
+.e...ee... .e...ee... .e...ee... .e...ee... .e...ee... .e...ee... .e...ee... .e...ee... .e...ee... .e...ee...
+..c..eeega .dcddeeega .dcddeeega .dcddeeega .dcddeeega .dcddeeega .dcddeeega .dcddeeega .dcddeeega ..c..eeega
+.a.aaee.ga .adaaeehga .adaaeehga .adaaeehga .adaaeehga .adaaeehga .adaaeehga .adaaeehga .adaaeehga .a.aaee.ga
+e.ccce..ee ebcccedhee ebcccedhee ebcccedhee ebcccedhee ebcccedhee ebcccedhee ebcccedhee ebcccedhee e.ccce..ee
+.a..ecaaa. .addecaaa. .addecaaa. .addecaaa. .addecaaa. .addecaaa. .addecaaa. .addecaaa. .addecaaa. .a..ecaaa.
+e.c..caea. ehcbbcaea. ehcbbcaea. ehcbbcaea. ehcbbcaea. ehcbbcaea. ehcbbcaea. ehcbbcaea. ehcbbcaea. e.c..caea.
+c.a....g.g cbabbbdgfg cbabbbdgfg cbabbbdgfg cbabbbdgfg cbabbbdgfg cbabbbdgfg cbabbbdgfg cbabbbdgfg c.a....g.g
+ca.c.gca.. cabchgcah. cabchgcah. cabchgcah. cabchgcah. cabchgcah. cabchgcah. cabchgcah. cabchgcah. ca.c.gca..
+.agc.g..ac .agcdgddac .agcdgddac .agcdgddac .agcdgddac .agcdgddac .agcdgddac .agcdgddac .agcdgddac .agc.g..ac
+.e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e..
+''',
+'''
+.ege.e.... .ege.e.... .ege.e.... .ege.e.... .ege.e.... .ege.e.... .ege.e.... .ege.e.... .ege.e.... .ege.e....
+ece..e.egc ecebfehegc ecebfehegc ecebfehegc ecebfehegc ecebfehegc ecebfehegc ecebfehegc ecebfehegc ece..e.egc
+g..cg.e.c. ghbcghedc. ghbcghedc. ghbcghedc. ghbcghedc. ghbcghedc. ghbcghedc. ghbcghedc. ghbcghedc. g..cg.e.c.
+gac....... gacfbhhbf. gacfbhhbf. gacfbhhbf. gacfbhhbf. gacfbhhbf. gacfbhhbf. gacfbhhbf. gacfbhhbf. gac.......
+.cgg...g.. .cggdfdgb. .cggdfdgb. .cggdfdgb. .cggdfdgb. .cggdfdgb. .cggdfdgb. .cggdfdgb. .cggdfdgb. .cgg...g..
+..aec.aaaa .daecbaaaa .daecbaaaa .daecbaaaa .daecbaaaa .daecbaaaa .daecbaaaa .daecbaaaa .daecbaaaa ..aec.aaaa
+g.g...cc.. gfghdbccf. gfghdbccf. gfghdbccf. gfghdbccf. gfghdbccf. gfghdbccf. gfghdbccf. gfghdbccf. g.g...cc..
+...aa....a .bdaahhhha .bdaahhhha .bdaahhhha .bdaahhhha .bdaahhhha .bdaahhhha .bdaahhhha .bdaahhhha ...aa....a
+g.ae.c..ee gbaebchdee gbaebchdee gbaebchdee gbaebchdee gbaebchdee gbaebchdee gbaebchdee gbaebchdee g.ae.c..ee
+.ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c
+''',
+'''
+.......c.a .......c.a .......c.a .......c.a .......c.a .......c.a .......c.a .......c.a .......c.a .......c.a
+g.c......e gbchfbbbbe gbchfbbbbe gbchfbbbbe gbchfbbbbe gbchfbbbbe gbchfbbbbe gbchfbbbbe gbchfbbbbe g.c......e
+.ac.eg.c.e .achegbcbe .achegbcbe .achegbcbe .achegbcbe .achegbcbe .achegbcbe .achegbcbe .achegbcbe .ac.eg.c.e
+aeg....age aegbhhbage aegbhhbage aegbhhbage aegbhhbage aegbhhbage aegbhhbage aegbhhbage aegbhhbage aeg....age
+.a.ca.c.e. .ahcadcbe. .ahcadcbe. .ahcadcbe. .ahcadcbe. .ahcadcbe. .ahcadcbe. .ahcadcbe. .ahcadcbe. .a.ca.c.e.
+..gea....c .hgeahfdbc .hgeahfdbc .hgeahfdbc .hgeahfdbc .hgeahfdbc .hgeahfdbc .hgeahfdbc .hgeahfdbc ..gea....c
+g..ea..ge. gbdeahhge. gbdeahhge. gbdeahhge. gbdeahhge. gbdeahhge. gbdeahhge. gbdeahhge. gbdeahhge. g..ea..ge.
+ega..c.c.. egabbcbcb. egabbcbcb. egabbcbcb. egabbcbcb. egabbcbcb. egabbcbcb. egabbcbcb. egabbcbcb. ega..c.c..
+a.ca..cecc afcahbcecc afcahbcecc afcahbcecc afcahbcecc afcahbcecc afcahbcecc afcahbcecc afcahbcecc a.ca..cecc
+....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g.
+''',
+'''
+.gece..ccg .gece..ccg .gece..ccg .gece..ccg .gece..ccg .gece..ccg .gece..ccg .gece..ccg .gece..ccg .gece..ccg
+e.aaa.a... ebaaabahb. ebaaabahb. ebaaabahb. ebaaabahb. ebaaabahb. ebaaabahb. ebaaabahb. ebaaabahb. e.aaa.a...
+.ca..a.g.c .cabbabgbc .cabbabgbc .cabbabgbc .cabbabgbc .cabbabgbc .cabbabgbc .cabbabgbc .cabbabgbc .ca..a.g.c
+a..c...c.a afdcdfbcda afdcdfbcda afdcdfbcda afdcdfbcda afdcdfbcda afdcdfbcda afdcdfbcda afdcdfbcda a..c...c.a
+..a.ee...c .haheebddc .haheebddc .haheebddc .haheebddc .haheebddc .haheebddc .haheebddc .haheebddc ..a.ee...c
+cg..gg.... cghhggfhd. cghhggfhd. cghhggfhd. cghhggfhd. cghhggfhd. cghhggfhd. cghhggfhd. cghhggfhd. cg..gg....
+...ggga.ae .dbgggafae .dbgggafae .dbgggafae .dbgggafae .dbgggafae .dbgggafae .dbgggafae .dbgggafae ...ggga.ae
+aca...c..c acabffcfdc acabffcfdc acabffcfdc acabffcfdc acabffcfdc acabffcfdc acabffcfdc acabffcfdc aca...c..c
+cce.c..a.. ccefcbdaf. ccefcbdaf. ccefcbdaf. ccefcbdaf. ccefcbdaf. ccefcbdaf. ccefcbdaf. ccefcbdaf. cce.c..a..
+....c...ea ....c...ea ....c...ea ....c...ea ....c...ea ....c...ea ....c...ea ....c...ea ....c...ea ....c...ea
+''',
+]

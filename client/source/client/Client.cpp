@@ -332,12 +332,9 @@ void Client::Handle(const net::Welcome& in_message)
 
 	for (const net::BlockKind& block : in_message.blocks)
 	{
-		const std::string patternPath = world::PatternPathOf(block.name);
-
-		if (patternPath.empty() || block.variants < 1 || block.variants > world::mostBlockVariants ||
+		if (block.variants < 1 || block.variants > world::mostBlockVariants ||
 			blockTypes.Add({
 				.name = block.name,
-				.patternPath = patternPath,
 				.variants = block.variants,
 				.isSolid = block.isSolid,
 				.hasRandomTurn = block.hasRandomTurn,

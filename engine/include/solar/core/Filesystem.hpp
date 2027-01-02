@@ -2,6 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "solar/core/Error.hpp"
 
@@ -27,6 +30,14 @@ struct Buffer;
 // noticing that anything in it has changed. Only to be compared with another from here, as it counts
 // from a different moment than GetModifiedTime. Resolved exactly as ReadFile resolves a path
 [[nodiscard]] Error GetNewestModifiedTime(const char* in_directory, int64_t& out_time);
+
+// The names of the files in a folder that end in in_extension, in order and without it.
+// Resolved exactly as ReadFile resolves a path.
+[[nodiscard]] Error ListFiles(
+	const char* in_directory,
+	std::string_view in_extension,
+	std::vector<std::string>& out_names
+);
 
 void FreeBuffer(Buffer& inout_buffer);
 

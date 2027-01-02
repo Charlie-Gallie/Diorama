@@ -1,6 +1,5 @@
 #include "world/BlockTypes.hpp"
 
-#include "core/PlainName.hpp"
 #include "solar/core/Log.hpp"
 
 #include <limits>
@@ -8,18 +7,6 @@
 
 namespace solar::world
 {
-std::string PatternPathOf(std::string_view in_name)
-{
-	const size_t middle = in_name.find(':');
-
-	if (middle == std::string_view::npos || IsPlainName(in_name.substr(0, middle)) == false || IsPlainName(in_name.substr(middle + 1)) == false)
-	{
-		return {};
-	}
-
-	return "game/" + std::string(in_name.substr(0, middle)) + "/assets/blocks/" + std::string(in_name.substr(middle + 1));
-}
-
 BlockTypes::BlockTypes()
 {
 	definitions.push_back({ .name = "air", .variants = 0, .isSolid = false });
