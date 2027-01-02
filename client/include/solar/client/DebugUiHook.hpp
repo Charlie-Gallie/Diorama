@@ -64,17 +64,6 @@ struct DebugUiContext
 	int sceneHeight = 0;
 	int instanceCount = 0;
 
-	// --- Test props ---
-
-	// The test model with the character and a Menger sponge beside it, for judging the look
-	bool* showTestProps = nullptr;
-
-	// An index into modelNames, applied by the engine on change
-	int* modelIndex = nullptr;
-
-	const char* const* modelNames = nullptr;
-	int modelCount = 0;
-
 	// --- Player ---
 
 	bool hasPlayer = false;

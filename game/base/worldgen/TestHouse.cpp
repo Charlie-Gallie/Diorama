@@ -12,7 +12,7 @@ using namespace solar;
 namespace
 {
 // In blocks. Everything below is measured from this corner, with the ground ending at 0
-constexpr int cornerX = -6;
+constexpr int cornerX = 354;
 constexpr int cornerZ = 24;
 
 constexpr int width = 42;

@@ -335,6 +335,14 @@ void WearThrough(const PartEffect& in_effect, const BlockAge& in_age, BlockSketc
 
 		if (depth > 0.0f)
 		{
+			// The drawing may have it just beneath, and then it is seen as it is drawn there.
+			const size_t beneath = IndexOf(glm::clamp(in_voxel, IVec3(1), IVec3(SIZE - 2)));
+
+			if (inout_sketch.parts[beneath] == in_effect.becomes)
+			{
+				inout_sketch.shades[index] = inout_sketch.shades[beneath];
+			}
+
 			inout_sketch.parts[index] = in_effect.becomes;
 		}
 		else if (depth > -LIP)

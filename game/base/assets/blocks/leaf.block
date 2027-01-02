@@ -1,6 +1,9 @@
 [parts]
 leaf = { material = "leaf", shades = "abcdefgh" }
 
+[options]
+type = { part = "leaf", family = "plant" }
+
 [drawings]
 all = [
 # bottom                                                                                                  top

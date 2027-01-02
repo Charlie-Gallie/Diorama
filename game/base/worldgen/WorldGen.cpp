@@ -1,7 +1,8 @@
+#include "Flats.hpp"
+#include "Garage.hpp"
 #include "Hash.hpp"
 #include "TestHouse.hpp"
 #include "Underground.hpp"
-#include "Village.hpp"
 #include "solar/Module.hpp"
 #include "solar/text/Format.hpp"
 #include "solar/world/World.hpp"
@@ -16,7 +17,7 @@
 using namespace solar;
 
 // The terrain: its shape and what it is made of. Anything standing on it is placed afterwards as blocks of
-// its own, by passes that know nothing of how the terrain came about. The village is the first of them,
+// its own, by passes that know nothing of how the terrain came about. The garage is the first of them,
 // and what is dug out below it the second
 namespace
 {
@@ -240,9 +241,9 @@ Column Shape(int64_t in_x, int64_t in_z, uint64_t in_seed)
 		height += outcrop * (ridged * ridged * 1.6f + 0.3f);
 	}
 
-	// Flat where the village stands and the player starts
-	const float distance = static_cast<float>(std::max(std::abs(in_x), std::abs(in_z))) / blocksPerMetre;
-	const float wildness = SmoothStep(village::flatRadius, village::flatRadius + 22.0f, distance);
+	const float distance =
+		DistanceToFlat(static_cast<float>(in_x) / blocksPerMetre, static_cast<float>(in_z) / blocksPerMetre);
+	const float wildness = SmoothStep(0.0f, 22.0f, distance);
 
 	Column column;
 	column.top = static_cast<int64_t>(std::floor(height * wildness * blocksPerMetre + 0.5f));
@@ -311,7 +312,7 @@ void OnInit()
 	rockDark = world::FindBlockType("base:rock_dark");
 	rockMoss = world::FindBlockType("base:rock_moss");
 
-	village::Initialize();
+	garage::Initialize();
 	underground::Initialize();
 	testhouse::Initialize();
 
@@ -358,7 +359,7 @@ void OnGenerateChunk(int64_t in_x, int64_t in_y, int64_t in_z)
 		}
 	}
 
-	village::Place({ in_x, in_y, in_z }, seed, blocks);
+	garage::Place({ in_x, in_y, in_z }, seed, blocks);
 	underground::Place({ in_x, in_y, in_z }, seed, blocks);
 	testhouse::Place({ in_x, in_y, in_z }, blocks);
 

@@ -20,11 +20,6 @@ struct DebugSettings
 	PostSettings post;
 	FollowCameraSettings follow;
 	ConsoleSettings console;
-
-	bool showTestProps = true;
-
-	// Which test model stands at the origin
-	int modelIndex = 1;
 };
 
 // One "name = value" line for each setting that differs from its default. The rest are left out, so

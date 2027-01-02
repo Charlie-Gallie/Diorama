@@ -321,10 +321,10 @@ bool IsKerb(int in_x, int in_z)
 	return isAround && in_z >= openFrom - 1 && (isOver == false || in_z == openFrom - 1);
 }
 
-// From the street to the top of the stair, over ground the village keeps level
+// Around the top of the stair, over ground that is kept level
 bool IsPath(int in_x, int in_z)
 {
-	return (in_x >= -26 && in_x < -21 && in_z >= -16 && in_z < stairTop + 7) || (in_x >= stairMinX && in_x < -21 && in_z >= stairTop && in_z < stairTop + 7);
+	return in_x >= stairMinX && in_x < stairMaxX && in_z >= stairTop && in_z < stairTop + 4;
 }
 }
 

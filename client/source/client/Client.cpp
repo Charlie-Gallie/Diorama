@@ -65,65 +65,6 @@ double Distance(const DVec3& in_a, const DVec3& in_b)
 // How often the settings are checked for having changed
 constexpr float settingsPollInterval = 0.5f;
 
-// What the scene loads. A .vox file says nothing about how big a voxel is, so every size here
-// comes from the code rather than from the data
-constexpr const char* characterPath = "game/base/assets/entities/character.vox";
-constexpr float characterVoxelSize = 1.0f / 40.0f;
-
-// Debug blocks of a known size, kept in the scene because a shape that is corners and
-// holes at several scales at once is where shading problems show up first.
-//
-// Uploaded once as a 1 m cube. One voxel per Menger cell means iteration 3 is 27 across
-// whatever it fills, so it is 27 voxels per metre here and 54 for the half-size one the sponge
-// module spawns
-constexpr const char* mengerPath = "game/base/assets/entities/menger.vox";
-constexpr float mengerVoxelSize = 1.0f / 27.0f;
-
-// The frame the player module puts round the block under the cursor
-constexpr const char* blockOutlinePath = "game/base/assets/entities/block_outline.vox";
-constexpr float blockOutlineVoxelSize = 1.0f / 40.0f;
-
-// Indices into the models LoadScene uploads
-enum SceneModel
-{
-	TEST_MODEL,
-	CHARACTER,
-	MENGER,
-	BLOCK_OUTLINE,
-
-	SCENE_MODEL_COUNT
-};
-
-// What an entity's model name means here. A stand-in for a model registry, which arrives once
-// packages carry their own assets
-struct NamedModel
-{
-	std::string_view name;
-	int model;
-
-	// Whether the cursor can select it, rather than whatever is behind it.
-	bool isSelectable = true;
-};
-
-constexpr NamedModel namedModels[] = {
-	{ "base:character", CHARACTER },
-	{ "base:menger", MENGER },
-	{ "base:block_outline", BLOCK_OUTLINE, false },
-};
-
-// Returns null if no loaded model has the name.
-const NamedModel* FindNamedModel(std::string_view in_name)
-{
-	const auto hasName = [in_name](const NamedModel& in_named)
-	{
-		return in_named.name == in_name;
-	};
-
-	const auto* const found = std::find_if(std::begin(namedModels), std::end(namedModels), hasName);
-
-	return found != std::end(namedModels) ? found : nullptr;
-}
-
 // Returns how far along a ray it enters the box of a model, or nothing if that is not within reach.
 // The distance is 0 if the ray starts inside.
 std::optional<double> TryIntersectModel(
@@ -176,16 +117,6 @@ constexpr float hotReloadInterval = 0.25f;
 constexpr std::chrono::milliseconds pingInterval{ 500 };
 
 constexpr int cameraPresetCount = 6;
-constexpr int modelCount = 2;
-
-constexpr const char* modelNames[modelCount] = { "Shapes", "Car" };
-
-// The test props, both at the world density
-constexpr const char* modelPaths[modelCount] = {
-	"game/base/assets/entities/shapes.vox",
-	"game/base/assets/entities/car.vox",
-};
-constexpr float testModelVoxelSize = 1.0f / 40.0f;
 
 // Presets are described by the vertical extent they frame, because that is what is actually
 // being chosen. The distance then falls out of it and the field of view. A narrow field of
@@ -245,9 +176,7 @@ Error Client::Initialize(const WindowOptions& in_window, DebugUiCallback in_debu
 		return error;
 	}
 
-	// Whatever the file says, only what this build has can be chosen
 	LoadDebugSettings(settings);
-	settings.modelIndex = glm::clamp(settings.modelIndex, 0, modelCount - 1);
 	savedSettings = WriteDebugSettings(settings);
 	lastSeenSettings = savedSettings;
 
@@ -272,10 +201,6 @@ Error Client::Initialize(const WindowOptions& in_window, DebugUiCallback in_debu
 	debugUi.post = &settings.post;
 	debugUi.resetSettings = &resetRequested;
 	debugUi.startBenchmark = &startBenchmarkRequested;
-	debugUi.showTestProps = &settings.showTestProps;
-	debugUi.modelIndex = &settings.modelIndex;
-	debugUi.modelNames = modelNames;
-	debugUi.modelCount = modelCount;
 	debugUi.regenerateTerrain = &regenerateRequested;
 
 	return Error::NONE;
@@ -287,12 +212,10 @@ Error Client::Join(const Server& in_server, net::Connection& inout_connection, n
 
 	// Loaded here rather than on the first frame, so a missing asset fails at startup with a
 	// clear message instead of giving us a black first frame
-	if (const Error error = LoadScene(); error != Error::NONE)
+	if (const Error error = models.Load(renderer); error != Error::NONE)
 	{
 		return error;
 	}
-
-	appliedModelIndex = settings.modelIndex;
 
 	debugUi.fakeConditions = &inout_conditions;
 
@@ -621,79 +544,6 @@ void Client::UpdateTerrain()
 	);
 }
 
-Error Client::LoadScene()
-{
-	const struct
-	{
-		const char* path;
-		float voxelSize;
-	} sources[SCENE_MODEL_COUNT] = {
-		{ modelPaths[settings.modelIndex], testModelVoxelSize },
-		{ characterPath, characterVoxelSize },
-		{ mengerPath, mengerVoxelSize },
-		{ blockOutlinePath, blockOutlineVoxelSize },
-	};
-
-	// Recorded before anything is read rather than after, so a file that fails to parse is not
-	// retried on every poll until it changes again
-	for (int index = 0; index < SCENE_MODEL_COUNT; ++index)
-	{
-		watched[index].path = sources[index].path;
-		watched[index].loadedTime = 0;
-
-		// A missing file is about to be reported by the import anyway
-		(void)filesystem::GetModifiedTime(sources[index].path, watched[index].loadedTime);
-
-		watched[index].lastSeenTime = watched[index].loadedTime;
-	}
-
-	watchedCount = SCENE_MODEL_COUNT;
-
-	// The grids have to outlive the upload, so they stay in scope until it has happened
-	voxel::VoxelGrid grids[SCENE_MODEL_COUNT];
-	voxel::Palette palettes[SCENE_MODEL_COUNT];
-	VoxelModel models[SCENE_MODEL_COUNT];
-
-	for (int index = 0; index < SCENE_MODEL_COUNT; ++index)
-	{
-		if (voxel::ImportVoxFile(sources[index].path, grids[index], palettes[index]) != Error::NONE)
-		{
-			SOLAR_LOG_ERR(CORE, "Failed to load {}", sources[index].path);
-			return Error::INVALID_DATA;
-		}
-
-		models[index].grid = &grids[index];
-		models[index].palette = &palettes[index];
-		models[index].voxelSize = sources[index].voxelSize;
-	}
-
-	const Error uploadError = renderer.SetVoxelModels(models, SCENE_MODEL_COUNT);
-
-	if (uploadError != Error::NONE)
-	{
-		return uploadError;
-	}
-
-	for (size_t index = 0; index < SCENE_MODEL_COUNT; ++index)
-	{
-		modelExtentsMeters[index] = Vec3(grids[index].size) * sources[index].voxelSize;
-	}
-
-	sceneInstanceCount = 0;
-
-	if (settings.showTestProps)
-	{
-		// The car park's test model, and a figure stood off the end of it for scale
-		sceneInstances[sceneInstanceCount++] = { .position = { 0.0f, 0.0f, 0.0f }, .yaw = glm::radians(5.0f), .model = TEST_MODEL };
-		sceneInstances[sceneInstanceCount++] = { .position = { -2.2f, 0.0f, -0.9f }, .yaw = glm::radians(20.0f), .model = CHARACTER };
-		sceneInstances[sceneInstanceCount++] = { .position = { 2.2f, 0.0f, -1.0f }, .model = MENGER };
-	}
-
-	appliedShowTestProps = settings.showTestProps;
-
-	return Error::NONE;
-}
-
 void Client::StartBenchmark(bool in_quitAfter)
 {
 	settingsBeforeBenchmark = settings;
@@ -987,7 +837,6 @@ void Client::Draw(float in_deltaTime, float in_alpha)
 
 	UpdateCutaway(in_deltaTime, in_alpha);
 	UpdateCursor();
-	UpdateSelection();
 	UpdateHotReload(in_deltaTime);
 	BuildInstances(in_alpha);
 	UpdateReadouts();
@@ -1010,7 +859,7 @@ void Client::Draw(float in_deltaTime, float in_alpha)
 
 void Client::BuildInstances(float in_alpha)
 {
-	instances.assign(sceneInstances, sceneInstances + sceneInstanceCount);
+	instances.clear();
 
 	const auto hide = [&](VoxelInstance& inout_instance, const DVec3& in_position)
 	{
@@ -1020,19 +869,14 @@ void Client::BuildInstances(float in_alpha)
 		inout_instance.fade = cutaway.GetFade(in_position);
 	};
 
-	for (VoxelInstance& instance : instances)
-	{
-		hide(instance, { instance.position.x, instance.position.y, instance.position.z });
-	}
-
 	const world::Entity controlled = GetPlayer();
 
 	world.entities.ForEachDrawn(in_alpha, [&](world::Entity in_entity, const world::Transform& in_transform, world::ModelId in_model)
 	{
 		const std::string_view name = world.entities.GetModelName(in_model);
-		const NamedModel* const named = FindNamedModel(name);
+		const int model = models.Find(name);
 
-		if (named == nullptr)
+		if (model < 0)
 		{
 			if (std::find(unknownModels.begin(), unknownModels.end(), in_model) == unknownModels.end())
 			{
@@ -1055,7 +899,7 @@ void Client::BuildInstances(float in_alpha)
 			),
 			.yaw = in_transform.rotation.GetYaw(),
 			.scale = in_transform.scale,
-			.model = named->model,
+			.model = model,
 			.isInRoom = isPlayer,
 			.showsThrough = isPlayer,
 		});
@@ -1353,9 +1197,9 @@ world::Entity Client::FindEntityAt(Vec2 in_position, double in_reachMeters) cons
 								world::ModelId in_model
 							)
 	{
-		const NamedModel* const named = FindNamedModel(world.entities.GetModelName(in_model));
+		const int model = models.Find(world.entities.GetModelName(in_model));
 
-		if (named == nullptr || named->isSelectable == false || in_entity == GetPlayer())
+		if (model < 0 || models.Get(model).isSelectable == false || in_entity == GetPlayer())
 		{
 			return;
 		}
@@ -1365,7 +1209,7 @@ world::Entity Client::FindEntityAt(Vec2 in_position, double in_reachMeters) cons
 			return;
 		}
 
-		const Vec3 extent = modelExtentsMeters[static_cast<size_t>(named->model)] * in_transform.scale;
+		const Vec3 extent = models.Get(model).extentMeters * in_transform.scale;
 		const std::optional<double> meters =
 			TryIntersectModel(origin, *direction, in_transform, extent, nearestMeters);
 
@@ -1495,46 +1339,8 @@ void Client::UpdateHotReload(float in_deltaTime)
 
 	sinceLastPoll = 0.0f;
 
-	ReloadChangedModels();
+	models.ReloadChanged(renderer);
 	ReloadChangedBlocks();
-}
-
-void Client::ReloadChangedModels()
-{
-	bool changed = false;
-
-	for (int index = 0; index < watchedCount; ++index)
-	{
-		WatchedModel& model = watched[index];
-
-		int64_t time = 0;
-
-		if (filesystem::GetModifiedTime(model.path, time) != Error::NONE)
-		{
-			continue;
-		}
-
-		// Reloaded only once a changed file has stopped changing. A save is not atomic, so
-		// acting on the first poll that notices one risks reading a half written file
-		if (time != model.loadedTime && time == model.lastSeenTime)
-		{
-			changed = true;
-		}
-
-		model.lastSeenTime = time;
-	}
-
-	if (changed == false)
-	{
-		return;
-	}
-
-	SOLAR_LOG_INFO(CORE, "A model changed on disk, reloading the scene");
-
-	// LoadScene rewrites the watch list before it reads anything, so a file that fails to
-	// parse is reported once and then left alone until it is saved again. Nothing is uploaded
-	// unless every model imported, so a bad save leaves the scene exactly as it was
-	(void)LoadScene();
 }
 
 void Client::ReloadChangedBlocks()
@@ -1574,28 +1380,5 @@ void Client::ReloadChangedBlocks()
 	}
 
 	SOLAR_LOG_INFO(CORE, "Updated the blocks from their files");
-}
-
-void Client::UpdateSelection()
-{
-	settings.modelIndex = glm::clamp(settings.modelIndex, 0, modelCount - 1);
-
-	const bool modelChanged = settings.modelIndex != appliedModelIndex;
-	const bool shownChanged = settings.showTestProps != appliedShowTestProps;
-
-	if (modelChanged == false && shownChanged == false)
-	{
-		return;
-	}
-
-	if (LoadScene() == Error::NONE)
-	{
-		appliedModelIndex = settings.modelIndex;
-	}
-	else
-	{
-		settings.modelIndex = appliedModelIndex;
-		settings.showTestProps = appliedShowTestProps;
-	}
 }
 }

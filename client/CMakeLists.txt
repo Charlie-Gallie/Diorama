@@ -8,6 +8,7 @@ add_library(solar_client STATIC
 	"source/client/Console.cpp"
 	"source/client/DebugSettings.cpp"
 	"source/client/DevScript.cpp"
+	"source/client/ModelFiles.cpp"
 	"source/client/RunClient.cpp"
 	"source/cutaway/BlockFader.cpp"
 	"source/cutaway/BuildingCuts.cpp"

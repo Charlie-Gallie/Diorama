@@ -42,6 +42,7 @@ struct BlockPart
 	size_t shadeCount = 0;
 
 	// The part that shows where this one has worn through, or -1.
+	// It is shaded as it is drawn a voxel further in, if it is there.
 	int under = -1;
 };
 

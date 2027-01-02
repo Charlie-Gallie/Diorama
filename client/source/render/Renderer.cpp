@@ -2231,11 +2231,11 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 	IVec3 atlasSize = { 0, 0, 0 };
 	IVec3 coarseAtlasSize = { 0, 0, 0 };
 
-	// One palette serves the whole scene, so each colour a model actually uses is given its own
-	// slot in it and the voxel data is remapped to match as it uploads. Counting only the used
-	// colours matters because an artist can pick them from anywhere in a model's 256
+	// One palette serves the whole scene, so each color that any model uses is given a slot in it and the voxel
+	// data is remapped to match as it uploads. Counting only the used colors matters because an artist can pick
+	// them from anywhere in a model's 256
 	std::vector<std::array<uint8_t, voxel::paletteSize>> paletteRemaps(in_count);
-	int paletteUsed = 0;
+	std::vector<Vec4> usedColors;
 
 	// Everything is built into locals and only swapped in once nothing else can fail, so a bad
 	// reload leaves the scene that is already running exactly as it was
@@ -2269,9 +2269,19 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 		// Slots past the end wrap, but the scene is rejected below before any of them is used
 		for (size_t material = 1; material < voxel::paletteSize; ++material)
 		{
-			if (materialUsed[material])
+			if (materialUsed[material] == false)
 			{
-				paletteRemaps[index][material] = static_cast<uint8_t>(++paletteUsed);
+				continue;
+			}
+
+			const Vec4& color = model.palette->colours[material];
+			const auto known = std::find(usedColors.begin(), usedColors.end(), color);
+
+			paletteRemaps[index][material] = static_cast<uint8_t>(known - usedColors.begin() + 1);
+
+			if (known == usedColors.end())
+			{
+				usedColors.push_back(color);
 			}
 		}
 
@@ -2293,6 +2303,8 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 		coarseAtlasSize.y = SDL_max(coarseAtlasSize.y, coarseSize.y);
 		coarseAtlasSize.z += coarseSize.z;
 	}
+
+	const int paletteUsed = static_cast<int>(usedColors.size());
 
 	// Index 0 stays air, so only the rest are available to share out
 	if (paletteUsed >= static_cast<int>(voxel::paletteSize))
@@ -2338,6 +2350,7 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 	}
 
 	voxel::Palette palette{};
+	std::copy(usedColors.begin(), usedColors.end(), palette.colours.begin() + 1);
 
 	// Released on the way out of this function, after the submit. SDL keeps each one alive until
 	// its copy completes
@@ -2357,14 +2370,6 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 		const voxel::VoxelGrid& grid = *model.grid;
 		const LoadedModel& loaded = layout[index];
 		const std::array<uint8_t, voxel::paletteSize>& remap = paletteRemaps[index];
-
-		for (size_t entry = 1; entry < voxel::paletteSize; ++entry)
-		{
-			if (remap[entry] != 0)
-			{
-				palette.colours[remap[entry]] = model.palette->colours[entry];
-			}
-		}
 
 		// Both built in one pass: the materials remapped into the shared palette, and a cell
 		// marked for every voxel that turns out to be solid. Air leaves each alone, so the

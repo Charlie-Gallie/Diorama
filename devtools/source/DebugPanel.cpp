@@ -702,19 +702,6 @@ void DrawResetAll(bool& out_requested)
 
 // --- World ---
 
-void DrawRadioRow(const char* const* in_names, int in_count, int* inout_index)
-{
-	for (int index = 0; index < in_count; ++index)
-	{
-		if (index != 0)
-		{
-			ImGui::SameLine();
-		}
-
-		ImGui::RadioButton(in_names[index], inout_index, index);
-	}
-}
-
 void DrawWorldTab(DebugUiContext& inout_context)
 {
 	ImGui::SeparatorText("Terrain");
@@ -771,20 +758,6 @@ void DrawWorldTab(DebugUiContext& inout_context)
 		}
 
 		ImGui::EndTable();
-	}
-
-	ImGui::SeparatorText("Test props");
-
-	if (inout_context.showTestProps != nullptr)
-	{
-		ImGui::Checkbox("Show test props", inout_context.showTestProps);
-	}
-
-	if (inout_context.modelIndex != nullptr && inout_context.modelNames != nullptr)
-	{
-		ImGui::TextUnformatted("Model");
-		ImGui::SameLine(110.0f);
-		DrawRadioRow(inout_context.modelNames, inout_context.modelCount, inout_context.modelIndex);
 	}
 }
 

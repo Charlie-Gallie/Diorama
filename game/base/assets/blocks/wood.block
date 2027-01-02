@@ -1,12 +1,15 @@
 # Nobody paints a log.
-limits = [ { when = { style = "log" }, only = { paint = "none" } } ]
+limits = [
+	{ when = { style = "log" }, only = { paint = "none" } },
+	{ when = { style = "trunk" }, only = { paint = "none" } },
+]
 
 [parts]
 wood = { material = "oak", shades = "abcdefgh" }
 
 [options]
 type = { part = "wood", family = "wood" }
-style = { drawings = ["planks", "upright", "log", "beam", "parquet", "panel", "shingles"] }
+style = { drawings = ["planks", "upright", "log", "beam", "parquet", "panel", "shingles", "trunk"] }
 
 [drawings]
 planks = [
@@ -370,5 +373,57 @@ ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ...
 ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff .......... ..........
 ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ..........
 bbaddddbee bbaddddbee bbaddddbee bbaddddbee bbaddddbee bbaddddbee bbaddddbee bbaddddbee bbaddddbee bbaddddbee
+''',
+]
+
+trunk = [
+# bottom                                                                                                  top
+'''
+bbcccccccc bbcccccccc bbcccccccc bbcccccccc bbcccccccc bbcccdcccc bbcccdcccc bbcccdcccc bbcccdcccc bbcccdcccc
+bbcccccccc bbcccccccc bbcccccccc bbcccccccc bbcccccccc bbcccddccc bbcccddccc bbcccddccc bbcccddccc bbcccddccc
+ccccddcccd ccccddcccd ccccddcccd ccccddcccd ccccddcccd bcccddcccc bcccddcccc bcccddcccc bcccddcccc bcccddcccc
+ccccddccdc ccccddccdc ccccddccdc ccccddccdc ccccddccdc ccccddccdc ccccddccdc ccccddccdc ccccddccdc ccccddccdc
+bcccddcbbb bcccddcbbb bcccddcbbb bcccddcbbb bcccddcbbb ccccccdccb ccccccdccb ccccccdccb ccccccdccb ccccccdccb
+cbcdddcbbb cbcdddcbbb cbcdddcbbb cbcdddcbbb cbcdddcbbb ccccccddbb ccccccddbb ccccccddbb ccccccddbb ccccccddbb
+ccddccccdd ccddccccdd ccddccccdd ccddccccdd ccddccccdd ccddccddcc ccddccddcc ccddccddcc ccddccddcc ccddccddcc
+ccddccbced ccddccbced ccddccbced ccddccbced ccddccbced bcddccccdc bcddccccdc bcddccccdc bcddccccdc bcddccccdc
+dceecdccbb dceecdccbb dceecdccbb dceecdccbb dceecdccbb edeecdbbbc edeecdbbbc edeecdbbbc edeecdbbbc edeecdbbbc
+cdeedcccbb cdeedcccbb cdeedcccbb cdeedcccbb cdeedcccbb deeedcbbbb deeedcbbbb deeedcbbbb deeedcbbbb deeedcbbbb
+''',
+'''
+ccdcddbcdd ccdcddbcdd ccdcddbcdd ccdcddbcdd ccdcddbcdd ccccccbbdd ccccccbbdd ccccccbbdd ccccccbbdd ccccccbbdd
+ccdddccbdd ccdddccbdd ccdddccbdd ccdddccbdd ccdddccbdd cccccbcbdd cccccbcbdd cccccbcbdd cccccbcbdd cccccbcbdd
+ccccccccdd ccccccccdd ccccccccdd ccccccccdd ccccccccdd ccdcddccdd ccdcddccdd ccdcddccdd ccdcddccdd ccdcddccdd
+ccddddccdd ccddddccdd ccddddccdd ccddddccdd ccddddccdd ccddddccdd ccddddccdd ccddddccdd ccddddccdd ccddddccdd
+cccccdccdd cccccdccdd cccccdccdd cccccdccdd cccccdccdd ccbbccdccc ccbbccdccc ccbbccdccc ccbbccdccc ccbbccdccc
+cccccdccdd cccccdccdd cccccdccdd cccccdccdd cccccdccdd cccbcdcdcc cccbcdcdcc cccbcdcdcc cccbcdcdcc cccbcdcdcc
+ccccddcddd ccccddcddd ccccddcddd ccccddcddd ccccddcddd ccddccddee ccddccddee ccddccddee ccddccddee ccddccddee
+ccccdddddd ccccdddddd ccccdddddd ccccdddddd ccccdddddd ccdddcddee ccdddcddee ccdddcddee ccdddcddee ccdddcddee
+bbcdbbccbb bbcdbbccbb bbcdbbccbb bbcdbbccbb bbcdbbccbb bbccccbbbb bbccccbbbb bbccccbbbb bbccccbbbb bbccccbbbb
+bbdcbbbcbb bbdcbbbcbb bbdcbbbcbb bbdcbbbcbb bbdcbbbcbb bbccccbbbb bbccccbbbb bbccccbbbb bbccccbbbb bbccccbbbb
+''',
+'''
+bceedddddd bceedddddd bceedddddd bceedddddd bceedddddd bcddeddddd bcddeddddd bcddeddddd bcddeddddd bcddeddddd
+bceedddddd bceedddddd bceedddddd bceedddddd bceedddddd bcddedddde bcddedddde bcddedddde bcddedddde bcddedddde
+ddeeccccee ddeeccccee ddeeccccee ddeeccccee ddeeccccee cceddddddd cceddddddd cceddddddd cceddddddd cceddddddd
+ddeedcccee ddeedcccee ddeedcccee ddeedcccee ddeedcccee cceeedccdd cceeedccdd cceeedccdd cceeedccdd cceeedccdd
+bbccddddcc bbccddddcc bbccddddcc bbccddddcc bbccddddcc bbcbedcccc bbcbedcccc bbcbedcccc bbcbedcccc bbcbedcccc
+bbccdedccc bbccdedccc bbccdedccc bbccdedccc bbccdedccc bbcceecbcb bbcceecbcb bbcceecbcb bbcceecbcb bbcceecbcb
+dcdddddddd dcdddddddd dcdddddddd dcdddddddd dcdddddddd cceecdddcc cceecdddcc cceecdddcc cceecdddcc cceecdddcc
+dddddddddd dddddddddd dddddddddd dddddddddd dddddddddd cceedcddcc cceedcddcc cceedcddcc cceedcddcc cceedcddcc
+ddccccbbcc ddccccbbcc ddccccbbcc ddccccbbcc ddccccbbcc ddcbcccccc ddcbcccccc ddcbcccccc ddcbcccccc ddcbcccccc
+ddccccbbcc ddccccbbcc ddccccbbcc ddccccbbcc ddccccbbcc ddbccccccc ddbccccccc ddbccccccc ddbccccccc ddbccccccc
+''',
+'''
+bcddccdcbc bcddccdcbc bcddccdcbc bcddccdcbc bcddccdcbc ccddbbdccc ccddbbdccc ccddbbdccc ccddbbdccc ccddbbdccc
+cbddcccdbb cbddcccdbb cbddcccdbb cbddcccdbb cbddcccdbb dcddbbddcc dcddbbddcc dcddbbddcc dcddbbddcc dcddbbddcc
+dddcbbccdd dddcbbccdd dddcbbccdd dddcbbccdd dddcbbccdd ddcbccdcdd ddcbccdcdd ddcbccdcdd ddcbccdcdd ddcbccdcdd
+ddccbbdddd ddccbbdddd ddccbbdddd ddccbbdddd ddccbbdddd ddbbccdddd ddbbccdddd ddbbccdddd ddbbccdddd ddbbccdddd
+bbbbddcccc bbbbddcccc bbbbddcccc bbbbddcccc bbbbddcccc bcccccbcdd bcccccbcdd bcccccbcdd bcccccbcdd bcccccbcdd
+bbbcddcccd bbbcddcccd bbbcddcccd bbbcddcccd bbbcddcccd bccccdcbdd bccccdcbdd bccccdcbdd bccccdcbdd bccccdcbdd
+ccedcccccc ccedcccccc ccedcccccc ccedcccccc ccedcccccc ccddcccccc ccddcccccc ccddcccccc ccddcccccc ccddcccccc
+dddecbddcc dddecbddcc dddecbddcc dddecbddcc dddecbddcc ddddcbcccc ddddcbcccc ddddcbcccc ddddcbcccc ddddcbcccc
+ccccccccbc ccccccccbc ccccccccbc ccccccccbc ccccccccbc cccccccccc cccccccccc cccccccccc cccccccccc cccccccccc
+cccccccccc cccccccccc cccccccccc cccccccccc cccccccccc ccccdccccc ccccdccccc ccccdccccc ccccdccccc ccccdccccc
 ''',
 ]

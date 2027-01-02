@@ -1,9 +1,11 @@
+# An edge has the joint of a larger slab along +z, and a corner along +x as well.
+
 [parts]
 stone = { material = "granite", shades = "abcdefgh" }
 
 [options]
 type = { part = "stone", family = "stone" }
-cut = { drawings = ["cobble", "bricks", "small_bricks", "tiles", "smooth"] }
+cut = { drawings = ["cobble", "bricks", "small_bricks", "tiles", "smooth", "edge", "corner"] }
 
 [drawings]
 cobble = [
@@ -263,5 +265,109 @@ eeeeeeedee eeeedeeedf fefeeeefff efffeffefe dedeeeeeee ddeeeeeeee eeeeeedeee eee
 eeeeededee eeeeeeedef feeeeefffe feeeeeeffe edeeeeeeee eeeeeeeeee eeeeeeddee eeeeeeeeee eeeeeeedee eeeeeedeee
 eeeeeeeede eeeeeeedef eefeeeeefe eeeeeeeeee dedeeedeee deeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeedde eeeeeeeede
 eeeeeeeeee eeeeeeeeee ffeffeffee eeefeefffe eeeefeeeee eeeefeeeee eefeeeeeee effeeeeeee eefffeeeee feeeeeeeee
+''',
+]
+
+edge = [
+# bottom                                                                                                  top
+'''
+eeeeedeffe eeeeeeeeee eeeedeeeee eeededeeee ffeeeeeeed eefeeeeeee eeeeeeeeee eeeeeeeeee eeedeeeeee fefeeeeeee
+eeedeeefee eeedeeeefe eeeeedeeee eeeeedeeee ffeeeeeeee fffeeeeeee eeeeeeeeee eeeeeeeeee efeedeeeee feeeedeeee
+eeeeedeefe eeeedefeee eeededeeee deeeeeeeee effeeeeeee fffeeeeeee eeeeeedeee eeeeeeeeee feeedeeeee fffeeeeeee
+eeeeeeeeee eeeeeeeeef eeeeeeeeee eeeeeeeeee eeeeeeeefe eeeeeeeefe eeeeffeeef eeefffeeee eeeeeeeeee eeeeeeeeee
+eeeeeeeeef eeeeeeeeee eeeeeefeee eeeeeeeeee eeeeeefeee eeeeeeefee eeefefeeee eeefefeeef eeeeeeeeee eeeeeeefee
+eeeeeeeeee edeeeeeeef efeeeeeeee eeeeeeeefe eeeeeefffe eeeeeeeffe eeeffeeeee eeefeeeeef eeeeeeefee eeeeeeefee
+eeefeffffe ffeefeefee eeeeeeeeee dedeeeeeee ddeeeefeee eeeeeefeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeede
+eeefeefeee efeffeffee eeeeeeeeee edeeeeeeee dedeeeeeee edeeeeeeee edeeeeeeee eeeeeeeeee eeeeeedeee eeeeeeeeee
+dedeeeeeee deeeeeeeee ddddddddde dddddddddd dddeddeeee ddddddedde ddddddeeee ddddddeded dddddddddd dddddddddd
+bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb ..........
+''',
+'''
+eeedeeeeee eeeeeeeeee feeeeededd eeeeeeedde eeeeeeeeef eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee
+eeeeedeeef eeeeeeeeef eeefefedee fefeeeeeee eeeeeeeeef eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee
+eeeeeeeeef eeeedeeeee eeefeeedee effeffeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee
+dddeeeefee eeeeeeefed eeeeeeeeee eeeeeeeeee deeeeeeeed eeeeeeeeee eeeefeeffe eeeeeeeeee eeeeeeeeee eeeeefeeef
+ddeeeeefed eddeeeeefd eeeeeeeeed eeeeeeeeee dddeeeeeed eeeeeeeeee eeefeeeeee eeeefefeee eeefeeeeef eeefefeeee
+eeedeefefe deeeeeeffe eeeeeeeeee eeeeeeeeee eedeeeeeed eeeeeeeeee eeeeeeefee eeefffeeee eeeffeeeee eeefeeeeee
+eeeeeefffe eeeeeeffee eeefefeeee eeefffeeee eeeeeeeeed eeedeeeeed fefeeefefe effeeeeeee eeeeeeeeee eeeeeeeeee
+eeeeeefeee eeeeeeffee eeeeffeeee eeeffeeeee eeeeedeeed eeeeeeeeee eefeeeffed feeeeeeefe eeeeeeeeee eeeeeeeeee
+ddddddeeed dddeedeeed dedeeedddd dddeeedddd ddddddeded ddeddddeed eeedddeeed eeedddeeed dddddddddd eddddddddd
+bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb ..........
+''',
+'''
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeef eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeefe eeeeeeeffe
+eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee feeeeeeeee eeeeeefeee eeeeeefeee
+eeeeeeeeef eeeeeeeeef eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee feeeeeeeee efeeeeeeee edeeeefffe eeeeeefefe
+edeeffeeee eeeeeeeeee eeeffeeeee eeeeeeeeee edeeeeffee edeeeefeee eedddeeeee eeeddeeeee edeeeeffee eeeeeeeffd
+eeeeeeeeef eeeeeeeeee eeeeeeeeee eeeefeeeee eedefeeefe edeeeeeeee eedeeeeeee eeeedeeeee eedeeefffe eeeeeefefe
+eedeeeeeee deefeeeeee eeeeeeeeee eeefeeeeee eeeeeeeeee edeeeefeee eeedeeeeee eeeedeeeee dedeeeeefe eeeeeefefe
+eeeeeeeeee eeefefeeee eeeeeefefe eeeeeeffee eeedeedeee eeeeeeeeee feeeeeeeff eeeeeeeeee eeeffeedee eeefefeeef
+eeeeffeeee eeeffeeeee eeeeeefeee eeeeeeffee eeeeeeeeee eeeeddeeee feeeeeeeee eeeeeeeeee efeeefeede eeefffeeee
+eddeeeeedd dddeeeeded ddddddeeed ddddddeeed ddddddddde ddddddddde edeeddedee eeededeede eedeeeddde edeeeeddde
+bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb ..........
+''',
+'''
+eeeeefeeee eeefeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee ededeeeeee eeefefeeee eeefeeeeee eeefefeeee eeefeeeeee
+eeefffeeee eeefeeeeee eeeeeeeeee eeeeeeeeee deeeeeeeee eeeedeeeee eeeeeeeeee eeeeffeeee eeefefeeee eeeeffeeee
+eeeeefeeee eeefeeeeee eeeeeeeeee eeeeeeeeee eedeeeeeee eeeeeeeeee eeeffeeeee eeefeeeeee eeeeeeeeee eeeeeeeeee
+eefddeeefe feeeeefefe eeeeeeedee eeeeeeeede eefeeeffed fefeeefffe eeeeffefee eeeefffefe eeeeeeeeee eeeeeeeeee
+eeeeeefefe eefedeffee eeeeeeeeee eeeeeeeede eeeeeeeefe eefeeefeee eeefefeefe eeeffeeefe eeeeeeeeee eeeeeeeeee
+eeeeeeeffe eeeedefffe eeeeeeeeee eeeeeeeeee fffeeeefee eeeeeeeffe eeeeefeffe eeefeeeefe eeeeeeeeee eeeeeeeeee
+eeeeeeedee eeeedeeedf fefeeeefff efffeffefe dedeeeeeee ddeeeeeeee eeeeeedeee eeeeeeedde eeeeeeeede eeeeeedeee
+eeeeededee eeeeeeedef feeeeefffe feeeeeeffe edeeeeeeee eeeeeeeeee eeeeeeddee eeeeeeeeee eeeeeeedee eeeeeedeee
+ddddddddde ddddddddde eeeeeeeeee eeeeedeeee dddededddd dddddddddd dddddddddd edddddddde ddddeedddd dddeeedddd
+bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb ..........
+''',
+]
+
+corner = [
+# bottom                                                                                                  top
+'''
+eeeeedefeb eeeeeeeeeb eeeedeeedb eeededeedb ffeeeeeedb eefeeeeeeb eeeeeeeedb eeeeeeeedb eeedeeeedb fefeeeeed.
+eeedeeefeb eeedeeeeeb eeeeedeedb eeeeedeedb ffeeeeeeeb fffeeeeedb eeeeeeeedb eeeeeeeedb efeedeeedb feeeedeed.
+eeeeedeeeb eeeedefeeb eeededeedb deeeeeeedb effeeeeedb fffeeeeedb eeeeeededb eeeeeeeedb feeedeeedb fffeeeeed.
+eeeeeeeedb eeeeeeeeeb eeeeeeeeeb eeeeeeeeeb eeeeeeeeeb eeeeeeeeeb eeeeffeedb eeefffeedb eeeeeeeeeb eeeeeeeed.
+eeeeeeeeeb eeeeeeeedb eeeeeefeeb eeeeeeeeeb eeeeeefeeb eeeeeeefeb eeefefeedb eeefefeedb eeeeeeeedb eeeeeeefd.
+eeeeeeeeeb edeeeeeeeb efeeeeeeeb eeeeeeeeeb eeeeeeffeb eeeeeeefeb eeeffeeedb eeefeeeedb eeeeeeefeb eeeeeeefe.
+eeefefffeb ffeefeefeb eeeeeeeedb dedeeeeedb ddeeeefedb eeeeeefeeb eeeeeeeeeb eeeeeeeeeb eeeeeeeedb eeeeeeeed.
+eeefeefedb efeffeffeb eeeeeeeedb edeeeeeedb dedeeeeeeb edeeeeeeeb edeeeeeedb eeeeeeeeeb eeeeeededb eeeeeeeed.
+dedeeeeeeb deeeeeeeeb dddddddddb dddddddddb dddeddeeeb ddddddeddb ddddddeeeb ddddddedeb dddddddddb ddddddddd.
+bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb ..........
+''',
+'''
+eeedeeeeeb eeeeeeeedb feeeeededb eeeeeeeddb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeeeb eeeeeeeed.
+eeeeedeeeb eeeeeeeeeb eeefefeddb fefeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeed.
+eeeeeeeeeb eeeedeeeeb eeefeeeddb effeffeedb eeeeeeeeeb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeed.
+dddeeeefeb eeeeeeefeb eeeeeeeedb eeeeeeeedb deeeeeeedb eeeeeeeeeb eeeefeefeb eeeeeeeedb eeeeeeeedb eeeeefeed.
+ddeeeeefeb eddeeeeeeb eeeeeeeedb eeeeeeeedb dddeeeeedb eeeeeeeedb eeefeeeeeb eeeefefeeb eeefeeeedb eeefefeed.
+eeedeefeeb deeeeeefeb eeeeeeeedb eeeeeeeedb eedeeeeedb eeeeeeeedb eeeeeeefdb eeefffeeeb eeeffeeedb eeefeeeed.
+eeeeeeffeb eeeeeeffeb eeefefeedb eeefffeedb eeeeeeeedb eeedeeeeeb fefeeefeeb effeeeeeeb eeeeeeeedb eeeeeeeed.
+eeeeeefeeb eeeeeeffeb eeeeffeedb eeeffeeedb eeeeedeeeb eeeeeeeedb eefeeeffeb feeeeeeeeb eeeeeeeedb eeeeeeeed.
+ddddddeeeb dddeedeeeb dedeeedddb dddeeedddb ddddddedeb ddeddddeeb eeedddeeeb eeedddeeeb dddddddddb edddddddd.
+bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb ..........
+''',
+'''
+eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeeeb eeeeeeefe.
+eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeedb feeeeeeedb eeeeeefeeb eeeeeefee.
+eeeeeeeedb eeeeeeeedb eeeeeeeeeb eeeeeeeedb eeeeeeeedb eeeeeeeedb feeeeeeedb efeeeeeedb edeeeeffeb eeeeeefee.
+edeeffeedb eeeeeeeedb eeeffeeedb eeeeeeeedb edeeeeffeb edeeeefeeb eedddeeedb eeeddeeeeb edeeeeffeb eeeeeeefe.
+eeeeeeeedb eeeeeeeedb eeeeeeeedb eeeefeeedb eedefeeeeb edeeeeeeeb eedeeeeedb eeeedeeeeb eedeeeffeb eeeeeefee.
+eedeeeeedb deefeeeedb eeeeeeeedb eeefeeeedb eeeeeeeeeb edeeeefeeb eeedeeeeeb eeeedeeedb dedeeeeeeb eeeeeefee.
+eeeeeeeedb eeefefeeeb eeeeeefeeb eeeeeeffeb eeedeededb eeeeeeeedb feeeeeeeeb eeeeeeeeeb eeeffeeddb eeefefeed.
+eeeeffeeeb eeeffeeedb eeeeeefeeb eeeeeeffeb eeeeeeeedb eeeeddeedb feeeeeeeeb eeeeeeeedb efeeefeedb eeefffeed.
+eddeeeeedb dddeeeedeb ddddddeeeb ddddddeeeb dddddddddb dddddddddb edeeddedeb eeededeedb eedeeedddb edeeeeddd.
+bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb ..........
+''',
+'''
+eeeeefeeeb eeefeeeedb eeeeeeeedb eeeeeeeedb eeeeeeeeeb ededeeeeeb eeefefeedb eeefeeeeeb eeefefeedb eeefeeeed.
+eeefffeedb eeefeeeedb eeeeeeeedb eeeeeeeedb deeeeeeeeb eeeedeeeeb eeeeeeeedb eeeeffeedb eeefefeedb eeeeffeed.
+eeeeefeedb eeefeeeedb eeeeeeeedb eeeeeeeedb eedeeeeedb eeeeeeeeeb eeeffeeeeb eeefeeeedb eeeeeeeedb eeeeeeeed.
+eefddeeeeb feeeeefeeb eeeeeeeddb eeeeeeeedb eefeeeffdb fefeeeffeb eeeeffefeb eeeefffeeb eeeeeeeeeb eeeeeeeee.
+eeeeeefeeb eefedeffeb eeeeeeeedb eeeeeeeedb eeeeeeeeeb eefeeefeeb eeefefeeeb eeeffeeeeb eeeeeeeedb eeeeeeeed.
+eeeeeeefeb eeeedeffeb eeeeeeeedb eeeeeeeedb fffeeeefeb eeeeeeefeb eeeeefefeb eeefeeeeeb eeeeeeeeeb eeeeeeeee.
+eeeeeeeddb eeeedeeedb fefeeeefeb efffeffeeb dedeeeeedb ddeeeeeedb eeeeeededb eeeeeeeddb eeeeeeeedb eeeeeeded.
+eeeeededdb eeeeeeeddb feeeeeffeb feeeeeefeb edeeeeeedb eeeeeeeedb eeeeeedddb eeeeeeeedb eeeeeeeddb eeeeeeded.
+dddddddddb dddddddddb eeeeeeeeeb eeeeedeeeb dddededddb dddddddddb dddddddddb eddddddddb ddddeedddb dddeeeddd.
+bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb ..........
 ''',
 ]

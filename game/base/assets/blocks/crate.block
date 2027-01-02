@@ -1,6 +1,9 @@
 [parts]
 planks = { material = "planks", shades = "abcdefgh" }
 
+[options]
+type = { part = "planks", family = "wood" }
+
 [drawings]
 all = [
 # bottom                                                                                                  top

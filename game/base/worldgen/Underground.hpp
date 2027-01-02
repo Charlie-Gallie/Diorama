@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 
-// A cellar under the village and the caves beyond it, reached by a stair a short walk from where the player
+// A cellar under the garage and the caves beyond it, reached by a stair a short walk from where the player
 // starts. The cellar has a store room, one passage leads down from it to a large cavern, and another climbs
 // back up from there. Everything is fixed in place for now apart from the roughness of the caves
 namespace underground

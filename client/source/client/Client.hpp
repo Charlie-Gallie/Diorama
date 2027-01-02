@@ -4,6 +4,7 @@
 #include "client/Benchmark.hpp"
 #include "client/DebugSettings.hpp"
 #include "client/DevScript.hpp"
+#include "client/ModelFiles.hpp"
 #include "commands/Registry.hpp"
 #include "cutaway/Cutaway.hpp"
 #include "net/Endpoint.hpp"
@@ -181,16 +182,10 @@ private:
 	// Returns nothing if the window has no area.
 	std::optional<DVec3> TryGetDirectionAt(Vec2 in_position) const;
 
-	void UpdateSelection();
 	void UpdateHotReload(float in_deltaTime);
-	void ReloadChangedModels();
 	void ReloadChangedBlocks();
 	void UpdateReadouts();
 	void BuildInstances(float in_alpha);
-
-	// Uploads every model the scene and the entities use, then places the test props. Called again
-	// whenever the panel picks a different model, or what is shown changes
-	[[nodiscard]] Error LoadScene();
 
 	// The renderer draws into the window, so it is declared after and goes first
 	Window window;
@@ -260,36 +255,15 @@ private:
 	bool startBenchmarkRequested = false;
 	bool regenerateRequested = false;
 
-	// The hard-coded scene's own limits. The renderer has none of its own
-	static constexpr int maxInstances = 32;
-	static constexpr int maxModels = 8;
-
-	VoxelInstance sceneInstances[maxInstances];
-	int sceneInstanceCount = 0;
-
-	bool appliedShowTestProps = true;
-
-	// The scene followed by every entity with a model, rebuilt each frame
+	// Every entity with a model, rebuilt each frame
 	std::vector<VoxelInstance> instances;
 
-	// The size of each model that LoadScene uploaded.
-	std::array<Vec3, maxModels> modelExtentsMeters{};
+	ModelFiles models;
 
 	// Model names an entity has asked for that nothing here has loaded, so each is reported once
 	std::vector<uint32_t> unknownModels;
 
-	// Every file the current scene was built from, so saving one in MagicaVoxel reloads it
-	struct WatchedModel
-	{
-		const char* path = nullptr;
-		int64_t loadedTime = 0;
-		int64_t lastSeenTime = 0;
-	};
-
-	WatchedModel watched[maxModels];
-	int watchedCount = 0;
-
-	// The same for the files of every block and material.
+	// When the files of every block and material last changed.
 	struct WatchedBlocks
 	{
 		int64_t loadedTime = 0;
@@ -301,10 +275,6 @@ private:
 	// What each kind of block is drawn with.
 	BlockLooks blockLooks;
 	float sinceLastPoll = 0.0f;
-
-	// Start unset so the first load always happens, instead of assuming the renderer was
-	// given a model behind our back
-	int appliedModelIndex = -1;
 
 	// Looking with the cursor hidden: right-dragging the fly camera, or holding Alt while following
 	bool isLooking = false;
