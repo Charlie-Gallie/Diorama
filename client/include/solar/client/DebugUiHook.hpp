@@ -32,6 +32,9 @@ struct DebugUiContext
 	// F1 hides the panel and leaves the frame time overlay
 	bool* isPanelVisible = nullptr;
 
+	// F3, in builds without the panel.
+	bool isFrameRateVisible = false;
+
 	// Puts everything the panel saves back to how it was written in the code
 	bool* resetSettings = nullptr;
 

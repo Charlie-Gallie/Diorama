@@ -19,6 +19,7 @@ enum class Key
 	Z,
 	X,
 	F1,
+	F3,
 	F11,
 
 	// Left of 1, whatever that types on this keyboard

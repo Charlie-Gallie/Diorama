@@ -1,6 +1,7 @@
 #include "solar/client/RunClient.hpp"
 
 #include "client/Client.hpp"
+#include "client/FrameRate.hpp"
 #include "core/Arguments.hpp"
 #include "core/LogScope.hpp"
 #include "net/LoopbackLink.hpp"
@@ -157,8 +158,10 @@ int RunClient(const ClientConfig& in_config)
 	Server server;
 	Client client;
 
+	const DebugUiCallback debugUi = in_config.debugUi != nullptr ? in_config.debugUi : DrawFrameRate;
+
 	// The window comes up before anything slow happens
-	if (client.Initialize(options.window, in_config.debugUi) != Error::NONE)
+	if (client.Initialize(options.window, debugUi) != Error::NONE)
 	{
 		SOLAR_LOG_FATAL(CORE, "Failed to start the client");
 		return 1;

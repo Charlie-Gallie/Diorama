@@ -797,6 +797,11 @@ void Client::UpdateDebugKeys()
 		window.SetFullscreen(window.IsFullscreen() == false);
 	}
 
+	if (input::ConsumePresses(input::Key::F3) % 2 == 1)
+	{
+		debugUi.isFrameRateVisible = debugUi.isFrameRateVisible == false;
+	}
+
 	if (input::ConsumePresses(input::Key::GRAVE) % 2 == 1)
 	{
 		console.isOpen = console.isOpen == false;
