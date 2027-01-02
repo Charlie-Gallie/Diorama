@@ -64,7 +64,7 @@ Transform GetTransform(Entity in_entity);
 // Moves an entity without drawing the journey, for anything that should jump rather than slide
 void Teleport(Entity in_entity, const Transform& in_transform);
 
-// Models are found by name, such as "base:menger". A name nothing has loaded draws nothing, and an
+// Models are found by name, such as "base:tire". A name nothing has loaded draws nothing, and an
 // empty name takes the model away
 void SetModel(Entity in_entity, std::string_view in_name);
 

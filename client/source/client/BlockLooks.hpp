@@ -59,5 +59,8 @@ private:
 
 	BlockReader reader;
 	std::map<std::string, BlockFile, std::less<>> files;
+
+	// A number from 1 for everything that ages as one.
+	std::map<std::string, int, std::less<>> agingSorts;
 };
 }

@@ -244,7 +244,7 @@ void testhouse::Initialize()
 	types.gravel = world::FindBlockType("base:gravel");
 	types.crate = world::FindBlockType("base:crate");
 	types.lantern = world::FindBlockType("base:lantern");
-	types.shelf = world::FindBlockType("base:shelf");
+	types.shelf = world::FindBlockType("base:shelf[goods=books]");
 }
 
 void testhouse::Place(const world::ChunkCoord& in_chunk, std::span<world::BlockEntry> inout_blocks)

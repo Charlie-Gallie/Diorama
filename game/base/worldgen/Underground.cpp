@@ -340,7 +340,7 @@ void underground::Initialize()
 	types.rockDark = world::FindBlockType("base:rock_dark");
 	types.crate = world::FindBlockType("base:crate");
 	types.lantern = world::FindBlockType("base:lantern");
-	types.shelf = world::FindBlockType("base:shelf");
+	types.shelf = world::FindBlockType("base:shelf[goods=books]");
 }
 
 void underground::Place(const world::ChunkCoord& in_chunk, uint64_t in_seed, std::span<world::BlockEntry> inout_blocks)

@@ -54,7 +54,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     )
 
     # File names in a module's log lines and backtraces are written from the repository root, as
-    # game/base/sponge/Sponge.cpp, rather than as a path on the machine that built it
+    # game/base/player/Player.cpp, rather than as a path on the machine that built it
     cmake_path(GET CMAKE_CURRENT_SOURCE_DIR PARENT_PATH solar_repository_dir)
     target_compile_options(solar_module INTERFACE "-ffile-prefix-map=${solar_repository_dir}/=" "-fdebug-compilation-dir=.")
 

@@ -14,7 +14,7 @@ using namespace solar;
 namespace
 {
 // What can be put in the world. Nothing can be asked what models there are yet
-constexpr std::array<std::string_view, 2> models = { "base:menger", "base:character" };
+constexpr std::array<std::string_view, 2> models = { "base:tire", "base:character" };
 
 constexpr std::string_view package = "base:";
 

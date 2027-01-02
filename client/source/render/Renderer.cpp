@@ -2594,6 +2594,73 @@ Error Renderer::SetTerrainRegion(const IVec3& in_minChunk)
 	return FillTerrain(*gpu, arrived, unknownAir);
 }
 
+namespace
+{
+// How much has aged at each corner of a block that ages, which is the least of any block of its sort that meets there.
+std::array<float, 8> GetAgedShares(
+	const TerrainChunk& in_chunk,
+	const IVec3& in_block,
+	const BlockLook& in_look,
+	const std::vector<BlockLook>& in_looks
+)
+{
+	std::array<float, 8> shares;
+	shares.fill(in_look.aged);
+
+	for (int neighbor = 0; neighbor < 27; ++neighbor)
+	{
+		const IVec3 step(neighbor % 3 - 1, neighbor / 3 % 3 - 1, neighbor / 9 - 1);
+		const IVec3 place = in_block + step;
+
+		// Shifted rather than divided, so that -1 is in the chunk before.
+		const IVec3 chunk(place.x >> 5, place.y >> 5, place.z >> 5);
+		static_assert(world::chunkBlocks == 1 << 5);
+
+		const world::BlockEntry* const blocks =
+			chunk == IVec3(0) ? in_chunk.blocks : in_chunk.around[ChunkAround(chunk)];
+
+		if (blocks == nullptr)
+		{
+			continue;
+		}
+
+		const IVec3 inside = place - chunk * world::chunkBlocks;
+		const world::BlockType type = world::BlockTypeOf(blocks[world::ChunkBlockIndex(inside.x, inside.y, inside.z)]);
+
+		if (type.value >= in_looks.size())
+		{
+			continue;
+		}
+
+		const BlockLook& look = in_looks[type.value];
+
+		if (look.agingSort != in_look.agingSort || look.aged >= in_look.aged)
+		{
+			continue;
+		}
+
+		for (int corner = 0; corner < 8; ++corner)
+		{
+			const IVec3 side((corner & 1) * 2 - 1, (corner >> 1 & 1) * 2 - 1, (corner >> 2) * 2 - 1);
+			const bool isTouched = (step.x == 0 || step.x == side.x) && (step.y == 0 || step.y == side.y) &&
+				(step.z == 0 || step.z == side.z);
+
+			if (isTouched)
+			{
+				shares[static_cast<size_t>(corner)] = std::min(shares[static_cast<size_t>(corner)], look.aged);
+			}
+		}
+	}
+
+	return shares;
+}
+}
+
+const BlockLook* Renderer::FindBlockLook(world::BlockType in_type) const
+{
+	return gpu != nullptr && in_type.value < gpu->blockLooks.size() ? &gpu->blockLooks[in_type.value] : nullptr;
+}
+
 Error Renderer::SetTerrainChunks(const TerrainChunk* in_chunks, int in_count)
 {
 	SOLAR_ASSERT(gpu != nullptr, "SetTerrainChunks called before Initialize");
@@ -2689,7 +2756,8 @@ Error Renderer::SetTerrainChunks(const TerrainChunk* in_chunks, int in_count)
 
 					if (look.aged > 0.0f)
 					{
-						const int corners = age.GetCorners({ x, y, z }, orientation & 3u, look.aged);
+						const std::array<float, 8> shares = GetAgedShares(chunk, { x, y, z }, look, looks);
+						const int corners = age.GetCorners({ x, y, z }, orientation & 3u, shares);
 						variant = static_cast<uint32_t>(AgedPattern(corners, hash));
 					}
 

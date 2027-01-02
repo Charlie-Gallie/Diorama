@@ -3,6 +3,8 @@
 #include "solar/core/Math.hpp"
 #include "solar/world/Block.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace solar::voxel
@@ -39,6 +41,10 @@ struct BlockLook
 	// the corners of a block can be, and where it has aged comes from its place in the world
 	float aged = 0.0f;
 
+	// Blocks with the same number here age as one. Where they meet, as little has aged as in the one that has the
+	// least, so a worn one fades out towards a new one instead of ending at its edge.
+	int agingSort = 0;
+
 	bool operator==(const BlockLook&) const = default;
 };
 
@@ -66,5 +72,14 @@ struct TerrainChunk
 {
 	IVec3 coord = { 0, 0, 0 };
 	const world::BlockEntry* blocks = nullptr;
+
+	// The blocks of the chunks around it and of itself, as ChunkAround numbers them. Null for one that is not here.
+	std::array<const world::BlockEntry*, 27> around = {};
 };
+
+// in_offset is from -1 to 1 along each axis.
+constexpr size_t ChunkAround(const IVec3& in_offset)
+{
+	return static_cast<size_t>((in_offset.z + 1) * 9 + (in_offset.y + 1) * 3 + in_offset.x + 1);
+}
 }

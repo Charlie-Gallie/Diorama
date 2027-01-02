@@ -135,6 +135,9 @@ public:
 	// skipped and reported
 	[[nodiscard]] Error SetTerrainChunks(const TerrainChunk* in_chunks, int in_count);
 
+	// Null for a type that has none.
+	const BlockLook* FindBlockLook(world::BlockType in_type) const;
+
 private:
 	// A chunk that changed, counted in chunks from the resident corner. One with nothing solid in it
 	// before or after cannot change its neighbours' distances, so only its own are redone

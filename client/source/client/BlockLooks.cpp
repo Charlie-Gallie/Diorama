@@ -27,6 +27,7 @@ enum class Amount
 	NONE,
 	SOME,
 	MUCH,
+	ALL,
 };
 
 // What is chosen about a block, with what it is made of.
@@ -49,7 +50,7 @@ Amount AmountOf(const world::BlockOption& in_option, std::string_view in_value)
 {
 	const auto place = std::find(in_option.values.begin(), in_option.values.end(), in_value);
 
-	return static_cast<Amount>(std::min<std::ptrdiff_t>(place - in_option.values.begin(), 2));
+	return static_cast<Amount>(std::min<std::ptrdiff_t>(place - in_option.values.begin(), 3));
 }
 
 bool IsOneOf(std::string_view in_family, std::initializer_list<std::string_view> in_families)
@@ -141,7 +142,7 @@ bool IsOneOf(std::string_view in_family, std::initializer_list<std::string_view>
 // Bare wood goes gray with age.
 void FadeWood(Amount in_amount, std::vector<FileColor>& inout_colors)
 {
-	constexpr float FADED[] = { 0.0f, 0.2f, 0.5f };
+	constexpr float FADED[] = { 0.0f, 0.2f, 0.5f, 0.6f };
 
 	const float share = FADED[static_cast<size_t>(in_amount)];
 
@@ -159,9 +160,9 @@ void FadeWood(Amount in_amount, std::vector<FileColor>& inout_colors)
 	}
 }
 
-// How much of a block has aged when it is worn and old, and has some and thick moss.
-constexpr float WORN_SHARES[] = { 0.0f, 0.3f, 0.6f };
-constexpr float MOSS_SHARES[] = { 0.0f, 0.3f, 0.65f };
+// How much of a block has aged when it is worn, old and bare, and has some and thick moss. Nothing has more moss.
+constexpr float WORN_SHARES[] = { 0.0f, 0.3f, 0.6f, 1.0f };
+constexpr float MOSS_SHARES[] = { 0.0f, 0.3f, 0.65f, 0.65f };
 
 float GetAged(const Choices& in_choices)
 {
@@ -174,6 +175,37 @@ float GetAged(const Choices& in_choices)
 float GetCut(const Choices& in_choices, float in_share)
 {
 	return (GetAged(in_choices) - in_share) * 0.9f;
+}
+
+// What has to be the same for two blocks to age as one. Ground does whatever grows on it. Anything else is made of
+// something, and a new board next to an old one stays new.
+std::string GetAgingSort(
+	const BlockFile& in_file,
+	std::string_view in_kind,
+	const std::vector<world::BlockChoice>& in_chosen
+)
+{
+	std::string sort(in_kind);
+
+	const bool isGround = std::any_of(in_file.parts.begin(), in_file.parts.end(), [](const BlockPart& in_part)
+	{
+		return in_part.under >= 0 && in_part.material.family == "ground";
+	});
+
+	if (isGround)
+	{
+		return sort;
+	}
+
+	for (const world::BlockChoice& choice : in_chosen)
+	{
+		if (choice.option != WEAR_OPTION && choice.option != MOSS_OPTION)
+		{
+			sort += "," + choice.option + "=" + choice.value;
+		}
+	}
+
+	return sort;
 }
 
 // One of the block's drawings before it ages.
@@ -485,6 +517,8 @@ Error BlockLooks::Make(std::string_view in_name, Batch& inout_batch)
 		// Turned any way, what has aged would not meet what has in the next block.
 		.hasRandomTurn = file->hasRandomTurn && aged == 0.0f,
 		.aged = aged,
+		.agingSort = agingSorts.emplace(GetAgingSort(*file, kind, chosen), static_cast<int>(agingSorts.size()) + 1)
+						 .first->second,
 	});
 	inout_batch.palettes.push_back(palette);
 

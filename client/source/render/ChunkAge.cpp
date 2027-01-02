@@ -76,9 +76,8 @@ uint8_t ChunkAge::GetResistance(const IVec3& in_corner)
 	return resistance;
 }
 
-int ChunkAge::GetCorners(const IVec3& in_block, uint32_t in_turns, float in_share)
+int ChunkAge::GetCorners(const IVec3& in_block, uint32_t in_turns, const std::array<float, 8>& in_shares)
 {
-	const auto limit = static_cast<int>(in_share * 255.0f);
 	int corners = 0;
 
 	for (int corner = 0; corner < 8; ++corner)
@@ -86,6 +85,8 @@ int ChunkAge::GetCorners(const IVec3& in_block, uint32_t in_turns, float in_shar
 		const int x = corner & 1;
 		const int y = (corner >> 1) & 1;
 		const int z = corner >> 2;
+
+		const auto limit = static_cast<int>(in_shares[static_cast<size_t>(corner)] * 255.0f);
 
 		if (GetResistance(in_block + IVec3(x, y, z)) > limit)
 		{

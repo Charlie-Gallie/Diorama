@@ -46,7 +46,7 @@ public:
 	// Modules act on this world and this player and add their commands to these, all of which have to outlive this
 	[[nodiscard]] Error Initialize(world::WorldState& inout_world, player::LocalPlayer& inout_player, commands::Registry& inout_commands);
 
-	// Loads a module by name, such as "base/sponge" for sponge.wasm in the base package. One that fails to load is reported
+	// Loads a module by name, such as "base/player" for player.wasm in the base package. One that fails to load is reported
 	// and then watched, so the next good build loads by itself without restarting
 	[[nodiscard]] Error Load(const char* in_name);
 

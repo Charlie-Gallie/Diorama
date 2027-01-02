@@ -335,7 +335,7 @@ void Client::Handle(const net::ChunkBlocks& in_message)
 	}
 
 	world.terrain.SetChunk(in_message.coord, blocks);
-	terrainView.Add(in_message.coord);
+	terrainView.Add(in_message.coord, world.terrain, renderer);
 	terrainView.SetStillToCome(in_message.stillToCome);
 }
 

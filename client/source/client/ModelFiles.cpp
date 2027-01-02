@@ -19,12 +19,8 @@ constexpr std::string_view PACKAGE = "base";
 constexpr std::string_view MODEL_FOLDER = "entities";
 constexpr std::string_view MODEL_EXTENSION = ".vox";
 
-// A file says nothing about how large a voxel is, and nearly everything is at the density of the world.
+// A file says nothing about how large a voxel is, so all of them are at the density of the world.
 constexpr float VOXEL_METERS = 1.0f / 40.0f;
-
-// One voxel for each cell of the sponge makes it 27 across, and it is meant to fill a meter.
-constexpr std::string_view SPONGE = "base:menger";
-constexpr float SPONGE_VOXEL_METERS = 1.0f / 27.0f;
 
 // The frame around the block that the cursor points at.
 constexpr std::string_view BLOCK_OUTLINE = "base:block_outline";
@@ -64,10 +60,8 @@ Error ModelFiles::Load(Renderer& inout_renderer)
 			return Error::INVALID_DATA;
 		}
 
-		const float voxelMeters = model.name == SPONGE ? SPONGE_VOXEL_METERS : VOXEL_METERS;
-
-		uploads[index] = { .grid = &grids[index], .palette = &palettes[index], .voxelSize = voxelMeters };
-		model.extentMeters = Vec3(grids[index].size) * voxelMeters;
+		uploads[index] = { .grid = &grids[index], .palette = &palettes[index], .voxelSize = VOXEL_METERS };
+		model.extentMeters = Vec3(grids[index].size) * VOXEL_METERS;
 	}
 
 	if (const Error error = inout_renderer.SetVoxelModels(uploads.data(), static_cast<int>(uploads.size()));

@@ -1,18 +1,20 @@
-#include "Flats.hpp"
-#include "Garage.hpp"
-#include "Hash.hpp"
-#include "TestHouse.hpp"
-#include "Underground.hpp"
-#include "solar/Module.hpp"
-#include "solar/text/Format.hpp"
-#include "solar/world/World.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+
+#include "Garage.hpp"
+#include "Hash.hpp"
+#include "Land.hpp"
+#include "Noise.hpp"
+#include "TestHouse.hpp"
+#include "Trails.hpp"
+#include "Underground.hpp"
+#include "solar/Module.hpp"
+#include "solar/text/Format.hpp"
+#include "solar/world/World.hpp"
 
 using namespace solar;
 
@@ -21,17 +23,18 @@ using namespace solar;
 // and what is dug out below it the second
 namespace
 {
-// Grass from the driest to the wettest.
+// Grass from the driest to the WETTEST.
 constexpr std::array<std::string_view, 7> MOISTURES = { "parched", "dry", "pale", "plain", "fresh", "lush", "marsh" };
 constexpr int PLAIN = 3;
 
 std::array<world::BlockType, MOISTURES.size()> grass;
 std::array<world::BlockType, MOISTURES.size()> grassFlowers;
 
-// Only the driest wears through by itself.
-constexpr int WORN_MOISTURES = 3;
-std::array<world::BlockType, WORN_MOISTURES> grassWorn;
-std::array<world::BlockType, WORN_MOISTURES> grassOld;
+// Only the driest wears through by itself. The rest is where somebody walks.
+constexpr size_t WORN_MOISTURES = 3;
+std::array<world::BlockType, MOISTURES.size()> grassWorn;
+std::array<world::BlockType, MOISTURES.size()> grassOld;
+std::array<world::BlockType, MOISTURES.size()> grassBare;
 
 world::BlockType dirt = world::airBlock;
 world::BlockType gravel = world::airBlock;
@@ -39,8 +42,6 @@ world::BlockType rock = world::airBlock;
 world::BlockType rockPale = world::airBlock;
 world::BlockType rockDark = world::airBlock;
 world::BlockType rockMoss = world::airBlock;
-
-constexpr int blocksPerMetre = world::voxelsPerMetre / world::blockVoxels;
 
 // Blocks of earth under the grass before rock begins
 constexpr int64_t soilDepth = 4;
@@ -51,115 +52,6 @@ constexpr int64_t cliffDrop = 3;
 // One chunk, filled here and handed to the engine. A global rather than a local, because 128 KB
 // would overflow a module's stack
 std::array<world::BlockEntry, world::chunkBlockCount> blocks;
-
-// --- Noise. Integers in, so the same place gets the same answer however far it is from the origin.
-// Only the position inside a lattice cell is ever a float, and that is small wherever the cell is ---
-
-// Rounds towards negative infinity, so -1 is in cell -1 rather than cell 0
-int64_t FloorDivide(int64_t in_value, int64_t in_divisor)
-{
-	const int64_t quotient = in_value / in_divisor;
-
-	return (in_value % in_divisor != 0 && in_value < 0) ? quotient - 1 : quotient;
-}
-
-// A place as a whole number of blocks plus a small offset, which is how a warped position stays
-// exact far from the origin
-struct Point
-{
-	int64_t x = 0;
-	int64_t z = 0;
-	float offsetX = 0.0f;
-	float offsetZ = 0.0f;
-};
-
-// Sixteen directions round the circle, so a lattice point picks a gradient without any trigonometry
-constexpr std::array<std::array<float, 2>, 16> gradients = { {
-	{ 1.0f, 0.0f },
-	{ 0.924f, 0.383f },
-	{ 0.707f, 0.707f },
-	{ 0.383f, 0.924f },
-	{ 0.0f, 1.0f },
-	{ -0.383f, 0.924f },
-	{ -0.707f, 0.707f },
-	{ -0.924f, 0.383f },
-	{ -1.0f, 0.0f },
-	{ -0.924f, -0.383f },
-	{ -0.707f, -0.707f },
-	{ -0.383f, -0.924f },
-	{ 0.0f, -1.0f },
-	{ 0.383f, -0.924f },
-	{ 0.707f, -0.707f },
-	{ 0.924f, -0.383f },
-} };
-
-// Gradient noise with a lattice point every in_spacing blocks, roughly -0.7 to 0.7
-float Perlin(const Point& in_point, int64_t in_spacing, uint64_t in_seed)
-{
-	int64_t cellX = FloorDivide(in_point.x, in_spacing);
-	int64_t cellZ = FloorDivide(in_point.z, in_spacing);
-
-	float fractionX = (static_cast<float>(in_point.x - cellX * in_spacing) + in_point.offsetX) / static_cast<float>(in_spacing);
-	float fractionZ = (static_cast<float>(in_point.z - cellZ * in_spacing) + in_point.offsetZ) / static_cast<float>(in_spacing);
-
-	// An offset can carry the point into a neighbouring cell
-	const float wholeX = std::floor(fractionX);
-	const float wholeZ = std::floor(fractionZ);
-	cellX += static_cast<int64_t>(wholeX);
-	cellZ += static_cast<int64_t>(wholeZ);
-	fractionX -= wholeX;
-	fractionZ -= wholeZ;
-
-	auto corner = [&](int64_t in_offsetX, int64_t in_offsetZ)
-	{
-		const auto& gradient = gradients[Hash(cellX + in_offsetX, 0, cellZ + in_offsetZ, in_seed) >> 60];
-
-		return gradient[0] * (fractionX - static_cast<float>(in_offsetX)) + gradient[1] * (fractionZ - static_cast<float>(in_offsetZ));
-	};
-
-	auto fade = [](float in_t)
-	{
-		return in_t * in_t * in_t * (in_t * (in_t * 6.0f - 15.0f) + 10.0f);
-	};
-
-	const float u = fade(fractionX);
-	const float v = fade(fractionZ);
-
-	const float near = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * u;
-	const float far = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * u;
-
-	return near + (far - near) * v;
-}
-
-// Octaves at half the spacing and half the strength each, stopping before the spacing gets too fine
-// to mean anything
-float Fractal(const Point& in_point, int64_t in_spacing, int in_octaves, uint64_t in_seed)
-{
-	float total = 0.0f;
-	float amplitude = 1.0f;
-	int64_t spacing = in_spacing;
-
-	for (int octave = 0; octave < in_octaves && spacing >= 2; ++octave)
-	{
-		total += Perlin(in_point, spacing, in_seed + static_cast<uint64_t>(octave) * 0x51ull) * amplitude;
-		amplitude *= 0.5f;
-		spacing /= 2;
-	}
-
-	return total;
-}
-
-float SmoothStep(float in_from, float in_to, float in_value)
-{
-	const float t = std::clamp((in_value - in_from) / (in_to - in_from), 0.0f, 1.0f);
-
-	return t * t * (3.0f - 2.0f * t);
-}
-
-constexpr int64_t Blocks(float in_metres)
-{
-	return static_cast<int64_t>(in_metres * blocksPerMetre);
-}
 
 struct Column
 {
@@ -178,34 +70,66 @@ struct Column
 // How a place is dressed. Everything comes from a few broad patches a few metres to tens of metres
 // across, so the ground changes as you walk rather than from one block to the next. Each block shifts
 // the thresholds a little, which frays the edge between two patches instead of drawing a line
-void Dress(Column& inout_column, const Point& in_point, float in_outcrop, uint64_t in_seed)
+void Dress(
+	Column& inout_column,
+	const NoisePoint& in_point,
+	float in_outcrop,
+	const trails::Wear& in_wear,
+	uint64_t in_seed
+)
 {
 	const uint64_t hash = Hash(in_point.x, 0, in_point.z, in_seed + 20);
 	const float fray = (static_cast<float>(hash & 0xFFu) / 255.0f - 0.5f) * 0.12f;
 
-	const float moisture = Fractal(in_point, Blocks(30.0f), 2, in_seed + 21) + fray;
-	const float patch = Perlin(in_point, Blocks(7.0f), in_seed + 22) + fray;
-	const float strata = Perlin(in_point, Blocks(90.0f), in_seed + 23) + fray * 0.5f;
+	const float moisture = Fractal(in_point, ToBlocks(30.0f), 2, in_seed + 21) + fray;
+	const float patch = Perlin(in_point, ToBlocks(7.0f), in_seed + 22) + fray;
+	const float strata = Perlin(in_point, ToBlocks(90.0f), in_seed + 23) + fray * 0.5f;
 
 	inout_column.damp = moisture > 0.05f;
 	inout_column.stone = strata > 0.16f ? rockPale : (strata < -0.16f ? rockDark : rock);
 
 	constexpr float MOISTURE_STEP = 0.11f;
+	constexpr float BARELY_WORN = 0.2f;
 
-	const int wettest = static_cast<int>(MOISTURES.size()) - 1;
-	const int step = PLAIN + static_cast<int>(std::floor(moisture / MOISTURE_STEP + 0.5f));
-	const auto wetness = static_cast<size_t>(std::clamp(step, 0, wettest));
+	const auto toWetness = [](float in_moisture)
+	{
+		constexpr int WETTEST = static_cast<int>(MOISTURES.size()) - 1;
+		const int step = PLAIN + static_cast<int>(std::floor(in_moisture / MOISTURE_STEP + 0.5f));
+		return static_cast<size_t>(std::clamp(step, 0, WETTEST));
+	};
+
+	// Grass that is walked on dries out, which shows a trail where it has not worn through.
+	const size_t wetness = toWetness(moisture - in_wear.dryness * 0.15f);
 
 	inout_column.turf = grass[wetness];
 
-	// The driest ground wears through in places, by degrees.
-	if (wetness < grassWorn.size() && patch > 0.14f)
+	// The driest ground wears through in places by itself, by degrees.
+	const float ownWear = toWetness(moisture) < WORN_MOISTURES ? (patch - 0.14f) * 2.5f + BARELY_WORN : 0.0f;
+	const float wear = std::max(ownWear, in_wear.amount + fray * 0.5f);
+
+	if (wear > BARELY_WORN)
 	{
-		inout_column.turf = patch > 0.34f ? dirt : (patch > 0.24f ? grassOld[wetness] : grassWorn[wetness]);
+		const size_t trailWetness = std::clamp<size_t>(wetness, PLAIN - 1, PLAIN + 1);
+		const bool isTrail = wear > ownWear;
+
+		// A trail shows the same earth all along, as the three in the middle all have the plain one under them. What is
+		// half worn has too much grass left to do so, and is left out where the grass is another color.
+		if (wear > 0.7f || (isTrail && wear > 0.58f))
+		{
+			inout_column.turf = grassBare[isTrail ? trailWetness : wetness];
+		}
+		else if (wear > 0.45f && (isTrail == false || wetness == trailWetness))
+		{
+			inout_column.turf = grassOld[wetness];
+		}
+		else
+		{
+			inout_column.turf = grassWorn[wetness];
+		}
 	}
 
 	// Meadow flowers in drifts, thinning out rather than stopping
-	if (patch < -0.24f && (hash >> 8) % 3 == 0)
+	if (wear <= BARELY_WORN && patch < -0.24f && (hash >> 8) % 3 == 0)
 	{
 		inout_column.turf = grassFlowers[wetness];
 	}
@@ -219,37 +143,19 @@ void Dress(Column& inout_column, const Point& in_point, float in_outcrop, uint64
 
 Column Shape(int64_t in_x, int64_t in_z, uint64_t in_seed)
 {
-	const Point point = { in_x, in_z };
+	const trails::Wear wear = trails::GetWear(in_x, in_z, in_seed);
+	const Land land = GetLand(in_x, in_z, in_seed);
 
-	// Warped, so hills wander rather than following the lattice
-	const float warpX = Fractal(point, Blocks(28.0f), 3, in_seed + 1) * static_cast<float>(Blocks(6.0f));
-	const float warpZ = Fractal(point, Blocks(28.0f), 3, in_seed + 2) * static_cast<float>(Blocks(6.0f));
-	const Point warped = { in_x, in_z, warpX, warpZ };
+	// Nobody walks over an outcrop if they can help it, so it stays clear of them.
+	const float outcrop = land.outcrop * SmoothStep(1.5f, 6.0f, wear.distance);
 
-	// Broad, low rolls with gentle hills on them, in metres
-	const float rolls = Perlin(point, Blocks(160.0f), in_seed + 3);
-	const float hills = Fractal(warped, Blocks(40.0f), 3, in_seed + 4);
-
-	float height = rolls * 4.5f + hills * 1.6f;
-
-	// Rare outcrops of rock, ridged so they break into faces rather than swelling like the hills
-	const float outcrop = SmoothStep(0.32f, 0.45f, Perlin(point, Blocks(60.0f), in_seed + 6));
-
-	if (outcrop > 0.0f)
-	{
-		const float ridged = 1.0f - std::abs(Fractal(warped, Blocks(4.0f), 3, in_seed + 7));
-		height += outcrop * (ridged * ridged * 1.6f + 0.3f);
-	}
-
-	const float distance =
-		DistanceToFlat(static_cast<float>(in_x) / blocksPerMetre, static_cast<float>(in_z) / blocksPerMetre);
-	const float wildness = SmoothStep(0.0f, 22.0f, distance);
+	const float height = land.height + GetCrags(in_x, in_z, in_seed) * outcrop;
 
 	Column column;
-	column.top = static_cast<int64_t>(std::floor(height * wildness * blocksPerMetre + 0.5f));
-	column.rocky = outcrop * wildness > 0.5f;
+	column.top = static_cast<int64_t>(std::floor(height * BLOCKS_PER_METER + 0.5f));
+	column.rocky = outcrop > 0.5f;
 
-	Dress(column, point, outcrop * wildness, in_seed);
+	Dress(column, { in_x, in_z }, outcrop, wear, in_seed);
 
 	return column;
 }
@@ -298,11 +204,9 @@ void OnInit()
 		grass[index] = world::FindBlockType(text::Format("base:grass[moisture={}]", moisture));
 		grassFlowers[index] = world::FindBlockType(text::Format("base:grass[moisture={},growth=flowers]", moisture));
 
-		if (index < grassWorn.size())
-		{
-			grassWorn[index] = world::FindBlockType(text::Format("base:grass[moisture={},wear=worn]", moisture));
-			grassOld[index] = world::FindBlockType(text::Format("base:grass[moisture={},wear=old]", moisture));
-		}
+		grassWorn[index] = world::FindBlockType(text::Format("base:grass[moisture={},wear=worn]", moisture));
+		grassOld[index] = world::FindBlockType(text::Format("base:grass[moisture={},wear=old]", moisture));
+		grassBare[index] = world::FindBlockType(text::Format("base:grass[moisture={},wear=bare]", moisture));
 	}
 
 	dirt = world::FindBlockType("base:dirt");
@@ -318,12 +222,14 @@ void OnInit()
 
 	// A rebuilt generator may come with a new seed or new rules
 	haveColumns = false;
+	trails::Forget();
 }
 
 void OnGenerateChunk(int64_t in_x, int64_t in_y, int64_t in_z)
 {
 	const uint64_t seed = world::GetSeed();
 
+	trails::Prepare(in_x, in_z, seed);
 	ShapeColumns(in_x, in_z, seed);
 
 	for (int z = 0; z < world::chunkBlocks; ++z)

@@ -37,11 +37,9 @@ public:
 		focus = in_focus;
 	}
 
-	// Has a chunk that is now in the terrain drawn, once its turn comes
-	void Add(const ChunkCoord& in_chunk)
-	{
-		waiting.push_back(in_chunk);
-	}
+	// Has a chunk that is now in the terrain drawn, once its turn comes. So are the ones around it that have aged where
+	// they touch it, as that fades out towards what is next to it.
+	void Add(const ChunkCoord& in_chunk, const Terrain& in_terrain, const Renderer& in_renderer);
 
 	// Has every chunk drawn again, for when the renderer has forgotten them.
 	void AddAll(const Terrain& in_terrain);

@@ -32,6 +32,53 @@ IVec3 ToRenderer(const ChunkCoord& in_chunk)
 
 // The renderer counts blocks in 32 bits, and this leaves room around the edge
 constexpr int64_t furthestChunk = int64_t{ 1 } << 25;
+
+// Whether anything has aged on the side of a chunk, or the edge or corner, that in_from is the way to.
+bool HasAgedAt(const Chunk& in_chunk, const IVec3& in_from, const Renderer& in_renderer)
+{
+	const auto first = [](int in_way)
+	{
+		return in_way > 0 ? chunkBlocks - 1 : 0;
+	};
+	const auto last = [](int in_way)
+	{
+		return in_way < 0 ? 0 : chunkBlocks - 1;
+	};
+
+	for (int z = first(in_from.z); z <= last(in_from.z); ++z)
+	{
+		for (int y = first(in_from.y); y <= last(in_from.y); ++y)
+		{
+			for (int x = first(in_from.x); x <= last(in_from.x); ++x)
+			{
+				const BlockType type = BlockTypeOf(in_chunk.blocks[static_cast<size_t>(ChunkBlockIndex(x, y, z))]);
+				const BlockLook* const look = type == airBlock ? nullptr : in_renderer.FindBlockLook(type);
+
+				if (look != nullptr && look->aged > 0.0f)
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+// Calls in_function(offset, coord) for the chunks around one.
+template <typename Function>
+void ForEachAround(const ChunkCoord& in_chunk, Function&& in_function)
+{
+	for (int index = 0; index < 27; ++index)
+	{
+		const IVec3 offset(index % 3 - 1, index / 3 % 3 - 1, index / 9 - 1);
+
+		if (offset != IVec3(0))
+		{
+			in_function(offset, ChunkCoord{ in_chunk.x + offset.x, in_chunk.y + offset.y, in_chunk.z + offset.z });
+		}
+	}
+}
 }
 
 bool TerrainView::HasRoomFor(const ChunkBox& in_box)
@@ -60,6 +107,28 @@ void TerrainView::SetBox(const ChunkBox& in_box, Renderer& inout_renderer)
 	std::erase_if(waiting, [this](const ChunkCoord& in_chunk)
 	{
 		return box.Contains(in_chunk) == false;
+	});
+}
+
+void TerrainView::Add(const ChunkCoord& in_chunk, const Terrain& in_terrain, const Renderer& in_renderer)
+{
+	waiting.push_back(in_chunk);
+
+	// Nothing fades towards air.
+	if (in_terrain.FindChunk(in_chunk) == nullptr)
+	{
+		return;
+	}
+
+	ForEachAround(in_chunk, [&](const IVec3& in_offset, const ChunkCoord& in_neighbor)
+	{
+		const Chunk* const neighbor = in_terrain.FindChunk(in_neighbor);
+
+		if (neighbor != nullptr && HasAgedAt(*neighbor, -in_offset, in_renderer) &&
+			std::find(waiting.begin(), waiting.end(), in_neighbor) == waiting.end())
+		{
+			waiting.push_back(in_neighbor);
+		}
 	});
 }
 
@@ -133,7 +202,15 @@ void TerrainView::Upload(const Terrain& in_terrain, Renderer& inout_renderer)
 	for (size_t index = 0; index < count; ++index)
 	{
 		const Chunk* const chunk = in_terrain.FindChunk(waiting[index]);
-		chunks.push_back({ .coord = ToRenderer(waiting[index]), .blocks = chunk != nullptr ? chunk->blocks.data() : air.data() });
+		TerrainChunk& added = chunks.emplace_back();
+		added.coord = ToRenderer(waiting[index]);
+		added.blocks = chunk != nullptr ? chunk->blocks.data() : air.data();
+
+		ForEachAround(waiting[index], [&](const IVec3& in_offset, const ChunkCoord& in_neighbor)
+		{
+			const Chunk* const neighbor = in_terrain.FindChunk(in_neighbor);
+			added.around[ChunkAround(in_offset)] = neighbor != nullptr ? neighbor->blocks.data() : nullptr;
+		});
 	}
 
 	const auto start = std::chrono::steady_clock::now();

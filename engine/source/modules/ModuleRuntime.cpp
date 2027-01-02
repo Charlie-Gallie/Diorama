@@ -274,7 +274,7 @@ struct ModuleRuntime::State
 		// Counts the builds that started, so the engine can tell when this one has been replaced
 		uint64_t buildCount = 0;
 
-		// What it was loaded as, such as "base/sponge"
+		// What it was loaded as, such as "base/player"
 		std::string name;
 
 		// Where the module is read from, and just its file name for messages, since the path can be long

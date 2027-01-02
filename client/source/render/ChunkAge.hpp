@@ -19,9 +19,10 @@ public:
 	{
 	}
 
-	// Which corners of a block have aged if in_share of the world has, from 0 to 1. A bit for each, as AgedPattern
-	// takes them, and as they are before the block is turned in_turns quarter turns.
-	int GetCorners(const IVec3& in_block, uint32_t in_turns, float in_share);
+	// Which corners of a block have aged if so much of the world has, from 0 to 1 for each of them with x as the lowest
+	// bit and z as the highest. A bit for each, as AgedPattern takes them, and as they are before the block is turned
+	// in_turns quarter turns.
+	int GetCorners(const IVec3& in_block, uint32_t in_turns, const std::array<float, 8>& in_shares);
 
 private:
 	static constexpr int SIDE = world::chunkBlocks + 1;

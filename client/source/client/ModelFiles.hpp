@@ -12,7 +12,7 @@ namespace solar
 {
 class Renderer;
 
-// Every model that entities can have, each from a file of its own. "base:car" is assets/entities/car.vox.
+// Every model that entities can have, each from a file of its own. "base:tire" is assets/entities/tire.vox.
 class ModelFiles
 {
 public:

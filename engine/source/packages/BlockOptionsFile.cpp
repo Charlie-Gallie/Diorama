@@ -324,7 +324,7 @@ void AddConditions(const std::vector<std::string>& in_without, BlockFile& inout_
 
 	if (isWanted(WEAR_OPTION) && (hasUnder || hasFamily({ "stone", "plaster", "wood", "metal", "cloth" })))
 	{
-		options.push_back({ .name = std::string(WEAR_OPTION), .values = { "new", "worn", "old" } });
+		options.push_back({ .name = std::string(WEAR_OPTION), .values = { "new", "worn", "old", "bare" } });
 	}
 
 	if (isWanted(MOSS_OPTION) && hasFamily({ "stone", "plaster", "wood", "metal" }))

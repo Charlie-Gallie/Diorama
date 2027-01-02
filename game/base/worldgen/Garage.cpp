@@ -98,9 +98,9 @@ struct Types
 	world::BlockType slabMossCorner = world::airBlock;
 	world::BlockType officeFloor = world::airBlock;
 	world::BlockType gravel = world::airBlock;
-	world::BlockType dirt = world::airBlock;
 	std::array<world::BlockType, DRYNESS.size()> grassWorn = {};
 	std::array<world::BlockType, DRYNESS.size()> grassOld = {};
+	std::array<world::BlockType, DRYNESS.size()> grassBare = {};
 	std::array<world::BlockType, DRYNESS.size()> weeds = {};
 	std::array<world::BlockType, DRYNESS.size()> weedsTall = {};
 	std::array<world::BlockType, DRYNESS.size()> weedsSparse = {};
@@ -111,9 +111,7 @@ struct Types
 	world::BlockType benchDrawers = world::airBlock;
 	world::BlockType cupboard = world::airBlock;
 	world::BlockType shelfBooks = world::airBlock;
-	world::BlockType shelfTins = world::airBlock;
 	world::BlockType shelfBoxes = world::airBlock;
-	world::BlockType shelfTools = world::airBlock;
 	world::BlockType shelfEmpty = world::airBlock;
 	world::BlockType pendant = world::airBlock;
 	world::BlockType tube = world::airBlock;
@@ -125,8 +123,6 @@ struct Types
 	world::BlockType fencePost = world::airBlock;
 	world::BlockType rubble = world::airBlock;
 	world::BlockType rubbleFew = world::airBlock;
-	world::BlockType scrap = world::airBlock;
-	world::BlockType scrapFew = world::airBlock;
 
 	world::BlockType oak = world::airBlock;
 	world::BlockType oakLeaf = world::airBlock;
@@ -304,13 +300,10 @@ private:
 		{
 			Put(spot, types.gravel);
 		}
-		else if (wildness < 1.12f)
-		{
-			Put(spot, types.dirt);
-		}
 		else if (wildness < 1.45f)
 		{
-			const auto& grass = wildness < 1.25f ? types.grassOld : types.grassWorn;
+			const auto& lessWorn = wildness < 1.25f ? types.grassOld : types.grassWorn;
+			const auto& grass = wildness < 1.12f ? types.grassBare : lessWorn;
 			const float patch = Patch(in_x, in_z, 15, WEEDS);
 			Put(spot, grass[patch < 0.35f ? 0 : patch < 0.6f ? 1
 															 : 2]);
@@ -542,9 +535,7 @@ private:
 
 	world::BlockType PickGoods(const Spot& in_spot) const
 	{
-		const std::array<world::BlockType, 5> goods = {
-			types.shelfTins, types.shelfBoxes, types.shelfTools, types.shelfBoxes, types.shelfEmpty
-		};
+		const std::array<world::BlockType, 3> goods = { types.shelfBoxes, types.shelfEmpty, types.shelfEmpty };
 
 		return PickFrom(goods, in_spot, GOODS);
 	}
@@ -566,7 +557,6 @@ private:
 	void FurnishWorkshop()
 	{
 		PlaceBench({ -20, -8 }, NORTH + 1);
-		Fill({ -20, 4, NORTH + 1 }, { -8, 4, NORTH + 1 }, types.shelfTools, TO_NORTH);
 		FillShelves({ 4, 0, NORTH + 1 }, { 9, 4, NORTH + 1 }, TO_NORTH);
 		Fill({ WEST + 1, 0, -35 }, { WEST + 1, 5, -32 }, types.cupboard, TO_WEST);
 
@@ -583,12 +573,6 @@ private:
 			Put({ x, WALL_HEIGHT - 1, -36 }, types.post);
 			Put({ x, WALL_HEIGHT - 1, -25 }, types.post);
 		}
-
-		// What came down through the roof.
-		for (const Spot& spot : { Spot{ -15, 0, -26 }, Spot{ -14, 0, -25 }, Spot{ -17, 0, -27 }, Spot{ -13, 0, -28 } })
-		{
-			Put(spot, spot.x % 2 == 0 ? types.scrapFew : types.scrap);
-		}
 	}
 
 	void FurnishOffice()
@@ -598,8 +582,7 @@ private:
 		Fill({ 18, 0, SOUTH - 2 }, { 18, 1, SOUTH - 2 }, types.benchDrawers);
 		Fill({ 21, 0, SOUTH - 2 }, { 21, 1, SOUTH - 2 }, types.benchDrawers);
 
-		Fill({ EAST - 1, 0, -28 }, { EAST - 1, 5, -24 }, types.shelfBooks, TO_EAST);
-		Fill({ EAST - 1, 3, -27 }, { EAST - 1, 4, -26 }, types.shelfBoxes, TO_EAST);
+		Fill({ EAST - 1, 0, -28 }, { EAST - 1, 4, -24 }, types.shelfBooks, TO_EAST);
 		Fill({ SIDE_WALL + 1, 0, -25 }, { SIDE_WALL + 1, 4, -23 }, types.cupboard, TO_WEST);
 		Put({ 16, 0, -27 }, types.crate);
 
@@ -695,7 +678,7 @@ private:
 		RunFence({ -68, -25 }, -50);
 		RunFence({ 37, 66 }, -46);
 
-		// Bricks and boards left by the west wall and behind the shelter.
+		// Bricks left by the west wall and behind the shelter.
 		for (int x = -34; x <= -24; ++x)
 		{
 			for (int z = -46; z <= -37; ++z)
@@ -706,11 +689,11 @@ private:
 
 				if (fromMiddle + share * 3.0f < 4.0f)
 				{
-					Put(spot, share < 0.5f ? types.rubble : types.scrap);
+					Put(spot, types.rubble);
 				}
 				else if (fromMiddle + share * 9.0f < 7.5f)
 				{
-					Put(spot, share < 0.25f ? types.rubbleFew : types.scrapFew);
+					Put(spot, types.rubbleFew);
 				}
 			}
 		}
@@ -846,6 +829,7 @@ void garage::Initialize()
 		const std::string_view moisture = DRYNESS[index];
 		types.grassWorn[index] = find(text::Format("base:grass[moisture={},wear=worn]", moisture));
 		types.grassOld[index] = find(text::Format("base:grass[moisture={},wear=old]", moisture));
+		types.grassBare[index] = find(text::Format("base:grass[moisture={},wear=bare]", moisture));
 		types.weeds[index] = find(text::Format("base:weeds[moisture={}]", moisture));
 		types.weedsTall[index] = find(text::Format("base:weeds[moisture={},growth=tall]", moisture));
 		types.weedsSparse[index] = find(text::Format("base:weeds[moisture={},growth=sparse]", moisture));
@@ -882,17 +866,14 @@ void garage::Initialize()
 	types.slabMossCorner = find("base:stone[type=concrete,cut=corner,wear=worn,moss=some]");
 	types.officeFloor = find("base:wood[type=oak,style=parquet,wear=worn]");
 	types.gravel = find("base:gravel");
-	types.dirt = find("base:dirt");
 
 	types.benchTop = find("base:bench[wear=worn]");
 	types.benchLeg = find("base:bench[style=leg]");
 	types.benchShelf = find("base:bench[style=shelf]");
 	types.benchDrawers = find("base:bench[type=walnut,style=drawers]");
 	types.cupboard = find("base:bench[type=pine,style=cupboard,paint=green]");
-	types.shelfBooks = find("base:shelf");
-	types.shelfTins = find("base:shelf[goods=tins]");
+	types.shelfBooks = find("base:shelf[goods=books]");
 	types.shelfBoxes = find("base:shelf[goods=boxes]");
-	types.shelfTools = find("base:shelf[goods=tools]");
 	types.shelfEmpty = find("base:shelf[goods=empty]");
 	types.pendant = find("base:lamp");
 	types.tube = find("base:lamp[type=steel,style=tube]");
@@ -914,8 +895,6 @@ void garage::Initialize()
 	types.fencePost = find("base:fence[type=driftwood,style=post]");
 	types.rubble = find("base:rubble");
 	types.rubbleFew = find("base:rubble[amount=few]");
-	types.scrap = find("base:scrap[type=driftwood]");
-	types.scrapFew = find("base:scrap[type=driftwood,amount=few]");
 
 	types.oak = find("base:wood[type=oak,style=trunk]");
 	types.oakLeaf = find("base:leaf");

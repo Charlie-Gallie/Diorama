@@ -3,7 +3,7 @@
 namespace solar::commands
 {
 // Adds the command that calls any function in the module API,
-// as in call world::SetModel this base:menger.
+// as in call world::SetModel this base:tire.
 // Restricted to the owner, because it can do whatever a module can.
 void AddCall();
 }
