@@ -119,12 +119,13 @@ public:
 		std::span<const BlockLook> in_looks
 	);
 
-	// Where the loaded terrain is centred and how far out from there it is sure to reach, in metres.
+	// Where the loaded terrain is centered and how far out and down from there it is sure to reach, in meters.
 	// Everything fades into the sky before that distance, so the edge of what is loaded never shows
-	void SetTerrainFade(const Vec3& in_centre, float in_radius)
+	void SetTerrainFade(const Vec3& in_centre, float in_radius, float in_depth)
 	{
 		terrainFadeCentre = in_centre;
 		terrainFadeRadius = in_radius;
+		terrainFadeDepth = in_depth;
 	}
 
 	// How many chunks the GPU holds along each axis, which is the size of the region
@@ -169,6 +170,7 @@ private:
 	world::BlockEntry heldBlock;
 	Vec3 terrainFadeCentre = { 0.0f, 0.0f, 0.0f };
 	float terrainFadeRadius = 1000.0f;
+	float terrainFadeDepth = 1000.0f;
 	int sceneWidth = 0;
 	int sceneHeight = 0;
 

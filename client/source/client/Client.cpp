@@ -546,7 +546,8 @@ void Client::UpdateTerrain()
 	// A little short of where the box is sure to reach, so the last of the fade is never cut off
 	renderer.SetTerrainFade(
 		Vec3(static_cast<float>(status.focus.x), static_cast<float>(status.focus.y), static_cast<float>(status.focus.z)),
-		static_cast<float>(status.loadedRadius) - 2.0f
+		static_cast<float>(status.loadedRadius) - 2.0f,
+		static_cast<float>(status.loadedDepth) - 2.0f
 	);
 }
 

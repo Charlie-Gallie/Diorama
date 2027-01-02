@@ -168,7 +168,9 @@ void TerrainView::Update(const Terrain& in_terrain, Renderer& inout_renderer)
 	}
 
 	// Kept up until the last of them is drawn, as they go on waiting here after the last has arrived
-	isFillingAll = isFillingAll || static_cast<int64_t>(stillToCome) * 2 >= box.GetCount() || static_cast<int64_t>(waiting.size()) * 4 >= box.GetCount();
+	isFillingAll = isFillingAll ||
+		static_cast<int64_t>(stillToCome) * 4 >= box.GetCount() ||
+		static_cast<int64_t>(waiting.size()) * 8 >= box.GetCount();
 
 	Upload(in_terrain, inout_renderer);
 
@@ -237,6 +239,7 @@ TerrainView::Status TerrainView::GetStatus() const
 		// The focus can be up to boxHysteresis past the far side of the middle chunk before the box
 		// follows, so that much less than half the box
 		.loadedRadius = (static_cast<double>(std::min(box.size.x, box.size.z) / 2) - 1.0 - boxHysteresis) * chunkMetres,
+		.loadedDepth = GetLeastDepth(box.size.y),
 		.isAroundFocus = FollowWithBox(box, box.size, focus) == box,
 		.lastFillMilliseconds = lastFillMilliseconds,
 	};

@@ -24,7 +24,7 @@ constexpr world::ChunkBox spawnBox = { .min = { -4, -2, -4 }, .size = { 8, 4, 8 
 
 // The terrain a player can be given, in chunks along each side. Seeing further is an advantage, so the most is up to
 // the server whatever a client has room for. Less than the least and it could not be kept around them
-constexpr world::ChunkCoord mostView = { 16, 4, 16 };
+constexpr world::ChunkCoord mostView = { 16, 8, 16 };
 constexpr int64_t leastView = 4;
 
 // How many chunks are sent at a time, which is a little more than a client puts on the GPU in a frame. More while most of
@@ -220,7 +220,7 @@ void Server::LoadChunks()
 
 	for (const world::ChunkCoord& chunk : world.terrain.TakeChanged())
 	{
-		chunks.HandOnChanged(chunk);
+		chunks.HandOnChanged(chunk, world.terrain);
 	}
 
 	SendChunks();
@@ -273,7 +273,7 @@ void Server::SendChunks()
 	static const std::array<world::BlockEntry, world::chunkBlockCount> air{};
 
 	const size_t waiting = chunks.GetWaitingCount();
-	isFilling = waiting > 0 && (isFilling || static_cast<int64_t>(waiting) * 2 >= sentArea.GetCount());
+	isFilling = waiting > 0 && (isFilling || static_cast<int64_t>(waiting) * 4 >= sentArea.GetCount());
 
 	std::vector<world::LoadedChunk> taken = chunks.TakeLoaded(isFilling ? mostChunksSentFilling : mostChunksSent);
 

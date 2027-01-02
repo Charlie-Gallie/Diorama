@@ -31,7 +31,7 @@ namespace solar::shader
 	// How many chunks the GPU holds along each axis. A chunk lives in the slot its coordinate wraps
 	// to, so the resident area can follow the camera by rewriting slots rather than moving them
 	static const int terrainSlotsX = 16;
-	static const int terrainSlotsY = 4;
+	static const int terrainSlotsY = 8;
 	static const int terrainSlotsZ = 16;
 
 	// Block patterns per row and per column of the pattern library, which stacks them in 3D rather
@@ -212,6 +212,9 @@ namespace solar::shader
 		// seen. xy the middle of it in x and z, measured like every other position, z the distance out
 		// where the fade starts and w where it is complete
 		float4 terrainFade;
+
+		// The same going down. x the height of the middle, then how far under that the fade starts and is complete.
+		float4 terrainDepthFade;
 
 		// What is cut away around the player underground, then what was before that. In x the share of the screen that has
 		// changed over to the first, and in y how strong the line round the room is

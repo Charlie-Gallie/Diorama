@@ -25,51 +25,115 @@ bool ComesBefore(const ChunkCoord& in_a, const ChunkCoord& in_b, const ChunkCoor
 
 	return placeOf(in_a) < placeOf(in_b);
 }
+
+// The rows of chunks that are made whatever is in them, counted from the one the player is in.
+// The client looks for rooms this far up and down.
+constexpr int64_t ROWS_BELOW = 1;
+constexpr int64_t ROWS_ABOVE = 2;
+
+// Whether anything might be seen through a chunk, which is so unless it is solid all through.
+bool HasWayThrough(const Terrain& in_terrain, const ChunkCoord& in_chunk)
+{
+	const Chunk* const chunk = in_terrain.FindChunk(in_chunk);
+	const BlockTypes& types = in_terrain.GetBlockTypes();
+
+	return chunk == nullptr || std::any_of(chunk->blocks.begin(), chunk->blocks.end(), [&types](BlockEntry in_entry)
+	{
+		return types.Get(BlockTypeOf(in_entry)).isSolid == false;
+	});
+}
 }
 
-void ChunkLoader::SetWanted(const ChunkBox& in_box, const ChunkCoord& in_centre, Terrain& inout_terrain)
+void ChunkLoader::Want(const ChunkCoord& in_chunk, Terrain& inout_terrain)
 {
-	needsSort = needsSort || in_centre != centre;
-	centre = in_centre;
-
-	if (in_box == box)
+	if (box.Contains(in_chunk) == false || wanted.insert(in_chunk).second == false)
 	{
 		return;
 	}
 
-	const ChunkBox before = std::exchange(box, in_box);
+	if (inout_terrain.TryRestoreChunk(in_chunk))
+	{
+		loaded.push_back({ .coord = in_chunk });
+		WantBeyond(in_chunk, inout_terrain);
+		return;
+	}
 
-	const auto hasLeft = [this](const ChunkCoord& in_chunk)
+	// One that was asked for before it left the box is still on its way.
+	if (asked.contains(in_chunk) == false)
 	{
-		return box.Contains(in_chunk) == false;
-	};
-	std::erase_if(pending, hasLeft);
-	std::erase_if(loaded, [&](const LoadedChunk& in_loaded)
-	{
-		return hasLeft(in_loaded.coord);
-	});
+		pending.push_back(in_chunk);
+		needsSort = true;
+	}
+}
 
-	ForEachIn(before, [&](const ChunkCoord& in_chunk)
+void ChunkLoader::WantBeyond(const ChunkCoord& in_chunk, Terrain& inout_terrain)
+{
+	if (HasWayThrough(inout_terrain, in_chunk) == false)
 	{
-		if (hasLeft(in_chunk))
+		open.erase(in_chunk);
+		return;
+	}
+
+	open.insert(in_chunk);
+
+	Want({ in_chunk.x - 1, in_chunk.y, in_chunk.z }, inout_terrain);
+	Want({ in_chunk.x + 1, in_chunk.y, in_chunk.z }, inout_terrain);
+	Want({ in_chunk.x, in_chunk.y - 1, in_chunk.z }, inout_terrain);
+	Want({ in_chunk.x, in_chunk.y + 1, in_chunk.z }, inout_terrain);
+	Want({ in_chunk.x, in_chunk.y, in_chunk.z - 1 }, inout_terrain);
+	Want({ in_chunk.x, in_chunk.y, in_chunk.z + 1 }, inout_terrain);
+}
+
+void ChunkLoader::SetWanted(const ChunkBox& in_box, const ChunkCoord& in_centre, Terrain& inout_terrain)
+{
+	if (in_box == box && in_centre == centre)
+	{
+		return;
+	}
+
+	centre = in_centre;
+	needsSort = true;
+
+	if (in_box != box)
+	{
+		box = in_box;
+
+		const auto hasLeft = [this](const ChunkCoord& in_chunk)
 		{
-			inout_terrain.RemoveChunk(in_chunk);
+			return box.Contains(in_chunk) == false;
+		};
+		std::erase_if(pending, hasLeft);
+		std::erase_if(open, hasLeft);
+		std::erase_if(loaded, [&](const LoadedChunk& in_loaded)
+		{
+			return hasLeft(in_loaded.coord);
+		});
+		std::erase_if(wanted, [&](const ChunkCoord& in_chunk)
+		{
+			const bool isGone = hasLeft(in_chunk);
+
+			if (isGone)
+			{
+				inout_terrain.RemoveChunk(in_chunk);
+			}
+
+			return isGone;
+		});
+
+		// What can be seen from what is still there. A copy, as more may open up meanwhile.
+		const std::vector<ChunkCoord> stillOpen(open.begin(), open.end());
+
+		for (const ChunkCoord& chunk : stillOpen)
+		{
+			WantBeyond(chunk, inout_terrain);
 		}
-	});
+	}
 
 	ForEachIn(box, [&](const ChunkCoord& in_chunk)
 	{
-		if (before.Contains(in_chunk) == false && inout_terrain.TryRestoreChunk(in_chunk))
+		if (in_chunk.y >= centre.y - ROWS_BELOW && in_chunk.y <= centre.y + ROWS_ABOVE)
 		{
-			loaded.push_back({ .coord = in_chunk });
-			return;
-		}
-
-		// One that was asked for before it left the box is still on its way
-		if (before.Contains(in_chunk) == false && asked.contains(in_chunk) == false)
-		{
-			pending.push_back(in_chunk);
-			needsSort = true;
+			Want(in_chunk, inout_terrain);
 		}
 	});
 }
@@ -85,11 +149,7 @@ void ChunkLoader::ReloadAll()
 	generator.Cancel();
 	asked.clear();
 
-	pending.clear();
-	ForEachIn(box, [this](const ChunkCoord& in_chunk)
-	{
-		pending.push_back(in_chunk);
-	});
+	pending.assign(wanted.begin(), wanted.end());
 
 	needsSort = true;
 }
@@ -101,7 +161,7 @@ void ChunkLoader::Load(Terrain& inout_terrain)
 		asked.erase(chunk.coord);
 
 		// What somebody has built is never replaced by what the generator makes.
-		if (box.Contains(chunk.coord) == false || inout_terrain.IsEdited(chunk.coord))
+		if (wanted.contains(chunk.coord) == false || inout_terrain.IsEdited(chunk.coord))
 		{
 			continue;
 		}
@@ -124,6 +184,8 @@ void ChunkLoader::Load(Terrain& inout_terrain)
 		{
 			loaded.push_back(std::move(now));
 		}
+
+		WantBeyond(chunk.coord, inout_terrain);
 	}
 
 	if (needsSort)
@@ -160,7 +222,7 @@ std::vector<LoadedChunk> ChunkLoader::TakeLoaded(size_t in_most)
 	return taken;
 }
 
-void ChunkLoader::HandOnChanged(const ChunkCoord& in_chunk)
+void ChunkLoader::HandOnChanged(const ChunkCoord& in_chunk, Terrain& inout_terrain)
 {
 	if (box.Contains(in_chunk) == false)
 	{
@@ -172,6 +234,7 @@ void ChunkLoader::HandOnChanged(const ChunkCoord& in_chunk)
 		return in_loaded.coord == in_chunk;
 	});
 	loaded.push_front({ .coord = in_chunk });
+	WantBeyond(in_chunk, inout_terrain);
 }
 
 void ChunkLoader::HandOnAll(const Terrain& in_terrain)
@@ -196,7 +259,7 @@ size_t ChunkLoader::GetWaitingCount() const
 {
 	const auto isWanted = [this](const ChunkCoord& in_chunk)
 	{
-		return box.Contains(in_chunk);
+		return wanted.contains(in_chunk);
 	};
 
 	return pending.size() + loaded.size() + static_cast<size_t>(std::count_if(asked.begin(), asked.end(), isWanted));

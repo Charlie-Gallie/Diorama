@@ -64,6 +64,9 @@ public:
 		DVec3 focus = { 0.0, 0.0, 0.0 };
 		double loadedRadius = 0.0;
 
+		// The same straight down.
+		double loadedDepth = 0.0;
+
 		// False when the box has yet to follow it, as after a jump
 		bool isAroundFocus = false;
 

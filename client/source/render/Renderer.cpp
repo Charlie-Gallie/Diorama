@@ -53,7 +53,10 @@ static_assert(
 	"SceneShared.hlsli and solar/world/Block.hpp disagree on the size of a block or a chunk"
 );
 
-static_assert(sizeof(shader::SceneConstants) == 16 * (4 + 2 * (1 + 2 * shader::cutawayCutLayers) + 1 + 1 + 2 + 2 + 2 + 2), "SceneConstants must be laid out in whole 16 byte rows, as in HLSL");
+static_assert(
+	sizeof(shader::SceneConstants) == 16 * (5 + 2 * (1 + 2 * shader::cutawayCutLayers) + 1 + 1 + 2 + 2 + 2 + 2),
+	"SceneConstants must be laid out in whole 16 byte rows, as in HLSL"
+);
 
 // Every layer of one of the two maps
 constexpr size_t cutawayMapBytes = sizeof(uint32_t) * shader::cutawaySize * shader::cutawaySize * shader::cutawayLayers;
@@ -3049,6 +3052,8 @@ void Renderer::Render(
 		// Where it starts is a share of where it ends, so a nearer edge fades sooner too
 		const Vec3 fadeCentre = terrainFadeCentre - origin;
 		sceneData.terrainFade = Vec4(fadeCentre.x, fadeCentre.z, terrainFadeRadius * 0.7f, terrainFadeRadius);
+		sceneData.terrainDepthFade =
+			Vec4(fadeCentre.y, terrainFadeDepth * 0.7f, terrainFadeDepth, 0.0f);
 
 		const glm::i64vec3 originBlock = glm::i64vec3(originChunk) * static_cast<int64_t>(world::chunkBlocks);
 

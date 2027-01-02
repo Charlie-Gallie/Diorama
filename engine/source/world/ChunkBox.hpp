@@ -53,6 +53,9 @@ inline constexpr double boxHysteresis = 0.5;
 // The chunk a point in metres is in
 ChunkCoord ChunkOf(const DVec3& in_position);
 
+// How far under the point it follows a box of this many chunks is sure to reach, in meters.
+double GetLeastDepth(int64_t in_height);
+
 // The box of this size to have around a point, which is in_box itself unless the point has strayed too far from
 // where it belongs in it
 ChunkBox FollowWithBox(const ChunkBox& in_box, const ChunkCoord& in_size, const DVec3& in_focus);

@@ -618,8 +618,15 @@ float4 main(PSInput in_input) : SV_Target
 
 		// Measured across the ground only, so it reads as the world thinning out with distance rather
 		// than as a dome over the player
-		const float2 fromCentre = (origin + direction * distance).xz - scene.terrainFade.xy;
-		colour = lerp(colour, SkyColour(direction), smoothstep(scene.terrainFade.z, scene.terrainFade.w, length(fromCentre)));
+		const float3 reachedPoint = origin + direction * distance;
+		const float2 fromCentre = reachedPoint.xz - scene.terrainFade.xy;
+		const float outwards = smoothstep(scene.terrainFade.z, scene.terrainFade.w, length(fromCentre));
+
+		// And down from there, or the ground would end at a line for someone high above it.
+		const float downwards =
+			smoothstep(scene.terrainDepthFade.y, scene.terrainDepthFade.z, scene.terrainDepthFade.x - reachedPoint.y);
+
+		colour = lerp(colour, SkyColour(direction), max(outwards, downwards));
 	}
 
 	if (isPlayerHidden)
