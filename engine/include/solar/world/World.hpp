@@ -156,7 +156,9 @@ GroundHit FindGround(double in_x, double in_z, double in_fromY, double in_toY);
 
 // The number a block type has for this session, such as "base:stone". Numbers are handed out at
 // runtime, so look one up once rather than keeping it anywhere that outlives the session. A name
-// nothing has registered gives air and is reported
+// nothing has registered gives air and is reported.
+//
+// A variation is "base:wood[type=walnut,style=log,wear=worn]". What is left out is as the block has it.
 BlockType FindBlockType(std::string_view in_name);
 
 // Replaces a whole chunk with in_blocks, which holds chunkBlockCount entries laid out as

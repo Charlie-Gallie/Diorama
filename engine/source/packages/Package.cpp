@@ -1,7 +1,9 @@
 #include "packages/Package.hpp"
 
 #include "core/PlainName.hpp"
+#include "packages/AssetPath.hpp"
 #include "packages/BlockFile.hpp"
+#include "packages/MaterialFile.hpp"
 #include "packages/TomlFile.hpp"
 #include "solar/core/Filesystem.hpp"
 #include "solar/core/Log.hpp"
@@ -9,38 +11,63 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace solar
 {
 namespace
 {
-[[nodiscard]] Error LoadBlocks(
-	const std::string& in_folder,
+// The names of a package's blocks or materials. A package need not have any.
+[[nodiscard]] Error ListAssets(
 	std::string_view in_package,
-	world::BlockTypes& inout_blockTypes
+	std::string_view in_folder,
+	std::string_view in_extension,
+	std::vector<std::string>& out_names
 )
 {
-	const std::string folder = in_folder + "/assets/blocks";
+	const std::string folder = AssetFolderOf(in_package, in_folder);
 	int64_t modified = 0;
 
-	// A package need not have any
 	if (filesystem::GetModifiedTime(folder.c_str(), modified) != Error::NONE)
 	{
+		out_names.clear();
 		return Error::NONE;
 	}
 
+	return filesystem::ListFiles(folder.c_str(), in_extension, out_names);
+}
+
+[[nodiscard]] Error LoadBlocks(std::string_view in_package, world::BlockTypes& inout_blockTypes)
+{
+	BlockReader reader;
 	std::vector<std::string> names;
 
-	if (const Error error = filesystem::ListFiles(folder.c_str(), BLOCK_EXTENSION, names); error != Error::NONE)
+	if (const Error error = ListAssets(in_package, MATERIAL_FOLDER, MATERIAL_EXTENSION, names); error != Error::NONE)
 	{
 		return error;
 	}
 
-	BlockReader reader;
+	for (const std::string& name : names)
+	{
+		const Material* const material = reader.FindMaterial(name, in_package);
+
+		if (material == nullptr)
+		{
+			return Error::INVALID_DATA;
+		}
+
+		inout_blockTypes.AddMaterial(std::string(in_package) + ":" + name, material->family);
+	}
+
+	if (const Error error = ListAssets(in_package, BLOCK_FOLDER, BLOCK_EXTENSION, names); error != Error::NONE)
+	{
+		return error;
+	}
 
 	for (const std::string& name : names)
 	{
@@ -54,9 +81,8 @@ namespace
 
 		const bool wasAdded = inout_blockTypes.Add({
 			.name = fullName,
-			.variants = static_cast<int>(block.drawings.size()),
 			.isSolid = block.isSolid,
-			.hasRandomTurn = block.hasRandomTurn,
+			.options = std::make_shared<const world::BlockOptions>(std::move(block.options)),
 		});
 
 		if (wasAdded == false)
@@ -140,7 +166,7 @@ Error LoadPackage(std::string_view in_name, world::BlockTypes& inout_blockTypes,
 		}
 	}
 
-	if (const Error error = LoadBlocks(folder, in_name, inout_blockTypes); error != Error::NONE)
+	if (const Error error = LoadBlocks(in_name, inout_blockTypes); error != Error::NONE)
 	{
 		return error;
 	}

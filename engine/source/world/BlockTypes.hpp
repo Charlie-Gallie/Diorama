@@ -1,37 +1,39 @@
 #pragma once
 
-#include "solar/world/Block.hpp"
-
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <limits>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <vector>
+
+#include "solar/world/Block.hpp"
+#include "world/BlockOptions.hpp"
 
 namespace solar::world
 {
-// Far more than anyone would draw, and few enough that a slip of the keyboard is caught
-inline constexpr int mostBlockVariants = 256;
-
-// What a package says about one kind of block
+// What the game has to know about a block, besides what it looks like.
 struct BlockDefinition
 {
-	// With the package it comes from, such as "base:stone". This is what a block really is, and its
-	// number only stands for it until the game closes
+	// With the package it comes from, such as "base:stone", and what is chosen if it is a variation.
+	// This is what a block really is, and its number only stands for it until the game closes.
 	std::string name;
 
-	// How many patterns it has, one of which is picked for each block from where the block is
-	int variants = 1;
-
-	// Whether it stops whatever walks into it
+	// Whether it stops whatever walks into it.
 	bool isSolid = true;
 
-	// Whether each is drawn turned some way that comes from where it is, so that a field of them does not line up.
-	// Which way it was placed is then ignored
-	bool hasRandomTurn = false;
+	// What can be chosen about it. Null if nothing can, and for a variation, as it has been chosen already.
+	std::shared_ptr<const BlockOptions> options;
 };
 
-// Every kind of block there is this session, and the number each one has. All of a server's worlds
-// share one, so a number means the same block everywhere
+// Every kind of block there is this session and every variation in use, and the number each one has.
+// All of a server's worlds share one, so a number means the same block everywhere.
+//
+// More are added while the game runs, and anything may be asked from any thread meanwhile, as terrain is
+// generated on several.
 class BlockTypes
 {
 public:
@@ -40,30 +42,51 @@ public:
 	BlockTypes(const BlockTypes&) = delete;
 	BlockTypes& operator=(const BlockTypes&) = delete;
 
-	// Gives a definition the next number. False if the name is taken or there are no numbers left
+	// Gives a definition the next number. False if the name is taken or there are no numbers left.
 	[[nodiscard]] bool Add(BlockDefinition in_definition);
 
-	// Air for a name nothing has added
-	BlockType Find(std::string_view in_name) const;
+	// Lets every option that takes the family have the material. in_name has the package it is in.
+	void AddMaterial(std::string_view in_name, std::string_view in_family);
 
-	// Air's for a number nothing has
+	// Makes a variation that nothing has asked for yet.
+	// Air for a name there is no block for, and the reason is logged if it is a variation that cannot be.
+	BlockType FindOrMake(std::string_view in_name);
+
+	// Air's for a number nothing has.
 	const BlockDefinition& Get(BlockType in_type) const
 	{
-		return definitions[in_type.value < definitions.size() ? in_type.value : airBlock.value];
+		const size_t number = in_type.value < GetCount() ? in_type.value : airBlock.value;
+
+		return (*pages[number / PAGE_SIZE])[number % PAGE_SIZE];
 	}
 
-	// Whether there is such a block. Anything that comes from a module or over the network may not be one
+	// Whether there is such a block. Anything that comes from a module or over the network may not be one.
 	bool Has(BlockEntry in_entry) const;
 
-	// How many there are with air, so every type's number is below this
+	// How many there are with air, so every type's number is below this.
 	int GetCount() const
 	{
-		return static_cast<int>(definitions.size());
+		return count.load(std::memory_order_acquire);
 	}
 
 private:
-	// A type's number is its index here
-	std::vector<BlockDefinition> definitions;
+	static constexpr size_t PAGE_SIZE = 256;
+	static constexpr size_t MOST_TYPES = size_t{ std::numeric_limits<uint16_t>::max() } + 1;
+
+	using Page = std::array<BlockDefinition, PAGE_SIZE>;
+
+	[[nodiscard]] bool AddLocked(BlockDefinition in_definition);
+
+	// A type's number is its place in these.
+	// In pages, so that a definition never moves and can be read while another is added.
+	std::array<std::unique_ptr<Page>, MOST_TYPES / PAGE_SIZE> pages;
+
+	// Raised only once the definition is in place.
+	std::atomic<int> count = 0;
+
+	// Guards what is below, and adding.
+	std::mutex mutex;
 	std::unordered_map<std::string, BlockType> byName;
+	MaterialFamilies families;
 };
 }

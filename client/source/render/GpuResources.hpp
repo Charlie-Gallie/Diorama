@@ -247,6 +247,18 @@ struct SunBeamSource
 	bool operator==(const SunBeamSource&) const = default;
 };
 
+// The voxels of every kind of block, tiled in 3D, with each pattern's colors beside them. Only ever added to, unless
+// the blocks' files change
+struct PatternLibrary
+{
+	GpuHandle<SDL_GPUTexture> texture;
+	GpuHandle<SDL_GPUBuffer> colors;
+
+	// How many patterns there are, and how many there is room for
+	int count = 0;
+	int capacity = 0;
+};
+
 // Everything the renderer holds on the GPU. Members are destroyed in reverse order, so the
 // device is declared first to outlive everything made from it, and ImGui last so it shuts
 // down while the device it draws with still exists
@@ -284,13 +296,10 @@ struct GpuResources
 	GpuHandle<SDL_GPUBuffer> modelBuffer;
 	std::vector<LoadedModel> loadedModels;
 
-	// Every block type's voxels, tiled in 3D, with each pattern's colours beside them. Replaced
-	// whole when the block types change. Which patterns each type uses stays on this side, because
-	// a chunk's blocks are resolved to their patterns as they upload
-	GpuHandle<SDL_GPUTexture> patternTexture;
-	GpuHandle<SDL_GPUBuffer> blockColourBuffer;
+	// Which patterns each block type uses stays on this side, because a chunk's blocks are resolved to their
+	// patterns as they upload
+	PatternLibrary patterns;
 	std::vector<BlockLook> blockLooks;
-	int patternCount = 0;
 
 	// The resident terrain: one block entry per texel, in slots of a chunk each
 	GpuHandle<SDL_GPUTexture> terrainBlockTexture;

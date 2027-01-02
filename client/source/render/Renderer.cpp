@@ -409,6 +409,201 @@ GpuHandle<SDL_GPUBuffer> CreateStorageBuffer(SDL_GPUDevice* in_gpuDevice, size_t
 	return GpuHandle<SDL_GPUBuffer>(in_gpuDevice, SDL_CreateGPUBuffer(in_gpuDevice, &info));
 }
 
+// Whether every pattern is there and the right size, and every look only names patterns that are
+bool AreUsable(std::span<const BlockPattern> in_patterns, std::span<const BlockLook> in_looks)
+{
+	// The GPU entry holds the pattern plus one in 16 bits
+	if (in_patterns.size() > shader::gpuBlockPatternMask)
+	{
+		SOLAR_LOG_ERR(
+			RENDER, "{} block patterns is more than the {} a block entry can name",
+			in_patterns.size(), shader::gpuBlockPatternMask
+		);
+		return false;
+	}
+
+	for (const BlockPattern& pattern : in_patterns)
+	{
+		if (pattern.grid == nullptr || pattern.palette == nullptr || pattern.grid->size != IVec3(world::blockVoxels))
+		{
+			SOLAR_LOG_ERR(
+				RENDER, "A block pattern is missing, or is not {} voxels along each side", world::blockVoxels
+			);
+			return false;
+		}
+	}
+
+	for (const BlockLook& look : in_looks)
+	{
+		if (look.firstPattern < 0 || look.variantCount < 0 ||
+			static_cast<size_t>(look.firstPattern) + static_cast<size_t>(look.variantCount) > in_patterns.size())
+		{
+			SOLAR_LOG_ERR(RENDER, "A block type names patterns that do not exist");
+			return false;
+		}
+	}
+
+	return true;
+}
+
+// What one pattern's colors take in the buffer
+constexpr size_t patternColorBytes = sizeof(Vec4) * shader::patternColours * shader::patternRuns;
+
+// Copies patterns into a library from in_first on. One transfer buffer holds them all, as a driver only allows so many
+[[nodiscard]] bool UploadPatterns(
+	SDL_GPUDevice* in_gpuDevice,
+	SDL_GPUCopyPass* in_copyPass,
+	const PatternLibrary& in_library,
+	int in_first,
+	std::span<const BlockPattern> in_patterns
+)
+{
+	constexpr size_t voxelBytes = size_t{ world::blockVoxels } * world::blockVoxels * world::blockVoxels;
+
+	const size_t colorsStart = in_patterns.size() * voxelBytes;
+	std::vector<uint8_t> bytes(colorsStart + in_patterns.size() * patternColorBytes);
+	std::vector<Vec4> colors(static_cast<size_t>(shader::patternColours) * shader::patternRuns);
+
+	for (size_t index = 0; index < in_patterns.size(); ++index)
+	{
+		const BlockPattern& pattern = in_patterns[index];
+
+		std::copy(pattern.grid->materials.begin(), pattern.grid->materials.end(), bytes.data() + index * voxelBytes);
+		std::copy(pattern.palette->colours.begin(), pattern.palette->colours.end(), colors.begin());
+		AverageSurfaces(
+			*pattern.grid, *pattern.palette,
+			colors.data() + shader::patternColours, colors.data() + 2 * shader::patternColours
+		);
+		SDL_memcpy(bytes.data() + colorsStart + index * patternColorBytes, colors.data(), patternColorBytes);
+	}
+
+	const GpuHandle<SDL_GPUTransferBuffer> transfer = StageBytes(in_gpuDevice, bytes.data(), bytes.size());
+
+	if (transfer.Get() == nullptr)
+	{
+		return false;
+	}
+
+	for (size_t index = 0; index < in_patterns.size(); ++index)
+	{
+		// Tiled across X first, then Y, then Z, so that thousands stay well inside every axis limit
+		const int place = in_first + static_cast<int>(index);
+
+		SDL_GPUTextureTransferInfo source{};
+		source.transfer_buffer = transfer.Get();
+		source.offset = static_cast<Uint32>(index * voxelBytes);
+
+		SDL_GPUTextureRegion destination{};
+		destination.texture = in_library.texture.Get();
+		destination.x = static_cast<Uint32>(place % shader::patternTiles * world::blockVoxels);
+		destination.y = static_cast<Uint32>(place / shader::patternTiles % shader::patternTiles * world::blockVoxels);
+		destination.z = static_cast<Uint32>(place / (shader::patternTiles * shader::patternTiles) * world::blockVoxels);
+		destination.w = world::blockVoxels;
+		destination.h = world::blockVoxels;
+		destination.d = world::blockVoxels;
+
+		SDL_UploadToGPUTexture(in_copyPass, &source, &destination, false);
+	}
+
+	SDL_GPUTransferBufferLocation source{};
+	source.transfer_buffer = transfer.Get();
+	source.offset = static_cast<Uint32>(colorsStart);
+
+	SDL_GPUBufferRegion destination{};
+	destination.buffer = in_library.colors.Get();
+	destination.offset = static_cast<Uint32>(static_cast<size_t>(in_first) * patternColorBytes);
+	destination.size = static_cast<Uint32>(in_patterns.size() * patternColorBytes);
+
+	SDL_UploadToGPUBuffer(in_copyPass, &source, &destination, false);
+
+	return true;
+}
+
+// Makes a library of in_patterns, after those of in_old if there is one. in_old gives up its texture and buffer if
+// there is room left in them, and is copied into larger ones if not
+[[nodiscard]] bool MakeLibrary(
+	SDL_GPUDevice* in_gpuDevice,
+	PatternLibrary* inout_old,
+	std::span<const BlockPattern> in_patterns,
+	PatternLibrary& out_library
+)
+{
+	// One layer of tiles
+	constexpr int fewest = shader::patternTiles * shader::patternTiles;
+
+	const int first = inout_old != nullptr ? inout_old->count : 0;
+	const int count = first + static_cast<int>(in_patterns.size());
+	const bool hasRoom = inout_old != nullptr && count <= inout_old->capacity;
+
+	PatternLibrary grown;
+
+	if (hasRoom == false)
+	{
+		// Doubled, so that one added now and then is rarely the one that has to copy the rest
+		grown.capacity = fewest;
+
+		while (grown.capacity < count)
+		{
+			grown.capacity *= 2;
+		}
+
+		const IVec3 tiles(shader::patternTiles, shader::patternTiles, grown.capacity / fewest);
+		const IVec3 size = tiles * world::blockVoxels;
+
+		grown.texture = GpuHandle<SDL_GPUTexture>(in_gpuDevice, CreateVoxelTexture(in_gpuDevice, size));
+		grown.colors = CreateStorageBuffer(in_gpuDevice, static_cast<size_t>(grown.capacity) * patternColorBytes);
+
+		if (grown.texture.Get() == nullptr || grown.colors.Get() == nullptr)
+		{
+			SOLAR_LOG_ERR(RENDER, "Failed to create the block pattern library: {}", SDL_GetError());
+			return false;
+		}
+	}
+
+	SDL_GPUCommandBuffer* const commandBuffer = SDL_AcquireGPUCommandBuffer(in_gpuDevice);
+
+	if (commandBuffer == nullptr)
+	{
+		SOLAR_LOG_ERR(RENDER, "Failed to acquire a command buffer for the block patterns: {}", SDL_GetError());
+		return false;
+	}
+
+	SDL_GPUCopyPass* const copyPass = SDL_BeginGPUCopyPass(commandBuffer);
+
+	if (hasRoom == false && first > 0)
+	{
+		const SDL_GPUTextureLocation oldTexture{ .texture = inout_old->texture.Get() };
+		const SDL_GPUTextureLocation newTexture{ .texture = grown.texture.Get() };
+		const SDL_GPUBufferLocation oldColors{ .buffer = inout_old->colors.Get() };
+		const SDL_GPUBufferLocation newColors{ .buffer = grown.colors.Get() };
+		constexpr Uint32 side = shader::patternTiles * world::blockVoxels;
+
+		SDL_CopyGPUTextureToTexture(
+			copyPass, &oldTexture, &newTexture, side, side,
+			static_cast<Uint32>(inout_old->capacity / fewest * world::blockVoxels), false
+		);
+		SDL_CopyGPUBufferToBuffer(
+			copyPass, &oldColors, &newColors,
+			static_cast<Uint32>(static_cast<size_t>(first) * patternColorBytes), false
+		);
+	}
+
+	const bool isUploaded = UploadPatterns(in_gpuDevice, copyPass, hasRoom ? *inout_old : grown, first, in_patterns);
+
+	SDL_EndGPUCopyPass(copyPass);
+	SDL_SubmitGPUCommandBuffer(commandBuffer);
+
+	if (isUploaded == false)
+	{
+		return false;
+	}
+
+	out_library = hasRoom ? std::move(*inout_old) : std::move(grown);
+	out_library.count = count;
+
+	return true;
+}
+
 // Doubles rather than fitting exactly, so a scene that keeps growing does not recreate the
 // buffer every frame
 [[nodiscard]] bool EnsureCapacity(SDL_GPUDevice* in_gpuDevice, FrameBuffer& inout_buffer, size_t in_bytes)
@@ -1207,8 +1402,8 @@ void DrawHeldBlock(
 	const int turns = look.hasRandomTurn ? 0 : static_cast<int>(world::BlockOrientationOf(in_block) & 3u);
 	const shader::HeldBlockConstants data = { .pattern = { look.firstPattern, turns, 0, 0 } };
 
-	SDL_GPUTexture* const patterns = in_gpu.patternTexture.Get();
-	SDL_GPUBuffer* const colors = in_gpu.blockColourBuffer.Get();
+	SDL_GPUTexture* const patterns = in_gpu.patterns.texture.Get();
+	SDL_GPUBuffer* const colors = in_gpu.patterns.colors.Get();
 
 	SDL_SetGPUViewport(in_pass, &viewport);
 	SDL_BindGPUGraphicsPipeline(in_pass, in_gpu.heldBlockPipeline.Get());
@@ -1465,10 +1660,10 @@ void FindTerrainDistances(GpuResources& inout_gpu, SDL_GPUCommandBuffer* in_comm
 		return false;
 	}
 
-	inout_gpu.patternTexture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, IVec3(world::blockVoxels)));
-	inout_gpu.blockColourBuffer = CreateStorageBuffer(gpuDevice, sizeof(Vec4) * shader::patternColours);
+	inout_gpu.patterns.texture = GpuHandle<SDL_GPUTexture>(gpuDevice, CreateVoxelTexture(gpuDevice, IVec3(world::blockVoxels)));
+	inout_gpu.patterns.colors = CreateStorageBuffer(gpuDevice, sizeof(Vec4) * shader::patternColours);
 
-	if (inout_gpu.terrainBlockTexture.Get() == nullptr || inout_gpu.patternTexture.Get() == nullptr || inout_gpu.blockColourBuffer.Get() == nullptr)
+	if (inout_gpu.terrainBlockTexture.Get() == nullptr || inout_gpu.patterns.texture.Get() == nullptr || inout_gpu.patterns.colors.Get() == nullptr)
 	{
 		SOLAR_LOG_ERR(RENDER, "Failed to create the terrain volumes: {}", SDL_GetError());
 		return false;
@@ -1515,7 +1710,7 @@ void FindTerrainDistances(GpuResources& inout_gpu, SDL_GPUCommandBuffer* in_comm
 	}
 
 	inout_gpu.chunkTops.assign(static_cast<size_t>(terrainSlots.x) * terrainSlots.y * terrainSlots.z, 0);
-	inout_gpu.patternCount = 0;
+	inout_gpu.patterns.count = 0;
 
 	SDL_GPUCommandBuffer* commandBuffer = SDL_AcquireGPUCommandBuffer(gpuDevice);
 
@@ -1562,8 +1757,8 @@ void FindTerrainDistances(GpuResources& inout_gpu, SDL_GPUCommandBuffer* in_comm
 
 	if (succeeded)
 	{
-		transfers.push_back(UploadRegion(gpuDevice, copyPass, inout_gpu.patternTexture.Get(), emptyPattern.data(), emptyPattern.size(), IVec3(0), IVec3(world::blockVoxels)));
-		transfers.push_back(UploadBuffer(gpuDevice, copyPass, inout_gpu.blockColourBuffer.Get(), noColours.data(), sizeof(noColours)));
+		transfers.push_back(UploadRegion(gpuDevice, copyPass, inout_gpu.patterns.texture.Get(), emptyPattern.data(), emptyPattern.size(), IVec3(0), IVec3(world::blockVoxels)));
+		transfers.push_back(UploadBuffer(gpuDevice, copyPass, inout_gpu.patterns.colors.Get(), noColours.data(), sizeof(noColours)));
 
 		for (const GpuHandle<SDL_GPUTransferBuffer>& transfer : transfers)
 		{
@@ -2130,10 +2325,8 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 }
 
 Error Renderer::SetBlockPatterns(
-	const BlockPattern* in_patterns,
-	int in_patternCount,
-	const BlockLook* in_looks,
-	int in_lookCount,
+	std::span<const BlockPattern> in_patterns,
+	std::span<const BlockLook> in_looks,
 	bool& out_wasTerrainForgotten
 )
 {
@@ -2141,122 +2334,26 @@ Error Renderer::SetBlockPatterns(
 
 	SOLAR_ASSERT(gpu != nullptr, "SetBlockPatterns called before Initialize");
 
-	SDL_GPUDevice* const gpuDevice = gpu->device.Get();
-
-	if (in_patterns == nullptr || in_looks == nullptr || in_patternCount <= 0 || in_lookCount <= 0)
+	if (AreUsable(in_patterns, in_looks) == false)
 	{
-		SOLAR_LOG_ERR(RENDER, "Block patterns need at least one pattern and one look");
 		return Error::INVALID_DATA;
 	}
 
-	const IVec3 patternSize(world::blockVoxels);
+	// Built beside the old one and swapped in only once the upload is under way, as models are.
+	PatternLibrary library;
 
-	for (int index = 0; index < in_patternCount; ++index)
+	if (MakeLibrary(gpu->device.Get(), nullptr, in_patterns, library) == false)
 	{
-		const BlockPattern& pattern = in_patterns[index];
-
-		if (pattern.grid == nullptr || pattern.palette == nullptr || pattern.grid->size != patternSize)
-		{
-			SOLAR_LOG_ERR(RENDER, "Block pattern {} is missing, or is not {} voxels along each side", index, world::blockVoxels);
-			return Error::INVALID_DATA;
-		}
-	}
-
-	// The GPU entry holds the pattern plus one in 16 bits
-	if (in_patternCount > shader::gpuBlockPatternMask)
-	{
-		SOLAR_LOG_ERR(RENDER, "{} block patterns is more than the {} a block entry can name", in_patternCount, shader::gpuBlockPatternMask);
-		return Error::INVALID_DATA;
-	}
-
-	for (int type = 0; type < in_lookCount; ++type)
-	{
-		const BlockLook& look = in_looks[type];
-
-		if (look.firstPattern < 0 || look.variantCount < 0 || look.firstPattern + look.variantCount > in_patternCount)
-		{
-			SOLAR_LOG_ERR(RENDER, "Block type {} names patterns that do not exist", type);
-			return Error::INVALID_DATA;
-		}
-	}
-
-	// Tiled across X first, then Y, then Z, so a handful of patterns makes a small texture and
-	// thousands still stay well inside every axis limit
-	const int tilesX = SDL_min(in_patternCount, shader::patternTiles);
-	const int tilesY = SDL_min((in_patternCount + shader::patternTiles - 1) / shader::patternTiles, shader::patternTiles);
-	const int tilesZ = (in_patternCount + shader::patternTiles * shader::patternTiles - 1) / (shader::patternTiles * shader::patternTiles);
-
-	const IVec3 librarySize = IVec3(tilesX, tilesY, tilesZ) * world::blockVoxels;
-
-	std::vector<Vec4> colours(static_cast<size_t>(in_patternCount) * shader::patternColours * shader::patternRuns);
-
-	for (int index = 0; index < in_patternCount; ++index)
-	{
-		const BlockPattern& pattern = in_patterns[index];
-		Vec4* const run = &colours[static_cast<size_t>(index) * shader::patternColours * shader::patternRuns];
-
-		std::copy(pattern.palette->colours.begin(), pattern.palette->colours.end(), run);
-		AverageSurfaces(*pattern.grid, *pattern.palette, run + shader::patternColours, run + 2 * shader::patternColours);
-	}
-
-	// Built beside the old ones and swapped in only once the upload is under way, as models are
-	GpuHandle<SDL_GPUTexture> newPatternTexture(gpuDevice, CreateVoxelTexture(gpuDevice, librarySize));
-	GpuHandle<SDL_GPUBuffer> newColourBuffer = CreateStorageBuffer(gpuDevice, colours.size() * sizeof(Vec4));
-
-	if (newPatternTexture.Get() == nullptr || newColourBuffer.Get() == nullptr)
-	{
-		SOLAR_LOG_ERR(RENDER, "Failed to create the block pattern library: {}", SDL_GetError());
 		return Error::RENDERER_FAILURE;
 	}
 
-	SDL_GPUCommandBuffer* commandBuffer = SDL_AcquireGPUCommandBuffer(gpuDevice);
-
-	if (commandBuffer == nullptr)
-	{
-		SOLAR_LOG_ERR(RENDER, "Failed to acquire a command buffer for the block patterns: {}", SDL_GetError());
-		return Error::RENDERER_FAILURE;
-	}
-
-	std::vector<GpuHandle<SDL_GPUTransferBuffer>> transfers;
-	SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(commandBuffer);
-
-	for (int index = 0; index < in_patternCount; ++index)
-	{
-		const IVec3 tile(
-			index % shader::patternTiles,
-			(index / shader::patternTiles) % shader::patternTiles,
-			index / (shader::patternTiles * shader::patternTiles)
-		);
-
-		const std::vector<uint8_t>& materials = in_patterns[index].grid->materials;
-
-		transfers.push_back(UploadRegion(
-			gpuDevice, copyPass, newPatternTexture.Get(), materials.data(), materials.size(), tile * world::blockVoxels, patternSize
-		));
-	}
-
-	transfers.push_back(UploadBuffer(gpuDevice, copyPass, newColourBuffer.Get(), colours.data(), colours.size() * sizeof(Vec4)));
-
-	SDL_EndGPUCopyPass(copyPass);
-	SDL_SubmitGPUCommandBuffer(commandBuffer);
-
-	for (const GpuHandle<SDL_GPUTransferBuffer>& transfer : transfers)
-	{
-		if (transfer.Get() == nullptr)
-		{
-			return Error::RENDERER_FAILURE;
-		}
-	}
-
-	gpu->patternTexture = std::move(newPatternTexture);
-	gpu->blockColourBuffer = std::move(newColourBuffer);
-	gpu->patternCount = in_patternCount;
+	gpu->patterns = std::move(library);
 
 	// The resident chunks hold the numbers of patterns, which still mean the same if only what the
 	// patterns look like has changed.
-	if (std::equal(gpu->blockLooks.begin(), gpu->blockLooks.end(), in_looks, in_looks + in_lookCount) == false)
+	if (std::equal(gpu->blockLooks.begin(), gpu->blockLooks.end(), in_looks.begin(), in_looks.end()) == false)
 	{
-		gpu->blockLooks.assign(in_looks, in_looks + in_lookCount);
+		gpu->blockLooks.assign(in_looks.begin(), in_looks.end());
 		out_wasTerrainForgotten = true;
 
 		if (FillTerrain(*gpu, { { IVec3(0), terrainSlots * world::chunkBlocks } }, openAir) != Error::NONE)
@@ -2265,11 +2362,54 @@ Error Renderer::SetBlockPatterns(
 		}
 	}
 
-	SOLAR_LOG_TRACE(
-		RENDER,
-		"Uploaded {} block patterns for {} block types into a {}x{}x{} library",
-		in_patternCount, in_lookCount - 1, librarySize.x, librarySize.y, librarySize.z
-	);
+	SOLAR_LOG_TRACE(RENDER, "Uploaded {} block patterns for {} block types", in_patterns.size(), in_looks.size() - 1);
+
+	return Error::NONE;
+}
+
+Error Renderer::AddBlockPatterns(std::span<const BlockPattern> in_patterns, std::span<const BlockLook> in_looks)
+{
+	SOLAR_ASSERT(gpu != nullptr, "AddBlockPatterns called before Initialize");
+
+	const size_t firstLook = gpu->blockLooks.size();
+	const int firstPattern = gpu->patterns.count;
+
+	// Whatever goes wrong, the types after these still have to end up in the right places.
+	gpu->blockLooks.resize(firstLook + in_looks.size());
+
+	if (AreUsable(in_patterns, in_looks) == false)
+	{
+		return Error::INVALID_DATA;
+	}
+
+	if (in_patterns.empty())
+	{
+		return Error::NONE;
+	}
+
+	if (static_cast<size_t>(firstPattern) + in_patterns.size() > shader::gpuBlockPatternMask)
+	{
+		SOLAR_LOG_ERR(RENDER, "There is no room for {} more block patterns", in_patterns.size());
+		return Error::INVALID_DATA;
+	}
+
+	PatternLibrary library;
+
+	if (MakeLibrary(gpu->device.Get(), &gpu->patterns, in_patterns, library) == false)
+	{
+		return Error::RENDERER_FAILURE;
+	}
+
+	gpu->patterns = std::move(library);
+
+	for (size_t index = 0; index < in_looks.size(); ++index)
+	{
+		BlockLook& look = gpu->blockLooks[firstLook + index];
+		look = in_looks[index];
+		look.firstPattern += firstPattern;
+	}
+
+	SOLAR_LOG_TRACE(RENDER, "Added {} block patterns for {} block types", in_patterns.size(), in_looks.size());
 
 	return Error::NONE;
 }
@@ -2788,7 +2928,7 @@ void Renderer::Render(
 		SDL_GPUTexture* const volumes[] = {
 			gpu->voxelTexture.Get(),
 			gpu->coarseTexture.Get(),
-			gpu->patternTexture.Get(),
+			gpu->patterns.texture.Get(),
 			gpu->terrainBlockTexture.Get(),
 			gpu->cutawayTexture.Get(),
 			gpu->roomLightTexture.Get(),
@@ -2802,7 +2942,7 @@ void Renderer::Render(
 		SDL_GPUBuffer* const buffers[] = {
 			gpu->modelBuffer.Get(),
 			gpu->instances.buffer.Get(),
-			gpu->blockColourBuffer.Get(),
+			gpu->patterns.colors.Get(),
 			gpu->instanceTiles.buffer.Get(),
 		};
 

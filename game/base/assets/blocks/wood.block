@@ -1,55 +1,374 @@
+# Nobody paints a log.
+limits = [ { when = { style = "log" }, only = { paint = "none" } } ]
+
 [parts]
-wood = { material = "wood", shades = "abcdefgh" }
+wood = { material = "oak", shades = "abcdefgh" }
+
+[options]
+type = { part = "wood", family = "wood" }
+style = { drawings = ["planks", "upright", "log", "beam", "parquet", "panel", "shingles"] }
 
 [drawings]
-all = [
+planks = [
 # bottom                                                                                                  top
 '''
-.e...ee... .e...ee... .e...ee... .e...ee... .e...ee... .e...ee... .e...ee... .e...ee... .e...ee... .e...ee...
-..c..eeega .dcddeeega .dcddeeega .dcddeeega .dcddeeega .dcddeeega .dcddeeega .dcddeeega .dcddeeega ..c..eeega
-.a.aaee.ga .adaaeehga .adaaeehga .adaaeehga .adaaeehga .adaaeehga .adaaeehga .adaaeehga .adaaeehga .a.aaee.ga
-e.ccce..ee ebcccedhee ebcccedhee ebcccedhee ebcccedhee ebcccedhee ebcccedhee ebcccedhee ebcccedhee e.ccce..ee
-.a..ecaaa. .addecaaa. .addecaaa. .addecaaa. .addecaaa. .addecaaa. .addecaaa. .addecaaa. .addecaaa. .a..ecaaa.
-e.c..caea. ehcbbcaea. ehcbbcaea. ehcbbcaea. ehcbbcaea. ehcbbcaea. ehcbbcaea. ehcbbcaea. ehcbbcaea. e.c..caea.
-c.a....g.g cbabbbdgfg cbabbbdgfg cbabbbdgfg cbabbbdgfg cbabbbdgfg cbabbbdgfg cbabbbdgfg cbabbbdgfg c.a....g.g
-ca.c.gca.. cabchgcah. cabchgcah. cabchgcah. cabchgcah. cabchgcah. cabchgcah. cabchgcah. cabchgcah. ca.c.gca..
-.agc.g..ac .agcdgddac .agcdgddac .agcdgddac .agcdgddac .agcdgddac .agcdgddac .agcdgddac .agcdgddac .agc.g..ac
-.e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e.. .e.c.c.e..
+bccccddddd ceeeeeeeee abbbbbbbbb dddddddddd eeeeeddddd dddddddddd eeeeeeeeee bbbbbccccc eeeeeceeee eeeeeceeee
+cddddddddd ceeeeeeeee abbbbbbbbb dddddddddd dddddddddd dddddddddd eeeeeeeeee bbbbbbbbbb dddddcdddd eeeeeceeee
+accccccccc aaaaabbbbb abbbbccccc bbbbbbbbbb cccccbbbbb bbbbbbbbbb cccccbbbbb cccccccccc bbbbbabbbb bbbbbbcccc
+eeceeeeeee eeceeeeeee bbabbbbbbb dddddddddd dddddddddd dddddddddd eeeeeeeeee bbbbbbbbbb ffffffffff ffffffffff
+eeceeeeeee eedeeeeeee bbabbbbbbb dddddddddd dddddddddd dddddddddd dddddddddd bbbbbbbbbb dddddeeeee fffffeeeee
+eeceeeeeee eeceeeeeee bbabbbbbbb dddddddddd dddddddddd dddddddddd eeeeeddddd cccccbbbbb eeeeeeeeee eeeeeeeeee
+ddbddddddd ddcddddddd bbabbbbbbb eeeeeeeeee dddddddddd eeeeeeeeee dddddddddd bbbbbaaaaa fffffeeeee eeeeeeeeee
+bbabbbbbbb bbabbbbbbb ccaccccccc bbbbbbbbbb bbbbbaaaaa bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb cccccccccc cccccccccc
+dddddbdddd dddddcdddd cccccacccc eeeeedeeee dddddceeee eeeeedeeee eeeeecdddd cccccbcccc eeeeedeeee eeeeeceeee
+dddddcdddd dddddbdddd bbbbbabbbb dddddcdddd eeeeeceeee dddddceeee eeeeeceeee cccccbcccc eeeeedeeee fffffdffff
 ''',
 '''
-.ege.e.... .ege.e.... .ege.e.... .ege.e.... .ege.e.... .ege.e.... .ege.e.... .ege.e.... .ege.e.... .ege.e....
-ece..e.egc ecebfehegc ecebfehegc ecebfehegc ecebfehegc ecebfehegc ecebfehegc ecebfehegc ecebfehegc ece..e.egc
-g..cg.e.c. ghbcghedc. ghbcghedc. ghbcghedc. ghbcghedc. ghbcghedc. ghbcghedc. ghbcghedc. ghbcghedc. g..cg.e.c.
-gac....... gacfbhhbf. gacfbhhbf. gacfbhhbf. gacfbhhbf. gacfbhhbf. gacfbhhbf. gacfbhhbf. gacfbhhbf. gac.......
-.cgg...g.. .cggdfdgb. .cggdfdgb. .cggdfdgb. .cggdfdgb. .cggdfdgb. .cggdfdgb. .cggdfdgb. .cggdfdgb. .cgg...g..
-..aec.aaaa .daecbaaaa .daecbaaaa .daecbaaaa .daecbaaaa .daecbaaaa .daecbaaaa .daecbaaaa .daecbaaaa ..aec.aaaa
-g.g...cc.. gfghdbccf. gfghdbccf. gfghdbccf. gfghdbccf. gfghdbccf. gfghdbccf. gfghdbccf. gfghdbccf. g.g...cc..
-...aa....a .bdaahhhha .bdaahhhha .bdaahhhha .bdaahhhha .bdaahhhha .bdaahhhha .bdaahhhha .bdaahhhha ...aa....a
-g.ae.c..ee gbaebchdee gbaebchdee gbaebchdee gbaebchdee gbaebchdee gbaebchdee gbaebchdee gbaebchdee g.ae.c..ee
-.ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c .ae...ee.c
+eeeeeddddd dddddeeeee bbbbbbbbbb dddddeeeee eeeeeeeeee eeeeeddddd eeeeeeeeee cccccccccc eeeeeddddd dddddddddd
+eeeeeeeeee eeeeeeeeee bbbbbbbbbb eeeeeeeeee dddddeeeee eeeeeeeeee eeeeeddddd cccccccccc eeeeeddddd eeeeeeeeee
+cccccccccc cccccccccc bbbbbccccc bbbbbbbbbb cccccccccc cccccccccc cccccccccc cccccccccc cccccccccc bbbbbbbbbb
+ddddbeeeee eeeeceeeee bbbbaccccc eeceeeeeee ffdfffffff eedeeeeeee eedeefffff bbabbccccc eeeeeeeeee eeeeeeeeee
+eeeecddddd eeeecddddd bbbbabbbbb eeceeeeeee ffdffeeeee ffdfffffff eedeeeeeee ccaccccccc eeeeeeeeee eeeeeddddd
+ddddceeeee eeeecddddd bbbbaccccc ffdfffffff eedeefffff eedeeeeeee eeceeeeeee ccaccccccc eeeeeeeeee eeeeeeeeee
+ddddcddddd eeeecddddd bbbbabbbbb eeceeeeeee ffdffeeeee eedeefffff ffdfffffff ccaccccccc eeeeeeeeee eeeeeeeeee
+bbbbabbbbb bbbbabbbbb ccccaccccc ccaccccccc ccbccddddd ccbccccccc ccbccccccc ccaccccccc cccccccccc cccccccccc
+eedeeeeeee eedeefffff ccaccbbbbb eeeeeddddd dddddddddd dddddddddd dddddddddd bbbbbbbbbb eeeeeeeeee eeeeeeeeee
+eedeeeeeee eeceeeeeee ccaccccccc dddddddddd dddddddddd eeeeeddddd eeeeeddddd bbbbbbbbbb eeeeeeeeee eeeeeeeeee
 ''',
 '''
-.......c.a .......c.a .......c.a .......c.a .......c.a .......c.a .......c.a .......c.a .......c.a .......c.a
-g.c......e gbchfbbbbe gbchfbbbbe gbchfbbbbe gbchfbbbbe gbchfbbbbe gbchfbbbbe gbchfbbbbe gbchfbbbbe g.c......e
-.ac.eg.c.e .achegbcbe .achegbcbe .achegbcbe .achegbcbe .achegbcbe .achegbcbe .achegbcbe .achegbcbe .ac.eg.c.e
-aeg....age aegbhhbage aegbhhbage aegbhhbage aegbhhbage aegbhhbage aegbhhbage aegbhhbage aegbhhbage aeg....age
-.a.ca.c.e. .ahcadcbe. .ahcadcbe. .ahcadcbe. .ahcadcbe. .ahcadcbe. .ahcadcbe. .ahcadcbe. .ahcadcbe. .a.ca.c.e.
-..gea....c .hgeahfdbc .hgeahfdbc .hgeahfdbc .hgeahfdbc .hgeahfdbc .hgeahfdbc .hgeahfdbc .hgeahfdbc ..gea....c
-g..ea..ge. gbdeahhge. gbdeahhge. gbdeahhge. gbdeahhge. gbdeahhge. gbdeahhge. gbdeahhge. gbdeahhge. g..ea..ge.
-ega..c.c.. egabbcbcb. egabbcbcb. egabbcbcb. egabbcbcb. egabbcbcb. egabbcbcb. egabbcbcb. egabbcbcb. ega..c.c..
-a.ca..cecc afcahbcecc afcahbcecc afcahbcecc afcahbcecc afcahbcecc afcahbcecc afcahbcecc afcahbcecc a.ca..cecc
-....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g. ....g.e.g.
+dddddddddd dddddddddd bbbbbbbbbb fffdffffff eeedeeeeee eeedeeeeee fffeffffff dddbdccccc eeeeeeeeee eeeeefffff
+dddddddddd dddddddddd aaaaaaaaaa eeedefffff gggegfffff fffdffffff fffdffffff dddbdccccc eeeeefffff eeeeefffff
+bbbbbbbbbb bbbbbbbbbb bbbbbbbbbb cccbcccccc dddcdddddd cccbcccccc dddbdccccc cccbcccccc cccccccccc dddddddddd
+ddddcddddd ddddceeeee ccccaccccc eeeeeeeeee fffffeeeee fffffeeeee ffffffffff dddddddddd dffffeeeee dfffffffff
+eeeeceeeee eeeedeeeee ccccaccccc ffffffffff ffffffffff ffffffffff ffffffffff cccccccccc deeeeeeeee dfffffffff
+eeeeceeeee eeeedeeeee bbbbaccccc fffffeeeee eeeeeeeeee ffffffffff fffffggggg dddddddddd dfffffffff deeeeeeeee
+ddddcddddd eeeeceeeee ccccabbbbb ffffffffff eeeeeeeeee ffffffffff ffffffffff dddddddddd deeeeeeeee deeeeeeeee
+ccccbccccc ccccaccccc bbbbaccccc dddddddddd dddddddddd dddddddddd dddddccccc cccccddddd accccccccc bddddccccc
+dddddddddd eeeeeeeeee bbbbbccccc dddddddddd eeeeeddddd dddddddddd eeeeeeeeee bbbbbbbbbb eeeeceeeee eeeedfffff
+eeeeeeeeee dddddddddd bbbbbbbbbb eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeddddd cccccccccc ffffdfffff eeeeceeeee
 ''',
 '''
-.gece..ccg .gece..ccg .gece..ccg .gece..ccg .gece..ccg .gece..ccg .gece..ccg .gece..ccg .gece..ccg .gece..ccg
-e.aaa.a... ebaaabahb. ebaaabahb. ebaaabahb. ebaaabahb. ebaaabahb. ebaaabahb. ebaaabahb. ebaaabahb. e.aaa.a...
-.ca..a.g.c .cabbabgbc .cabbabgbc .cabbabgbc .cabbabgbc .cabbabgbc .cabbabgbc .cabbabgbc .cabbabgbc .ca..a.g.c
-a..c...c.a afdcdfbcda afdcdfbcda afdcdfbcda afdcdfbcda afdcdfbcda afdcdfbcda afdcdfbcda afdcdfbcda a..c...c.a
-..a.ee...c .haheebddc .haheebddc .haheebddc .haheebddc .haheebddc .haheebddc .haheebddc .haheebddc ..a.ee...c
-cg..gg.... cghhggfhd. cghhggfhd. cghhggfhd. cghhggfhd. cghhggfhd. cghhggfhd. cghhggfhd. cghhggfhd. cg..gg....
-...ggga.ae .dbgggafae .dbgggafae .dbgggafae .dbgggafae .dbgggafae .dbgggafae .dbgggafae .dbgggafae ...ggga.ae
-aca...c..c acabffcfdc acabffcfdc acabffcfdc acabffcfdc acabffcfdc acabffcfdc acabffcfdc acabffcfdc aca...c..c
-cce.c..a.. ccefcbdaf. ccefcbdaf. ccefcbdaf. ccefcbdaf. ccefcbdaf. ccefcbdaf. ccefcbdaf. ccefcbdaf. cce.c..a..
-....c...ea ....c...ea ....c...ea ....c...ea ....c...ea ....c...ea ....c...ea ....c...ea ....c...ea ....c...ea
+dddddeeeee dddddddddd bbbbbbbbbb eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeefffff dddddccccc ddddddddbd ddddddddcd
+eeeeeddddd dddddddddd bbbbbbbbbb ffffffffff ffffffffff eeeeeeeeee fffffeeeee cccccddddd eeeeeeeece ddddddddcd
+cccccccccc bbbbbbbbbb bbbbbbbbbb cccccccccc cccccccccc cccccddddd cccccccccc cccccccccc bbbbbbbbab bbbbbaaaaa
+ffffffffff ffffffffff dddddddddd eeeeeeeeee eeeeeeeeee eeeeeeeeee eeeeeeeeee cccccccccc dddcdddddd dddcdeeeee
+ffffffffff ffffffffff dddddddddd eeeeeddddd eeeeeeeeee eeeeeeeeee eeeeeeeeee cccccccccc dddbdddddd dddcdeeeee
+ffffffffff eeeeefffff dddddddddd dddddddddd eeeeeddddd eeeeeeeeee dddddddddd cccccccccc dddbdddddd dddbdccccc
+ffffffffff ffffffffff cccccddddd dddddddddd dddddeeeee eeeeeeeeee dddddeeeee cccccccccc dddcdddddd dddbdddddd
+dddddddddd dddddddddd cccccddddd cccccbbbbb bbbbbbbbbb bbbbbbbbbb cccccccccc cccccccccc cccacccccc cccacbbbbb
+ddddcddddd ddddcddddd bbbbabbbbb dddddddddd eeeeeeeeee dddddddddd eeeeeeeeee bbbbbbbbbb eeeeeeeeee eeeeeeeeee
+ddddbddddd ddddbddddd aaaaaaaaaa dddddddddd eeeeeeeeee eeeeeddddd dddddddddd bbbbbbbbbb eeeeeddddd eeeeeeeeee
+''',
+]
+
+upright = [
+# bottom                                                                                                  top
+'''
+..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f..
+.cfdddefd. .efdddefd. .efdddefd. .efdddefd. .efdddefd. .efdddefc. .efdddefd. .efdddefd. .efdddefd. .efdddefd.
+efgfeggfff efgfeggfff efgfeggfff efgfeggfff efgfeggfff fffffggfff fffffggfff fffffggfff fffffggfff fffffggfff
+.efdddeff. .efdddeff. .cfdddeff. .efdddeff. .efdddeff. .efdddeff. .efdddeff. .efdddeff. .efdddeff. .efdddeff.
+.efdddded. .efdddded. .dfdddded. .efdddded. .efdddded. .efddddfe. .efddddfe. .efddddfe. .efddddfe. .efddddfe.
+.efdddefe. .efdddefe. .cfdddefe. .efdddefe. .efdddefe. .efddddfe. .efddddfe. .efddddfe. .efddddfe. .efddddfe.
+.dgededgf. .dgededgf. .cgededgf. .dgededgf. .dgededgf. .dgededge. .dgededge. .dgededge. .dgededge. .dgededge.
+ffggfgffff ffggfgffff ffggfgffff ffggfgffff ffggfgffff fggfffefff fggfffefff fggfffefff fggfffefff fggfffefff
+.dfedeeee. .dfedeeee. .dfedeeee. .dfedeeee. .dfedeeee. .cgdcdcfd. .dgeeedfe. .dgeeedfe. .dgeeedfe. .dgeeedfe.
+..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..g....e.. ..g....e.. ..g....e.. ..g....e.. ..g....e..
+''',
+'''
+..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f..
+.efedeefe. .efedeefe. .efedeefe. .efedeefe. .efedeefe. .efeeedfd. .efeeedfd. .efeeedfd. .efeeedfd. .efeeedfd.
+fffffgffff fffffgffff fffffgffff fffffgffff fffffgffff fffffffeff fffffffeff fffffffeff fffffffeff fffffffeff
+.efefeefe. .efefeefe. .efcdddfe. .efefeefe. .cfefeefe. .efefefge. .efefefge. .efefefge. .efefefge. .efefefge.
+.eeeffefe. .eeeffefe. .eecdddfe. .eeeffefe. .ceeffefe. .dfeefefe. .dfeefefe. .dfeefefe. .dfeefefe. .dfeefefe.
+.egfeeefe. .egfeeefe. .egdddcfe. .egfeeefe. .cgfeeefe. .dgffeefe. .dgffeefe. .dgffeefe. .dgffeefe. .dgffeefe.
+.efefeffe. .efefeffe. .efcdddfe. .efefeffe. .cfefeffe. .dfeefffe. .dfeefffe. .dfeefffe. .dfeefffe. .dfeefffe.
+fffffffffg fffffffffg fffffffffg fffffffffg fffffffffg ffffgffffg ffffgffffg ffffgffffg ffffgffffg ffffgffffg
+.eeedddge. .eeedddge. .deedddge. .eeedddge. .eeedddge. .ffddddfe. .ffddddfe. .ffddddfe. .ffddddfe. .ffddddfe.
+..g....f.. ..g....f.. ..g....f.. ..g....f.. ..g....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f..
+''',
+'''
+..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..g....e.. ..g....e.. ..g....e.. ..g....e.. ..g....e..
+.dfegfffe. .dfegfffe. .dfegfffe. .dfdeddfe. .dfegfffe. .dgffffef. .dgffffef. .dgffffef. .dgffffef. .dgffffef.
+efgfffgfff efgfffgfff efgfffgfff efgfffgfff efgfffgfff efgfffggfg efgfffggfg efgfffggfg efgfffggfg efgfffggfg
+.dfeffffd. .dfefffff. .dfefffff. .dfefffff. .cfefffff. .efeeeffe. .efeeeffe. .efeeeffe. .efeeeffe. .efeeeffe.
+.effffffd. .effffffe. .effffffe. .effffffe. .dffffffe. .effffffe. .effffffe. .effffffe. .effffffe. .effffffe.
+.egfefffd. .egfeffff. .egfeffff. .egfeffff. .dgfeffff. .egeefgef. .egeefgef. .egeefgef. .egeefgef. .egeefgef.
+.effefffd. .effefffe. .effefffe. .effefffe. .cffefffe. .effeffge. .effeffge. .effeffge. .effeffge. .effeffge.
+ffffffggfe ffffffggfe ffffffggfe ffffffggfe ffffffggfe ffefgfgffe ffefgfgffe ffefgfgffe ffefgfgffe ffefgfgffe
+.efdedefe. .efdedefe. .efdedefe. .efdedefe. .efdedefc. .efdddefe. .efdddefe. .efdddefe. .efdddefe. .efdddefe.
+..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f..
+''',
+'''
+..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..e....f.. ..e....f.. ..e....f.. ..e....f.. ..e....f..
+.deffefge. .deffefge. .deffefge. .deffefge. .deffefge. .dfffeefe. .dfffeefe. .dfffeefe. .dfffeefc. .dfffeefe.
+eeffffffge eeffffffge eeffffffge eeffffffge eeffffffge ffffffffgf ffffffffgf ffffffffgf ffffffffgf ffffffffgf
+.ffeeeegd. .ffeeeegd. .ffeeeegd. .ffeeeegc. .ffeeeegd. .ffeeeegd. .ffeeeegd. .ffeeeegd. .ffeeeegd. .ffeeeegd.
+.ffeeeefd. .ffeeeefd. .ffeeeefd. .ffeeeefb. .ffeeeefd. .ffdeeefd. .ffdeeefd. .ffdeeefd. .ffdeeefd. .ffdeeefd.
+.efdeedfd. .efdeedfd. .efdeedfd. .efdeedfb. .efdeedfd. .ffddedfd. .ffddedfd. .ffddedfd. .ffddedfd. .ffddedfd.
+.ffddedfd. .ffddedfd. .ffddedfd. .ffddedfc. .ffddedfd. .ffdeeeed. .ffdeeeed. .ffdeeeed. .ffdeeeed. .ffdeeeed.
+fffffffffg fffffffffg fffffffffg fffffffffg fffffffffg fffffeffff fffffeffff fffffeffff fffffeffff fffffeffff
+.dfdedefe. .dfdedefe. .dfdedefe. .dfdedefe. .cfdedefe. .dfdedefe. .dfdedefe. .dfdedefe. .dfdedefe. .dfdedefe.
+..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f.. ..f....f..
+''',
+]
+
+log = [
+# bottom                                                                                                  top
+'''
+.......... .......... cccccccccc cccccccccc cccccccccc dddddddddd cccccddddd dddddddddd .......... ..........
+.......... cccccccccc dddddddddd gccccccccg gddddccccg gddddccccg gccccccccg dddddddddd cccccccccc ..........
+bbbbbccccc cccccccccc gddddccccg fccccddddf fbbbbccccf feeeeddddf fddddddddf geeeeddddg dddddddddd eeeeeeeeee
+cccccccccc gccccccccg fccccccccf fccccccccf gddddddddg gddddddddg fbbbbbbbbf feeeeeeeef geeeeffffg dddddddddd
+cccccddddd gddddddddg fccccddddf gccccbbbbg fbbbbbbbbf fddddccccf gddddccccg fccccccccf gddddeeeeg dddddccccc
+dddddddddd gddddccccg fddddddddf gccccccccg fccccccccf fbbbbbbbbf gccccddddg fddddddddf gddddccccg dddddddddd
+dddddddddd gddddddddg feeeeeeeef fccccddddf gddddddddg gccccddddg fddddddddf feeeeeeeef gccccddddg dddddccccc
+cccccccccc dddddeeeee geeeeddddg fddddddddf fccccddddf fddddddddf fccccbbbbf gddddddddg eeeeeddddd dddddccccc
+.......... cccccddddd dddddddddd geeeeeeeeg gccccccccg gccccccccg gccccccccg cccccddddd dddddccccc ..........
+.......... .......... dddddddddd dddddccccc dddddddddd bbbbbbbbbb dddddddddd cccccccccc .......... ..........
+''',
+'''
+.......... .......... dddddccccc cccccbbbbb dddddddddd cccccddddd cccccccccc dddddddddd .......... ..........
+.......... cccccddddd cccccddddd gccccccccg gddddddddg gccccccccg geeeeddddg dddddddddd eeeeeeeeee ..........
+cccccccccc cccccccccc gddddccccg fccccddddf fddddccccf fddddddddf fccccccccf gccccccccg dddddeeeee eeeeeddddd
+cccccccccc gccccddddg fddddccccf fddddddddf gddddeeeeg gddddddddg fccccccccf fddddeeeef gddddeeeeg dddddddddd
+bbbbbbbbbb gddddccccg fbbbbccccf gccccbbbbg fbbbbbbbbf fddddddddf gddddddddg fddddddddf geeeeeeeeg dddddddddd
+cccccccccc gccccddddg fddddddddf gccccccccg fccccccccf fddddddddf gccccccccg fddddddddf gddddccccg cccccccccc
+dddddddddd gddddccccg fccccccccf fccccccccf gccccccccg gccccccccg fccccccccf fddddeeeef gddddddddg eeeeeeeeee
+dddddccccc cccccccccc gccccccccg fccccccccf fddddddddf fccccddddf fddddddddf gddddddddg cccccddddd eeeeeeeeee
+.......... dddddddddd bbbbbccccc gddddddddg gccccbbbbg gddddddddg geeeeeeeeg eeeeeeeeee eeeeeeeeee ..........
+.......... .......... dddddddddd cccccbbbbb cccccccccc cccccccccc cccccccccc eeeeeeeeee .......... ..........
+''',
+'''
+.......... .......... dddddddddd dddddddddd dddddddddd cccccbbbbb cccccddddd dddddccccc .......... ..........
+.......... eeeeeddddd dddddddddd gccccccccg geeeeddddg gccccccccg gddddddddg dddddccccc dddddddddd ..........
+bbbbbccccc cccccccccc gddddeeeeg fddddccccf fccccccccf fccccccccf feeeeeeeef geeeeeeeeg eeeeeddddd eeeeeeeeee
+dddddccccc gddddeeeeg fddddccccf fddddddddf gddddccccg gccccccccg fccccccccf fddddddddf gddddddddg eeeeeeeeee
+dddddddddd gccccccccg fccccccccf gbbbbccccg fccccccccf fccccbbbbf gccccccccg fddddddddf geeeeeeeeg eeeeeeeeee
+dddddccccc gbbbbccccg feeeeeeeef gddddccccg fddddccccf fddddddddf gccccccccg fccccccccf gddddeeeeg cccccddddd
+cccccccccc gddddccccg fddddddddf fbbbbccccf gccccccccg gddddddddg fccccccccf feeeeeeeef geeeeddddg cccccccccc
+dddddddddd cccccccccc gccccbbbbg fddddddddf fddddddddf fccccccccf feeeeddddf geeeeeeeeg cccccddddd cccccccccc
+.......... cccccccccc dddddccccc gccccccccg gbbbbbbbbg gddddccccg gddddddddg dddddddddd eeeeeeeeee ..........
+.......... .......... cccccccccc cccccddddd cccccddddd cccccccccc dddddccccc dddddeeeee .......... ..........
+''',
+'''
+.......... .......... cccccbbbbb cccccccccc cccccccccc dddddddddd dddddddddd dddddccccc .......... ..........
+.......... cccccccccc bbbbbccccc gccccddddg gddddddddg gddddddddg gddddddddg eeeeeeeeee dddddddddd ..........
+bbbbbccccc bbbbbccccc gddddccccg fccccccccf fccccddddf fccccccccf fddddccccf gddddddddg eeeeeeeeee cccccddddd
+dddddccccc gddddddddg fccccccccf fddddccccf gccccccccg gccccccccg fddddeeeef feeeeeeeef geeeeeeeeg dddddeeeee
+cccccccccc gccccccccg fccccccccf gccccccccg fccccccccf fccccccccf gccccccccg feeeeeeeef gddddddddg eeeeeddddd
+cccccccccc gddddddddg fccccccccf gddddddddg fccccddddf fccccddddf gccccccccg fddddccccf gddddddddg dddddeeeee
+cccccccccc gddddccccg fddddccccf fccccccccf gccccddddg gddddccccg fbbbbccccf fddddccccf geeeeeeeeg dddddddddd
+cccccccccc cccccccccc gddddccccg fddddddddf fddddddddf fccccbbbbf fddddddddf gddddddddg dddddddddd eeeeeddddd
+.......... bbbbbbbbbb cccccccccc gddddddddg gbbbbbbbbg gccccddddg gccccccccg dddddddddd dddddddddd ..........
+.......... .......... dddddddddd bbbbbbbbbb dddddddddd dddddddddd cccccbbbbb dddddddddd .......... ..........
+''',
+]
+
+beam = [
+# bottom                                                                                                  top
+'''
+dddddddddd dddddeddde dddddeddde dddddeddde dddddeddde cddddeeddd cddddeeddd cddddeeddd cddddeeddd dddddddddd
+deeeeeeeed ddedeeddce ddedeeddce ddedeeddce ddedeeddce ddeddddedd ddeddddedd ddeddddedd ddeddddedd deeeeeeeed
+dedddddded cdedceeede cdedceeede cdedceeede cdedceeede dddedeedde dddedeedde dddedeedde dddedeedde dedddddded
+dedeeeeded ddddeeceed ddddeeceed ddddeeceed ddddeeceed ddddeecefd ddddeecefd ddddeecefd ddddeecefd dedeeeeded
+dededdeded deddceeced deddceeced deddceeced deddceeced eeeccdddec eeeccdddec eeeccdddec eeeccdddec dededdeded
+dededdeded eeeddcdddd eeeddcdddd eeeddcdddd eeeddcdddd ededdceddd ededdceddd ededdceddd ededdceddd dededdeded
+dedeeeeded eefdedeecd eefdedeecd eefdedeecd eefdedeecd eefeedeedc eefeedeedc eefeedeedc eefeedeedc dedeeeeded
+dedddddded defededded defededded defededded defededded dfeeeecddd dfeeeecddd dfeeeecddd dfeeeecddd dedddddded
+deeeeeeeed edeeddddde edeeddddde edeeddddde edeeddddde eeefddddde eeefddddde eeefddddde eeefddddde deeeeeeeed
+dddddddddd deeeeceded deeeeceded deeeeceded deeeeceded deedececdd deedececdd deedececdd deedececdd dddddddddd
+''',
+'''
+dddddddddd deededdeee deededdeee deededdeee deededdeee dddceeddee dddceeddee dddceeddee dddceeddee dddddddddd
+deeeeeeeed ddddededee ddddededee ddddededee ddddededee ddedededee ddedededee ddedededee ddedededee deeeeeeeed
+dedddddded ddedeeddde ddedeeddde ddedeeddde ddedeeddde dddededdee dddededdee dddededdee dddededdee dedddddded
+dedeeeeded ddeeeedddd ddeeeedddd ddeeeedddd ddeeeedddd dedeeedeee dedeeedeee dedeeedeee dedeeedeee dedeeeeded
+dededdeded cecdceeded cecdceeded cecdceeded cecdceeded cddcceedee cddcceedee cddcceedee cddcceedee dededdeded
+dededdeded ddeddedddd ddeddedddd ddeddedddd ddeddedddd ddeddeddcd ddeddeddcd ddeddeddcd ddeddeddcd dededdeded
+dedeeeeded eeddddddde eeddddddde eeddddddde eeddddddde eddddddede eddddddede eddddddede eddddddede dedeeeeded
+dedddddded edddededde edddededde edddededde edddededde ddddeeedee ddddeeedee ddddeeedee ddddeeedee dedddddded
+deeeeeeeed decedeeeed decedeeeed decedeeeed decedeeeed dedeceeeed dedeceeeed dedeceeeed dedeceeeed deeeeeeeed
+dddddddddd deeddddefd deeddddefd deeddddefd deeddddefd eeecdddeed eeecdddeed eeecdddeed eeecdddeed dddddddddd
+''',
+'''
+dddddddddd ceeeeddddd ceeeeddddd ceeeeddddd ceeeeddddd deeeececdd deeeececdd deeeececdd deeeececdd dddddddddd
+deeeeeeeed efddededee efddededee efddededee efddededee deededecde deededecde deededecde deededecde deeeeeeeed
+dedddddded cdeeddfeee cdeeddfeee cdeeddfeee cdeeddfeee ddfdddeede ddfdddeede ddfdddeede ddfdddeede dedddddded
+dedeeeeded eeeeedddde eeeeedddde eeeeedddde eeeeedddde dfdeddddde dfdeddddde dfdeddddde dfdeddddde dedeeeeded
+dededdeded eddcddddee eddcddddee eddcddddee eddcddddee eddddcddee eddddcddee eddddcddee eddddcddee dededdeded
+dededdeded ecfeeedddc ecfeeedddc ecfeeedddc ecfeeedddc ddeddedced ddeddedced ddeddedced ddeddedced dededdeded
+dedeeeeded deecdedeed deecdedeed deecdedeed deecdedeed ddeddededc ddeddededc ddeddededc ddeddededc dedeeeeded
+dedddddded eddeedfedc eddeedfedc eddeedfedc eddeedfedc edceedeedd edceedeedd edceedeedd edceedeedd dedddddded
+deeeeeeeed ddedceedee ddedceedee ddedceedee ddedceedee ddddcdedee ddddcdedee ddddcdedee ddddcdedee deeeeeeeed
+dddddddddd edddddeded edddddeded edddddeded edddddeded dedeeddeec dedeeddeec dedeeddeec dedeeddeec dddddddddd
+''',
+'''
+dddddddddd dedddeedde dedddeedde dedddeedde dedddeedde decdddedde decdddedde decdddedde decdddedde dddddddddd
+deeeeeeeed edcdeeeedd edcdeeeedd edcdeeeedd edcdeeeedd eddeeeeedd eddeeeeedd eddeeeeedd eddeeeeedd deeeeeeeed
+dedddddded ccedddedec ccedddedec ccedddedec ccedddedec ddddeddded ddddeddded ddddeddded ddddeddded dedddddded
+dedeeeeded eededdeeee eededdeeee eededdeeee eededdeeee deddddfeee deddddfeee deddddfeee deddddfeee dedeeeeded
+dededdeded dddddddede dddddddede dddddddede dddddddede dddddddedd dddddddedd dddddddedd dddddddedd dededdeded
+dededdeded dededdddde dededdddde dededdddde dededdddde dedeeeddde dedeeeddde dedeeeddde dedeeeddde dededdeded
+dedeeeeded ddeddecded ddeddecded ddeddecded ddeddecded ddddeddced ddddeddced ddddeddced ddddeddced dedeeeeded
+dedddddded ddeeededde ddeeededde ddeeededde ddeeededde dddeeceddd dddeeceddd dddeeceddd dddeeceddd dedddddded
+deeeeeeeed ecdecdddde ecdecdddde ecdecdddde ecdecdddde dcdecedddd dcdecedddd dcdecedddd dcdecedddd deeeeeeeed
+dddddddddd deeceeddee deeceeddee deeceeddee deeceeddee deeceeceee deeceeceee deeceeceee deeceeceee dddddddddd
+''',
+]
+
+parquet = [
+# bottom                                                                                                  top
+'''
+eeeeeeeddf fffffeedce eeeeecdcbd fffffeecdf fffffeedcf eeeeeeedcd dddddfecdd cccccddcbc dddddeeddd ccccceedcd
+fffffeeddf fffffeedce dddddcdcbd fffffeecdf gggggeedcf eeeeeeedcd dddddfecdd cccccddcbc dddddeeddd dddddeedcd
+fffffeeddf eeeeeeedce dddddcdcbd eeeeeeecdf eeeeeeedcf fffffeedcd eeeeefecdd eeeeeddcbc fffffeeddd eeeeeeedcd
+eeeeeeeddf eeeeeeedce dddddcdcbd eeeeeeecdf eeeeeeedcf eeeeeeedcd ffffffecdd dddddddcbc fffffeeddd eeeeeeedcd
+eeeeeeeddf eeeeeeedce dddddcdcbd eeeeeeecdf dddddeedcf dddddeedcd dddddfecdd cccccddcbc dddddeeddd eeeeeeedcd
+cddcdeeeee dddcdeeeee cbcccccccc dddddddddd dddddeeeee ddfeefffff cdefeggggg bcedceeeee cdffefffff dceeefffff
+cddcdeeeee dddcdeeeee cbcccddddd dddddeeeee dddddeeeee ddfeefffff cdefefffff bcedcddddd cdffeeeeee dceeefffff
+cddcdeeeee dddcdddddd cbcccddddd dddddddddd dddddddddd ddfeeeeeee cdefeddddd bcedcddddd cdffeeeeee dceeeeeeee
+cddcdeeeee dddcdddddd cbcccccccc dddddeeeee dddddddddd ddfeeddddd cdefeeeeee bcedcddddd cdffeeeeee dceeeeeeee
+cddcdeeeee dddcdfffff cbccceeeee dddddfffff dddddfffff ddfeefffff cdefefffff bcedceeeee cdffeeeeee dceeefffff
+''',
+'''
+fffffeeede fffffededf eeeeeddddc eeeeeddcde fffffeedde fffffeeeee fffffeeeef eeeeeddcdd fffffddefe fffffeeefe
+eeeeeeeede fffffededf eeeeeddddc fffffddcde fffffeedde fffffeeeee fffffeeeef eeeeeddcdd gggggddefe fffffeeefe
+eeeeeeeede dddddededf cccccddddc eeeeeddcde eeeeeeedde dddddeeeee dddddeeeef dddddddcdd eeeeeddefe dddddeeefe
+dddddeeede eeeeeededf cccccddddc dddddddcde dddddeedde eeeeeeeeee dddddeeeef cccccddcdd eeeeeddefe eeeeeeeefe
+dddddeeede dddddededf cccccddddc eeeeeddcde eeeeeeedde eeeeeeeeee fffffeeeef dddddddcdd fffffddefe fffffeeefe
+ddeeeddddd eeefdeeeee dddccddddd eefeeeeeee ddeedeeeee eeeffddddd eeedeeeeee ddddeccccc ffdeeddddd eeeeeddddd
+ddeeeeeeee eeefdddddd dddccddddd eefeeeeeee ddeedeeeee eeeffddddd eeedeeeeee ddddeddddd ffdeeddddd eeeeeeeeee
+ddeeeeeeee eeefdeeeee dddccddddd eefeeddddd ddeedddddd eeeffeeeee eeedeeeeee ddddeddddd ffdeefffff eeeeefffff
+ddeeeddddd eeefdeeeee dddccddddd eefeeeeeee ddeedeeeee eeefffffff eeedeeeeee ddddeeeeee ffdeeeeeee eeeeefffff
+ddeeeeeeee eeefdeeeee dddccccccc eefeeeeeee ddeedddddd eeeffddddd eeedeeeeee ddddeddddd ffdeeeeeee eeeeeddddd
+''',
+'''
+ddddddeedd eeeeeeeedd dddddddccc dddddeeeed dddddeeded eeeeeeeffe dddddedfed ddddddcddd eeeeedeeed eeeeeeeeed
+ddddddeedd dddddeeedd cccccddccc dddddeeeed dddddeeded eeeeeeeffe eeeeeedfed ddddddcddd eeeeedeeed dddddeeeed
+fffffdeedd eeeeeeeedd dddddddccc eeeeeeeeed eeeeeeeded eeeeeeeffe eeeeeedfed ddddddcddd eeeeedeeed eeeeeeeeed
+eeeeedeedd eeeeeeeedd dddddddccc dddddeeeed fffffeeded eeeeeeeffe eeeeeedfed ddddddcddd eeeeedeeed fffffeeeed
+eeeeedeedd fffffeeedd dddddddccc eeeeeeeeed fffffeeded dddddeeffe dddddedfed ddddddcddd eeeeedeeed eeeeeeeeed
+ddddceeeee ddcddfffff ddcbceeeee ddcccfffff eecddfffff dedddfffff dddedfffff dccddeeeee deeddeeeee eddeefffff
+ddddcfffff ddcddfffff ddcbceeeee ddcccfffff eecddfffff dedddfffff dddedfffff dccddddddd deeddfffff eddeeeeeee
+ddddcddddd ddcddddddd ddcbcccccc ddccceeeee eecddddddd dedddfffff dddedggggg dccddeeeee deeddfffff eddeefffff
+ddddcddddd ddcddeeeee ddcbcccccc ddcccddddd eecddddddd dedddfffff dddedfffff dccddeeeee deeddfffff eddeefffff
+ddddcfffff ddcddggggg ddcbceeeee ddcccfffff eecddggggg dedddeeeee dddedeeeee dccddddddd deeddeeeee eddeeddddd
+''',
+'''
+eeeeeddfee fffffdeefe eeeeeccddd fffffdefee fffffddfee dddddfeeee eeeeeeeeed cccccdddee eeeeeefeee dddddfeeee
+eeeeeddfee eeeeedeefe dddddccddd fffffdefee fffffddfee dddddfeeee eeeeeeeeed ddddddddee eeeeeefeee dddddfeeee
+eeeeeddfee eeeeedeefe cccccccddd eeeeedefee fffffddfee dddddfeeee dddddeeeed cccccdddee dddddefeee dddddfeeee
+dddddddfee fffffdeefe dddddccddd fffffdefee eeeeeddfee dddddfeeee dddddeeeed cccccdddee dddddefeee dddddfeeee
+eeeeeddfee eeeeedeefe cccccccddd eeeeedefee eeeeeddfee ffffffeeee fffffeeeed ddddddddee fffffefeee ffffffeeee
+edeeeeeeee edefeddddd dcddcddddd eeefeeeeee eefeeeeeee ddeeefffff dcedeeeeee bcddcddddd ddeeeeeeee dddeeeeeee
+edeeeeeeee edefeeeeee dcddcddddd eeefeeeeee eefeeeeeee ddeeeeeeee dcedeeeeee bcddcddddd ddeeefffff dddeeeeeee
+edeeefffff edefefffff dcddcddddd eeefefffff eefeefffff ddeeeeeeee dcedeeeeee bcddcddddd ddeeeeeeee dddeeeeeee
+edeeeeeeee edefefffff dcddcddddd eeefefffff eefeeeeeee ddeeeddddd dcedeeeeee bcddcddddd ddeeeeeeee dddeeddddd
+edeeefffff edefefffff dcddcddddd eeefefffff eefeefffff ddeeeddddd dcedeeeeee bcddcddddd ddeeeeeeee dddeeeeeee
+''',
+]
+
+panel = [
+# bottom                                                                                                  top
+'''
+eeeeeeeeee eeeeeeeeee ee......ee ee......ee ee......ee ff......ff ee......ff ee......ee eeeeeeeeee eeeeeeeeee
+eeeeeeeeee eeeeeeeeee ffddddddff eecddddcee eedeeddcee ffdeeeecee eecddddcee eecccdddee eeeeeeeeee fffffeeeee
+ee......ee eeccccccee .ddddcccc. .ccddeedd. .ccddddcc. .ddeeeedd. .ddeeeedd. .ddddcccc. eeccccccee ff......ff
+ee......ee eeceeddcee .ccddddcc. .ddddeeee. .eeeeeeee. .eeeeeeee. .dddddddd. .ddeeeedd. ffdeeeedff ee......ee
+ee......ff ffdeeeedff .cceeeedd. .dddddddd. .dddddddd. .eeeeeeee. .eeeedddd. .ccddddcc. ffdeeeedff ee......ee
+ff......ee eedeeddcee .ddeeeedd. .dddddddd. .ddddeeee. .dddddddd. .ddddeeee. .ccddddcc. eecddddcee ee......ee
+ff......ee ffdeeeedff .ddeeeedd. .ddddeeee. .eeeeeeee. .ddddeeee. .eeeeeeee. .ddeeeedd. eecddddcee ee......ee
+ee......ee ffddddddff .dddddddd. .ddeeeecc. .ccddeecc. .ddeeeedd. .cceeddcc. .cccccccc. ffdddcccee ee......ee
+ffffffffff eeeeefffff eecccdddff ffdeeeedff eecddddcee eeceeddcee eecddddcee eeccccccee eeeeeeeeee ffffffffff
+eeeeeeeeee ffffffffff ff......ff ff......ee ff......ff ee......ee ff......ff ee......ee fffffeeeee eeeeeeeeee
+''',
+'''
+eeeeeeeeee fffffeeeee ff......ee ee......ee ff......ee ee......ff ee......ee ee......ee ffffffffff ffffffffff
+eeeeeeeeee eeeeeeeeee eecccdddff eecddddcee ffdeeeedff eecddddcee ffdeeeedff eeccccccee ffffffffff ffffffffff
+ee......ee eeccccccee .ddddcccc. .ccddeedd. .ddeeddcc. .ddeeeedd. .ccddddcc. .cccccccc. eecccdddff ff......ee
+ee......ee eecddeedff .ddeeeecc. .eeeeeeee. .eeeeeeee. .eeeeeeee. .dddddddd. .ccddeedd. eecddeedff ee......ee
+ee......ee eedeeddcee .ccddddcc. .dddddddd. .dddddddd. .eeeeeeee. .eeeeeeee. .ccddddcc. ffdeeeedff ee......ee
+ee......ee eecddeecee .ddeeeedd. .dddddddd. .dddddddd. .eeeeeeee. .dddddddd. .ccddddcc. eecddddcee ee......ee
+ff......ff ffdeeddcee .ccddddcc. .dddddddd. .dddddddd. .dddddddd. .dddddddd. .ccddeedd. eeceeddcee ff......ff
+ee......ee eeccccccee .cccccccc. .ccddeecc. .ddeeeedd. .cceeeedd. .ddeeeedd. .cccccccc. eecccdddee ff......ff
+eeeeeeeeee ffffffffff eeccccccee ffdeeeedff eecddddcee ffdeeeedff ffdeeeedff ffddddddff ffffffffff eeeeeeeeee
+eeeeeeeeee ffffffffff ff......ff ee......ee ee......ee ee......ee ee......ee ff......ff ffffffffff eeeeeeeeee
+''',
+'''
+eeeeeeeeee ffffffffff ff......ff ff......ff ff......ff ee......ee ee......ee ee......ee eeeeeeeeee eeeeeeeeee
+fffffeeeee ffffffffff eecccdddff eecddeecee ffdeeeedff eecddddcee ffdeeeedff eeccccccee eeeeeeeeee ffffffffff
+ee......ee eeccccccee .dddddddd. .ddeeddcc. .ccddddcc. .ccddddcc. .ddeeeedd. .dddddddd. ffdddcccee ff......ff
+ee......ee ffdeeeedff .ddeeeecc. .eeeeeeee. .eeeedddd. .dddddddd. .dddddddd. .ccddddcc. eecddddcee ff......ff
+ff......ff eecddddcee .cceeddcc. .dddddddd. .dddddddd. .dddddddd. .eeeedddd. .ccddddcc. ffdeeeedff ff......ff
+ee......ee eecddddcee .ddeeeedd. .eeeedddd. .eeeeeeee. .eeeeeeee. .dddddddd. .ccddddcc. eecddeedff ee......ee
+ee......ee eeceeddcee .ddeeeedd. .dddddddd. .dddddddd. .eeeeeeee. .dddddddd. .ddeeeedd. ffdeeeecee ee......ee
+ff......ff eeccccccee .cccccccc. .ddeeeedd. .ddeeeedd. .ccddeecc. .ddeeeedd. .dddddddd. eeccccccee ee......ee
+eeeeeeeeee eeeeeeeeee ffdddcccee eecddddcee eecddddcee eeceeeecee ffdeeeedff eeccccccee ffffffffff ffffffffff
+fffffeeeee eeeeeeeeee ee......ee ee......ff ee......ff ee......ee ee......ee ee......ff ffffffffff eeeeeeeeee
+''',
+'''
+eeeeeeeeee ffffffffff ee......ee ee......ee ee......ee ff......ee ff......ff ee......ee eeeeeeeeee eeeeefffff
+ffffffffff eeeeeeeeee eeccccccee eecddeecee ffdeeeedff ffdeeeedff ffdeeeedff ffddddddff eeeeeeeeee eeeeeeeeee
+ee......ee eeccccccee .ddddcccc. .ccddddcc. .ccddeedd. .ccddddcc. .ddeeddcc. .cccccccc. ffddddddff ee......ee
+ee......ee ffdeeeedee .ccddddcc. .eeeedddd. .dddddddd. .dddddddd. .eeeeeeee. .ddeeeedd. ffdeeeedff ee......ff
+ee......ee eecddddcee .ccddeecc. .dddddddd. .dddddddd. .dddddddd. .dddddddd. .ddeeeedd. eecddddcee ff......ee
+ee......ee ffdeeeedff .ccddddcc. .eeeeeeee. .eeeeeeee. .ddddeeee. .dddddddd. .ccddddcc. eecddddcee ee......ff
+ee......ee eeceeddcee .ddeeddcc. .ddddeeee. .ddddeeee. .eeeeeeee. .dddddddd. .ccddddcc. ffdeeeedff ee......ee
+ee......ee eeccccccee .ddddcccc. .ddeeeedd. .ddeeeedd. .ccddddcc. .ddeeeedd. .cccccccc. eeccccccee ff......ee
+fffffeeeee eeeeeeeeee eeccccccee ffdeeeedff ddbddddcee eecddeedff eecddddcee eeccccccee eeeeeeeeee fffffeeeee
+eeeeeeeeee ffffffffff ff......ff dd......ee ff......ff ff......ff ee......ee ee......ee ffffffffff fffffeeeee
+''',
+]
+
+shingles = [
+# bottom                                                                                                  top
+'''
+ccdcaddddb ccdcaddddb .......... .......... .......... .......... .......... .......... .......... ..........
+ccdcaddddb ccdcaddddb .......... .......... .......... .......... .......... .......... .......... ..........
+ccdcaddddb ccdcaddddb ccdcaddddb .......... .......... .......... .......... .......... .......... ..........
+ccdcaddddb ccdcaddddb ccdcaddddb ccdcaddddb .......... .......... .......... .......... .......... ..........
+bbcbacccca bbcbacccca bbcbacccca bbcbacccca bbcbacccca .......... .......... .......... .......... ..........
+eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd .......... .......... ..........
+eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd .......... .......... ..........
+eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd .......... ..........
+eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd eeccddcadd ..........
+ddbcccbacc ddbcccbacc ddbcccbacc ddbcccbacc ddbcccbacc ddbcccbacc ddbcccbacc ddbcccbacc ddbcccbacc ddbcccbacc
+''',
+'''
+deedbddeeb deedbddeeb .......... .......... .......... .......... .......... .......... .......... ..........
+deedbddeeb deedbddeeb .......... .......... .......... .......... .......... .......... .......... ..........
+deedbddeeb deedbddeeb deedbddeeb .......... .......... .......... .......... .......... .......... ..........
+deedbddeeb deedbddeeb deedbddeeb deedbddeeb .......... .......... .......... .......... .......... ..........
+cddcaccdda cddcaccdda cddcaccdda cddcaccdda cddcaccdda .......... .......... .......... .......... ..........
+eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff .......... .......... ..........
+eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff .......... .......... ..........
+eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff .......... ..........
+eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff eecddcdbff ..........
+ddbccbcaee ddbccbcaee ddbccbcaee ddbccbcaee ddbccbcaee ddbccbcaee ddbccbcaee ddbccbcaee ddbccbcaee ddbccbcaee
+''',
+'''
+ccccafeffd ccccafeffd .......... .......... .......... .......... .......... .......... .......... ..........
+ccccafeffd ccccafeffd .......... .......... .......... .......... .......... .......... .......... ..........
+ccccafeffd ccccafeffd ccccafeffd .......... .......... .......... .......... .......... .......... ..........
+ccccafeffd ccccafeffd ccccafeffd ccccafeffd .......... .......... .......... .......... .......... ..........
+bbcbaedeec bbcbaedeec bbcbaedeec bbcbaedeec bbcbaedeec .......... .......... .......... .......... ..........
+eededddcff eededddcff eededddcff eededddcff eededddcff eededddcff eededddcff .......... .......... ..........
+eededddcff eededddcff eededddcff eededddcff eededddcff eededddcff eededddcff .......... .......... ..........
+eededddcff eededddcff eededddcff eededddcff eededddcff eededddcff eededddcff eededddcff .......... ..........
+eededddcff eededddcff eededddcff eededddcff eededddcff eededddcff eededddcff eededddcff eededddcff ..........
+ddcdcccbee ddcdcccbee ddcdcccbee ddcdcccbee ddcdcccbee ddcdcccbee ddcdcccbee ddcdcccbee ddcdcccbee ddcdcccbee
+''',
+'''
+dddcbeefec dddcbeefec .......... .......... .......... .......... .......... .......... .......... ..........
+dddcbeefec dddcbeefec .......... .......... .......... .......... .......... .......... .......... ..........
+dddcbeefec dddcbeefec dddcbeefec .......... .......... .......... .......... .......... .......... ..........
+dddcbeefec dddcbeefec dddcbeefec dddcbeefec .......... .......... .......... .......... .......... ..........
+cccbaddedb cccbaddedb cccbaddedb cccbaddedb cccbaddedb .......... .......... .......... .......... ..........
+ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff .......... .......... ..........
+ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff .......... .......... ..........
+ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff .......... ..........
+ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ccaeeeecff ..........
+bbaddddbee bbaddddbee bbaddddbee bbaddddbee bbaddddbee bbaddddbee bbaddddbee bbaddddbee bbaddddbee bbaddddbee
 ''',
 ]

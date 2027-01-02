@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <string>
 #include <string_view>
 
 using namespace solar;
@@ -94,6 +95,23 @@ void Spawn(commands::Caller in_caller, std::string_view in_model)
 
 	commands::Reply("Put {} at {:.2f} {:.2f} {:.2f}", *model, transform.position.x, transform.position.y, transform.position.z);
 }
+
+void Hold([[maybe_unused]] commands::Caller in_caller, std::string_view in_block)
+{
+	// The package can be left out here too.
+	const bool hasPackage = in_block.substr(0, in_block.find('[')).find(':') != std::string_view::npos;
+	const std::string name = hasPackage ? std::string(in_block) : std::string(package) + std::string(in_block);
+	const world::BlockType type = world::FindBlockType(name);
+
+	if (type == world::airBlock)
+	{
+		commands::Refuse("There is no block called {}", name);
+		return;
+	}
+
+	player::SetHeldBlock(world::MakeBlock(type));
+	commands::Reply("You hold {}", name);
+}
 }
 
 void OnInit()
@@ -101,4 +119,8 @@ void OnInit()
 	commands::Add("teleport", Teleport, { .help = "Moves you somewhere at once. ~ is where you are, as in ~ ~10 ~", .parameters = "x y z" });
 	commands::Add("where", Where, { .help = "Says where you are", .access = commands::Access::EVERYONE });
 	commands::Add("spawn", Spawn, { .help = "Puts something where your cursor is, or in front of you", .parameters = "model" });
+	commands::Add("hold", Hold, {
+									.help = "Puts a block in your hand, as in hold wood[type=walnut,wear=worn]",
+									.parameters = "block",
+								});
 }

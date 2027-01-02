@@ -1,5 +1,6 @@
 #pragma once
 
+#include "client/BlockLooks.hpp"
 #include "client/Benchmark.hpp"
 #include "client/DebugSettings.hpp"
 #include "client/DevScript.hpp"
@@ -123,6 +124,10 @@ private:
 	void Handle(const net::Pong& in_message);
 	void Handle(const net::CommandReply& in_message);
 	void Handle(const net::CommandList& in_message);
+	void Handle(const net::NewBlocks& in_message);
+
+	// Takes over the kinds of block the server has. Returns false if they make no sense.
+	[[nodiscard]] bool AddBlockKinds(const std::vector<net::BlockKind>& in_blocks);
 
 	// The server has said something it never should, so there is no telling what else is wrong
 	void Leave(std::string_view in_reason);
@@ -292,6 +297,9 @@ private:
 	};
 
 	WatchedBlocks blockFiles;
+
+	// What each kind of block is drawn with.
+	BlockLooks blockLooks;
 	float sinceLastPoll = 0.0f;
 
 	// Start unset so the first load always happens, instead of assuming the renderer was

@@ -94,7 +94,7 @@ GroundHit FindGround(double in_x, double in_z, double in_fromY, double in_toY)
 
 BlockType FindBlockType(std::string_view in_name)
 {
-	const BlockType type = GetCallContext().world->terrain.GetBlockTypes().Find(in_name);
+	const BlockType type = GetCallContext().world->blockTypes.FindOrMake(in_name);
 
 	if (type == airBlock && in_name != "air")
 	{

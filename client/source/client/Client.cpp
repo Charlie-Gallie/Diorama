@@ -1,6 +1,5 @@
 #include "client/Client.hpp"
 
-#include "client/BlockPatterns.hpp"
 #include "modules/ModuleRuntime.hpp"
 #include "packages/BlockFile.hpp"
 #include "server/Server.hpp"
@@ -331,19 +330,10 @@ void Client::Handle(const net::Welcome& in_message)
 		return;
 	}
 
-	for (const net::BlockKind& block : in_message.blocks)
+	if (AddBlockKinds(in_message.blocks) == false)
 	{
-		if (block.variants < 1 || block.variants > world::mostBlockVariants ||
-			blockTypes.Add({
-				.name = block.name,
-				.variants = block.variants,
-				.isSolid = block.isSolid,
-				.hasRandomTurn = block.hasRandomTurn,
-			}) == false)
-		{
-			Leave("It has a block that makes no sense");
-			return;
-		}
+		Leave("It has a block that makes no sense");
+		return;
 	}
 
 	// Taken before the files are read, so that one saved meanwhile is read again.
@@ -353,7 +343,7 @@ void Client::Handle(const net::Welcome& in_message)
 	// There is no terrain yet to forget.
 	bool wasTerrainForgotten = false;
 
-	if (LoadBlockPatterns(blockTypes, renderer, wasTerrainForgotten) != Error::NONE)
+	if (blockLooks.LoadAll(blockTypes, renderer, wasTerrainForgotten) != Error::NONE)
 	{
 		Leave("Some of its blocks could not be loaded");
 		return;
@@ -362,6 +352,28 @@ void Client::Handle(const net::Welcome& in_message)
 	SOLAR_LOG_TRACE(NETWORK, "Joined at tick {}, with {} kinds of block", in_message.tick, in_message.blocks.size());
 	hasJoined = true;
 	connection.Send(net::Ready{});
+}
+
+bool Client::AddBlockKinds(const std::vector<net::BlockKind>& in_blocks)
+{
+	return std::all_of(in_blocks.begin(), in_blocks.end(), [this](const net::BlockKind& in_block)
+	{
+		return blockTypes.Add({ .name = in_block.name, .isSolid = in_block.isSolid });
+	});
+}
+
+void Client::Handle(const net::NewBlocks& in_message)
+{
+	const int first = blockTypes.GetCount();
+
+	if (hasJoined == false || AddBlockKinds(in_message.blocks) == false)
+	{
+		Leave("It sent new blocks that make no sense");
+		return;
+	}
+
+	// The reason has been logged, and the game can go on without seeing them.
+	(void)blockLooks.Add(blockTypes, first, renderer);
 }
 
 void Client::Handle(const net::Goodbye& in_message)
@@ -419,14 +431,8 @@ void Client::Handle(const net::Entities& in_message)
 		return;
 	}
 
-	if (blockTypes.Has(in_message.held) == false)
-	{
-		Leave("It gave us a block that does not exist");
-		return;
-	}
-
-	// An older message can arrive after a newer one.
-	if (in_message.tick > heldTick)
+	// An older message can arrive after a newer one, and news of a new block after both, as it goes by another lane.
+	if (in_message.tick > heldTick && blockTypes.Has(in_message.held))
 	{
 		heldTick = in_message.tick;
 		held = in_message.held;
@@ -1554,7 +1560,7 @@ void Client::ReloadChangedBlocks()
 	blockFiles.loadedTime = time;
 
 	bool wasTerrainForgotten = false;
-	const Error error = LoadBlockPatterns(blockTypes, renderer, wasTerrainForgotten);
+	const Error error = blockLooks.LoadAll(blockTypes, renderer, wasTerrainForgotten);
 
 	if (wasTerrainForgotten)
 	{

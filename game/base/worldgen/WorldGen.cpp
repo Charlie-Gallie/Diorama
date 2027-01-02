@@ -3,12 +3,15 @@
 #include "Underground.hpp"
 #include "Village.hpp"
 #include "solar/Module.hpp"
+#include "solar/text/Format.hpp"
 #include "solar/world/World.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 using namespace solar;
 
@@ -17,11 +20,18 @@ using namespace solar;
 // and what is dug out below it the second
 namespace
 {
-world::BlockType grass = world::airBlock;
-world::BlockType grassLush = world::airBlock;
-world::BlockType grassDry = world::airBlock;
-world::BlockType grassMoss = world::airBlock;
-world::BlockType grassFlowers = world::airBlock;
+// Grass from the driest to the wettest.
+constexpr std::array<std::string_view, 7> MOISTURES = { "parched", "dry", "pale", "plain", "fresh", "lush", "marsh" };
+constexpr int PLAIN = 3;
+
+std::array<world::BlockType, MOISTURES.size()> grass;
+std::array<world::BlockType, MOISTURES.size()> grassFlowers;
+
+// Only the driest wears through by itself.
+constexpr int WORN_MOISTURES = 3;
+std::array<world::BlockType, WORN_MOISTURES> grassWorn;
+std::array<world::BlockType, WORN_MOISTURES> grassOld;
+
 world::BlockType dirt = world::airBlock;
 world::BlockType gravel = world::airBlock;
 world::BlockType rock = world::airBlock;
@@ -179,28 +189,24 @@ void Dress(Column& inout_column, const Point& in_point, float in_outcrop, uint64
 	inout_column.damp = moisture > 0.05f;
 	inout_column.stone = strata > 0.16f ? rockPale : (strata < -0.16f ? rockDark : rock);
 
-	if (moisture > 0.34f && patch > 0.0f)
+	constexpr float MOISTURE_STEP = 0.11f;
+
+	const int wettest = static_cast<int>(MOISTURES.size()) - 1;
+	const int step = PLAIN + static_cast<int>(std::floor(moisture / MOISTURE_STEP + 0.5f));
+	const auto wetness = static_cast<size_t>(std::clamp(step, 0, wettest));
+
+	inout_column.turf = grass[wetness];
+
+	// The driest ground wears through in places, by degrees.
+	if (wetness < grassWorn.size() && patch > 0.14f)
 	{
-		inout_column.turf = grassMoss;
-	}
-	else if (moisture > 0.14f)
-	{
-		inout_column.turf = grassLush;
-	}
-	else if (moisture < -0.2f)
-	{
-		// The driest ground wears through in places
-		inout_column.turf = patch > 0.34f ? dirt : grassDry;
-	}
-	else
-	{
-		inout_column.turf = grass;
+		inout_column.turf = patch > 0.34f ? dirt : (patch > 0.24f ? grassOld[wetness] : grassWorn[wetness]);
 	}
 
 	// Meadow flowers in drifts, thinning out rather than stopping
-	if (inout_column.turf != dirt && patch < -0.24f && (hash >> 8) % 3 == 0)
+	if (patch < -0.24f && (hash >> 8) % 3 == 0)
 	{
-		inout_column.turf = grassFlowers;
+		inout_column.turf = grassFlowers[wetness];
 	}
 
 	// Loose stones lie around the foot of an outcrop
@@ -284,11 +290,20 @@ void ShapeColumns(int64_t in_chunkX, int64_t in_chunkZ, uint64_t in_seed)
 
 void OnInit()
 {
-	grass = world::FindBlockType("base:grass");
-	grassLush = world::FindBlockType("base:grass_lush");
-	grassDry = world::FindBlockType("base:grass_dry");
-	grassMoss = world::FindBlockType("base:grass_moss");
-	grassFlowers = world::FindBlockType("base:grass_flowers");
+	for (size_t index = 0; index < MOISTURES.size(); ++index)
+	{
+		const std::string_view moisture = MOISTURES[index];
+
+		grass[index] = world::FindBlockType(text::Format("base:grass[moisture={}]", moisture));
+		grassFlowers[index] = world::FindBlockType(text::Format("base:grass[moisture={},growth=flowers]", moisture));
+
+		if (index < grassWorn.size())
+		{
+			grassWorn[index] = world::FindBlockType(text::Format("base:grass[moisture={},wear=worn]", moisture));
+			grassOld[index] = world::FindBlockType(text::Format("base:grass[moisture={},wear=old]", moisture));
+		}
+	}
+
 	dirt = world::FindBlockType("base:dirt");
 	gravel = world::FindBlockType("base:gravel");
 	rock = world::FindBlockType("base:rock");

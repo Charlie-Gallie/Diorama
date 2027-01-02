@@ -1,5 +1,6 @@
 #pragma once
 
+#include "world/BlockTypes.hpp"
 #include "world/EntityStore.hpp"
 #include "world/Terrain.hpp"
 
@@ -16,10 +17,14 @@ inline constexpr uint64_t defaultSeed = 20261220;
 struct WorldState
 {
 	// The block types have to outlive this
-	explicit WorldState(const BlockTypes& in_blockTypes) :
+	explicit WorldState(BlockTypes& in_blockTypes) :
+		blockTypes(in_blockTypes),
 		terrain(in_blockTypes)
 	{
 	}
+
+	// Not const, as asking for a variation makes it.
+	BlockTypes& blockTypes;
 
 	Terrain terrain;
 	EntityStore entities;

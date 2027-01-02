@@ -24,7 +24,7 @@
 namespace solar::net
 {
 // Changed whenever a message is, so that two builds that would misunderstand each other say so instead
-inline constexpr uint32_t protocolVersion = 6;
+inline constexpr uint32_t protocolVersion = 7;
 
 // --- To the server ---
 
@@ -127,9 +127,7 @@ struct RunCommand
 struct BlockKind
 {
 	std::string name;
-	uint16_t variants = 0;
 	bool isSolid = true;
-	bool hasRandomTurn = false;
 };
 
 // The answer to Join. Nothing else is sent before it
@@ -141,6 +139,16 @@ struct Welcome
 	uint64_t tick = 0;
 
 	// Every kind of block but air, in the order of their numbers from 1. A block is a number everywhere else
+	std::vector<BlockKind> blocks;
+};
+
+// Variations of blocks that something has used for the first time. They take the next numbers, in order.
+// In the lane of the terrain, as the chunks after it may have them.
+struct NewBlocks
+{
+	static constexpr std::string_view name = "New blocks";
+	static constexpr Lane lane = Lane::TERRAIN;
+
 	std::vector<BlockKind> blocks;
 };
 
@@ -237,7 +245,9 @@ using ToServer = std::variant<
 	Ping,
 	RunCommand,
 	PlayerAction>;
-using ToClient = std::variant<Welcome, Goodbye, TerrainArea, ChunkBlocks, Entities, Pong, CommandReply, CommandList>;
+using ToClient = std::variant<
+	Welcome, Goodbye, TerrainArea, ChunkBlocks, Entities, Pong, CommandReply, CommandList, NewBlocks
+>;
 
 // Replaces what is in out_bytes
 void Encode(const ToServer& in_message, std::vector<uint8_t>& out_bytes);

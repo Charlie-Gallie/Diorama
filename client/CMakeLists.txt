@@ -2,7 +2,8 @@
 # to draw it. A library rather than part of apps/client, because the studio will be built from it too
 add_library(solar_client STATIC
 	"source/client/Benchmark.cpp"
-	"source/client/BlockPatterns.cpp"
+	"source/client/BlockEffects.cpp"
+	"source/client/BlockLooks.cpp"
 	"source/client/Client.cpp"
 	"source/client/Console.cpp"
 	"source/client/DebugSettings.cpp"

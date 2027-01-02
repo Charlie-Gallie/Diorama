@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -103,11 +104,16 @@ public:
 	// Chunks are resolved to the numbers of their patterns as they upload, so if any look changed then every
 	// chunk is forgotten and has to be sent again, which out_wasTerrainForgotten says.
 	[[nodiscard]] Error SetBlockPatterns(
-		const BlockPattern* in_patterns,
-		int in_patternCount,
-		const BlockLook* in_looks,
-		int in_lookCount,
+		std::span<const BlockPattern> in_patterns,
+		std::span<const BlockLook> in_looks,
 		bool& out_wasTerrainForgotten
+	);
+
+	// Adds the types that come after the ones there are. Each look names a run of in_patterns, counted from its start.
+	// If anything fails, the types are there but are not drawn.
+	[[nodiscard]] Error AddBlockPatterns(
+		std::span<const BlockPattern> in_patterns,
+		std::span<const BlockLook> in_looks
 	);
 
 	// Where the loaded terrain is centred and how far out from there it is sure to reach, in metres.

@@ -101,6 +101,10 @@ private:
 	commands::Asker GetPlayerAsker() const;
 	void RunCommands();
 
+	// What the client has to know about every kind of block it has not been told about.
+	std::vector<net::BlockKind> TakeUntoldBlocks();
+
+	void SendNewBlocks();
 	void SendChunks();
 	void SendEntities();
 
@@ -117,6 +121,9 @@ private:
 	bool isReady = false;
 	world::ChunkCoord viewSize;
 	world::ChunkBox sentArea;
+
+	// How many kinds of block it knows, with air.
+	int toldBlocks = 1;
 
 	// Whether most of its terrain was missing, and some of it still is
 	bool isFilling = false;

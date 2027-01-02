@@ -232,12 +232,36 @@ DVec3 Server::GetTerrainFocus() const
 	return watched ? *watched : world.entities.GetTransform(player.controlled).position;
 }
 
+std::vector<net::BlockKind> Server::TakeUntoldBlocks()
+{
+	std::vector<net::BlockKind> blocks;
+
+	for (const int count = blockTypes.GetCount(); toldBlocks < count; ++toldBlocks)
+	{
+		const world::BlockDefinition& block = blockTypes.Get({ static_cast<uint16_t>(toldBlocks) });
+		blocks.push_back({ .name = block.name, .isSolid = block.isSolid });
+	}
+
+	return blocks;
+}
+
+void Server::SendNewBlocks()
+{
+	if (isReady && toldBlocks < blockTypes.GetCount())
+	{
+		client.Send(net::NewBlocks{ .blocks = TakeUntoldBlocks() });
+	}
+}
+
 void Server::SendChunks()
 {
 	if (isReady == false)
 	{
 		return;
 	}
+
+	// Before the chunks that may have them.
+	SendNewBlocks();
 
 	if (chunks.GetBox() != sentArea)
 	{
@@ -274,6 +298,8 @@ void Server::SendChunks()
 
 void Server::SendEntities()
 {
+	SendNewBlocks();
+
 	if (isReady)
 	{
 		net::Entities message;
@@ -333,21 +359,7 @@ void Server::Handle(const net::Join& in_message)
 		std::min(in_message.viewSize.z, mostView.z),
 	};
 
-	net::Welcome welcome{ .tick = world.tick };
-
-	for (int type = 1; type < blockTypes.GetCount(); ++type)
-	{
-		const world::BlockDefinition& block = blockTypes.Get({ static_cast<uint16_t>(type) });
-
-		welcome.blocks.push_back({
-			.name = block.name,
-			.variants = static_cast<uint16_t>(block.variants),
-			.isSolid = block.isSolid,
-			.hasRandomTurn = block.hasRandomTurn,
-		});
-	}
-
-	client.Send(std::move(welcome));
+	client.Send(net::Welcome{ .tick = world.tick, .blocks = TakeUntoldBlocks() });
 	SOLAR_LOG_INFO(NETWORK, "A player has joined");
 }
 
