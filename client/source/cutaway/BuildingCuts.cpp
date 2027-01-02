@@ -424,7 +424,8 @@ bool BuildingCuts::ChooseBuildings(const RoomMap& in_rooms, const Sight& in_sigh
 				isHidingOut = (FindHiding(in_rooms, out, way) & bit) != 0;
 			}
 
-			if (hasLeft && door != nullptr)
+			// The one the player was in is open until now, which says nothing about whether it is in their way out here
+			if (hasLeft)
 			{
 				isCut = share >= buildingGoesAt || isHidingOut;
 				isAtOnce = true;

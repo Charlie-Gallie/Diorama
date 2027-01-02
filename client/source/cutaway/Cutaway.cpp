@@ -406,8 +406,11 @@ Cutaway::Place Cutaway::FindPlace(const Where& in_where, int in_edge, int in_ahe
 
 void Cutaway::Show(Place&& in_place)
 {
+	// Nothing here was on screen until now, so there is nothing for it to change from.
+	const bool isFirst = IsAroundPlayer() == false;
+
 	// The room in the ground is all there is of it, so whatever happens to the buildings over it happens out of sight
-	isAtOnce = hasShown == false || isAlone || in_place.isAlone;
+	isAtOnce = isFirst || isAlone || in_place.isAlone;
 	isAlone = in_place.isAlone;
 
 	in_place.cuts.isNew = hasShown == false || IsSame(in_place.where, shownWhere) == false;
@@ -418,7 +421,7 @@ void Cutaway::Show(Place&& in_place)
 	sight.blocksEach = in_place.blocksEach;
 
 	view.current = 1 - view.current;
-	view.progress = hasShown ? 0.0f : 1.0f;
+	view.progress = isFirst ? 1.0f : 0.0f;
 	hasShown = true;
 
 	CutawayMap& map = maps[static_cast<size_t>(view.current)];
@@ -443,6 +446,19 @@ void Cutaway::UpdateSight(const Look& in_look)
 
 	sight.towardsCamera = -glm::dvec3(in_look.forward.x, in_look.forward.y, in_look.forward.z);
 	sight.feet = toMap(standing.x, standing.y, standing.z);
+}
+
+bool Cutaway::IsAroundPlayer() const
+{
+	if (hasShown == false)
+	{
+		return false;
+	}
+
+	const glm::i64vec3 place = BlockOf(feet) - maps[static_cast<size_t>(view.current)].minBlock;
+
+	// However high up they are, as a jump or a fall can take them out of the top or the bottom of it.
+	return RoomMap::IsInside({ place.x, 0, place.z });
 }
 
 bool Cutaway::IsDrawn(const DVec3& in_position, bool in_isNow) const

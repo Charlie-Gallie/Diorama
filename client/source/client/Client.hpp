@@ -170,6 +170,7 @@ private:
 	void UpdateFollowCamera(const Vec2& in_mouseDelta, float in_deltaTime, float in_alpha);
 
 	void UpdateCutaway(float in_deltaTime, float in_alpha);
+	void UpdateTerrainFade(float in_deltaTime);
 	void UpdateCursor();
 
 	// The block drawn at a place in the window, in the units of input::GetCursorPosition
@@ -288,6 +289,13 @@ private:
 	float shownYaw = 45.0f;
 
 	Cutaway cutaway;
+
+	// Whether the rooms around the player are still to be found after they joined or were put somewhere else.
+	// Nothing is shown until then, or every room could be seen into.
+	bool isArriving = true;
+
+	// How much of the way out to where the terrain ends is shown, from 0 to 1.
+	float revealed = 0.0f;
 
 	// The block face under the cursor this frame, handed to the player each tick
 	bool cursorOnBlock = false;

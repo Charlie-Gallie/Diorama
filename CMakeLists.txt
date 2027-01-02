@@ -10,6 +10,10 @@ set(CMAKE_CXX_EXTENSIONS OFF) # Disable MSVC extensions so that it still compile
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CONFIGURATION_TYPES "Debug;Development;Shipping" CACHE STRING "" FORCE)
 
+# The checks that /RTC1 adds cannot be mixed with optimizing, which a few files are in Debug too.
+# Our other targets get them back through solar_warnings. The other two are what the compiler does without them
+string(REGEX REPLACE "/(RTC1|Od|Ob0)" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+
 set(CMAKE_CXX_FLAGS_DEVELOPMENT "${CMAKE_CXX_FLAGS_RELEASE}")
 string(REPLACE "/DNDEBUG" "" CMAKE_CXX_FLAGS_DEVELOPMENT "${CMAKE_CXX_FLAGS_DEVELOPMENT}")
 set(CMAKE_CXX_FLAGS_SHIPPING "${CMAKE_CXX_FLAGS_RELEASE}")
@@ -240,8 +244,11 @@ target_compile_definitions(solar_flags INTERFACE
 add_library(solar_warnings INTERFACE)
 add_library(solar::warnings ALIAS solar_warnings)
 
+set(SOLAR_IS_NOT_CLIENT "$<NOT:$<STREQUAL:$<TARGET_PROPERTY:NAME>,solar_client>>")
+
 target_compile_options(solar_warnings INTERFACE
     $<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4 /w14668>
+    $<$<AND:$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>,$<CONFIG:Debug>,${SOLAR_IS_NOT_CLIENT}>:/RTC1>
     $<$<NOT:$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>>:-Wall -Wextra -Wpedantic -Wundef>
 )
 

@@ -36,6 +36,21 @@ add_library(solar_client STATIC
 )
 add_library(solar::client ALIAS solar_client)
 
+# Finding the rooms goes through millions of blocks, which takes seconds without optimizing, and the walls wait for it.
+# So these are optimized in Debug as well. Take one out of the list to step through it
+if(MSVC)
+	set_source_files_properties(
+		"source/cutaway/BlockFader.cpp"
+		"source/cutaway/BuildingCuts.cpp"
+		"source/cutaway/Buildings.cpp"
+		"source/cutaway/RoomLight.cpp"
+		"source/cutaway/RoomShape.cpp"
+		"source/cutaway/RoomView.cpp"
+		"source/world/RoomMap.cpp"
+		PROPERTIES COMPILE_OPTIONS "$<$<CONFIG:Debug>:/O2>"
+	)
+endif()
+
 target_include_directories(solar_client PUBLIC include)
 
 # shaders/ is there for the .hlsli files the renderer shares with the shaders

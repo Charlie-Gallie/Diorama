@@ -74,6 +74,21 @@ public:
 		return view;
 	}
 
+	// Whether anything is shown yet, and whether that is for where the player is now.
+	// It is not for a moment after they were put somewhere else.
+	bool HasShown() const
+	{
+		return hasShown;
+	}
+
+	bool IsAroundPlayer() const;
+
+	// Whether rooms are being worked out right now.
+	bool IsWorking() const
+	{
+		return finding.valid() || looking.valid();
+	}
+
 	// Whether something standing here is drawn, with what is shown now or with what that is changing from
 	bool IsDrawn(const DVec3& in_position, bool in_isNow) const;
 

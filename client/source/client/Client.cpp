@@ -65,6 +65,11 @@ double Distance(const DVec3& in_a, const DVec3& in_b)
 // How often the settings are checked for having changed
 constexpr float settingsPollInterval = 0.5f;
 
+// Seconds for the world to come into view around the player once the rooms there are known, and the most of that one
+// frame counts for.
+constexpr float revealTime = 0.6f;
+constexpr float longestRevealStep = 1.0f / 30.0f;
+
 // Returns how far along a ray it enters the box of a model, or nothing if that is not within reach.
 // The distance is 0 if the ray starts inside.
 std::optional<double> TryIntersectModel(
@@ -540,13 +545,24 @@ void Client::UpdateTerrain()
 
 	terrainView.SetFocus(focus);
 	terrainView.Update(world.terrain, renderer);
+}
 
+void Client::UpdateTerrainFade(float in_deltaTime)
+{
 	const world::TerrainView::Status status = terrainView.GetStatus();
 
+	// Gives up if there is nothing left to wait for, as with a server that sends too little to find rooms in.
+	const bool isHidden = isArriving && (status.IsComplete() == false || cutaway.IsWorking());
+
+	// A slow frame, as there are many while the world loads, does not skip most of it.
+	revealed = isHidden ? 0.0f : std::min(revealed + std::min(in_deltaTime, longestRevealStep) / revealTime, 1.0f);
+
 	// A little short of where the box is sure to reach, so the last of the fade is never cut off
+	const float radius = static_cast<float>(status.loadedRadius) - 2.0f;
+
 	renderer.SetTerrainFade(
 		Vec3(static_cast<float>(status.focus.x), static_cast<float>(status.focus.y), static_cast<float>(status.focus.z)),
-		static_cast<float>(status.loadedRadius) - 2.0f,
+		std::max(radius * revealed * revealed, 0.01f),
 		static_cast<float>(status.loadedDepth) - 2.0f
 	);
 }
@@ -844,6 +860,7 @@ void Client::Draw(float in_deltaTime, float in_alpha)
 	}
 
 	UpdateCutaway(in_deltaTime, in_alpha);
+	UpdateTerrainFade(in_deltaTime);
 	UpdateCursor();
 	UpdateHotReload(in_deltaTime);
 	BuildInstances(in_alpha);
@@ -1033,7 +1050,10 @@ void Client::UpdateCutaway(float in_deltaTime, float in_alpha)
 	world::Transform followed;
 
 	// Flying and the benchmark show the world as it is
-	if (settings.follow.seeThrough == false || followPlayer == false || benchmark.IsRunning() || world.entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
+	const bool isOff = settings.follow.seeThrough == false || followPlayer == false || benchmark.IsRunning();
+	isArriving = isArriving && isOff == false;
+
+	if (isOff || world.entities.GetDrawnTransform(controlled, in_alpha, followed) == false)
 	{
 		cutaway.Reset();
 		return;
@@ -1056,6 +1076,9 @@ void Client::UpdateCutaway(float in_deltaTime, float in_alpha)
 	};
 
 	cutaway.Update(world.terrain, followed.position, world.entities.GetCharacterState(controlled).onGround, from, look, in_deltaTime);
+
+	// What is shown may be for where they were.
+	isArriving = (isArriving || cutaway.HasShown()) && cutaway.IsAroundPlayer() == false;
 
 	if (script.IsRunning())
 	{
