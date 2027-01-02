@@ -38,8 +38,8 @@ constexpr world::CharacterSettings settings = {
 constexpr double spawnX = -3.0;
 constexpr double spawnZ = 3.0;
 
-// Below this it has fallen out of the world, off the edge of what has been generated
-constexpr double fallLimit = -80.0;
+// Below this it has fallen out of the world. Far down, as the ground has no bottom and somebody may dig.
+constexpr double fallLimit = -1000.0;
 
 // How quickly it turns to face where it is going, per second. It is most of the way there in a quarter of a second, starting
 // and stopping gently
@@ -70,8 +70,18 @@ void Spawn(world::Transform in_where)
 	facingSpeed = 0.0f;
 }
 
-// On the ground at the spawn point, or nowhere yet if the terrain is not there
-bool Respawn()
+// Takes it to the spawn point to wait there, as the terrain is only loaded around the player.
+void ReturnToSpawn()
+{
+	facing = 0.0f;
+	wantedFacing = 0.0f;
+	facingSpeed = 0.0f;
+	world::Teleport(character, { .position = { spawnX, 0.0, spawnZ }, .rotation = {} });
+	isPlaced = false;
+}
+
+// Stands it on the ground at the spawn point. False if there is none yet, as the terrain is still on its way.
+bool TryPlace()
 {
 	const world::GroundHit ground = world::FindGround(spawnX, spawnZ, 60.0, -60.0);
 
@@ -80,9 +90,6 @@ bool Respawn()
 		return false;
 	}
 
-	facing = 0.0f;
-	wantedFacing = 0.0f;
-	facingSpeed = 0.0f;
 	world::Teleport(character, { .position = { spawnX, ground.height, spawnZ }, .rotation = {} });
 
 	return true;
@@ -155,9 +162,14 @@ void OnTick()
 		isPlaced = false;
 	}
 
-	if (isPlaced == false || world::GetTransform(character).position.y < fallLimit)
+	if (world::GetTransform(character).position.y < fallLimit)
 	{
-		isPlaced = Respawn();
+		ReturnToSpawn();
+	}
+
+	if (isPlaced == false)
+	{
+		isPlaced = TryPlace();
 	}
 
 	building::Update(character, settings);
