@@ -223,7 +223,7 @@ target_compile_definitions(solar_flags INTERFACE
 
     SOLAR_ASSERTS_ENABLED=$<IF:$<CONFIG:Shipping>,0,1>
 
-    # The validation layers slow every frame down, so frame times are only representative with this off
+    # Whether the validation layers can be turned on, which the debug panel does. They slow every frame down
     SOLAR_GPU_VALIDATION_ENABLED=$<IF:$<CONFIG:Shipping>,0,1>
 
     # Playing the game from a file of commands, one frame at a time, with --script

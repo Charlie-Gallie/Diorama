@@ -156,10 +156,19 @@ const CameraPreset* CameraPresets()
 
 Error Client::Initialize(const WindowOptions& in_window, DebugUiCallback in_debugUi)
 {
+	LoadDebugSettings(settings);
+	savedSettings = WriteDebugSettings(settings);
+	lastSeenSettings = savedSettings;
+
 	if (const Error error = window.Construct(in_window.title, in_window.width, in_window.height, in_window.isMaximised); error != Error::NONE)
 	{
 		SOLAR_LOG_ERR(PLATFORM, "Failed to initialize window");
 		return error;
+	}
+
+	if (in_window.canStartFullscreen && settings.start.isFullscreen)
+	{
+		window.SetFullscreen(true);
 	}
 
 	// A minimised window has no surface to build a swapchain from, and claiming it for the GPU
@@ -170,15 +179,11 @@ Error Client::Initialize(const WindowOptions& in_window, DebugUiCallback in_debu
 		return Error::NONE;
 	}
 
-	if (const Error error = renderer.Initialize(window, in_debugUi); error != Error::NONE)
+	if (const Error error = renderer.Initialize(window, settings.start.isGpuChecked, in_debugUi); error != Error::NONE)
 	{
 		SOLAR_LOG_ERR(RENDER, "Failed to initialize renderer");
 		return error;
 	}
-
-	LoadDebugSettings(settings);
-	savedSettings = WriteDebugSettings(settings);
-	lastSeenSettings = savedSettings;
 
 	camera = CameraPresets()[0].camera;
 	shownYaw = settings.follow.yawDegrees;
@@ -199,6 +204,7 @@ Error Client::Initialize(const WindowOptions& in_window, DebugUiCallback in_debu
 	debugUi.lights = &settings.lights;
 	debugUi.atmosphere = &settings.atmosphere;
 	debugUi.post = &settings.post;
+	debugUi.start = &settings.start;
 	debugUi.resetSettings = &resetRequested;
 	debugUi.startBenchmark = &startBenchmarkRequested;
 	debugUi.regenerateTerrain = &regenerateRequested;
@@ -650,6 +656,7 @@ void Client::UpdateSettings(float in_deltaTime)
 		SOLAR_LOG_TRACE(CORE, "Every debug setting is back to its default");
 	}
 
+	settings.start.isFullscreen = window.IsFullscreen();
 	sinceSettingsPoll += in_deltaTime;
 
 	if (sinceSettingsPoll < settingsPollInterval)

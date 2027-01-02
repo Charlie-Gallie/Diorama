@@ -27,6 +27,7 @@ add_library(solar_client STATIC
 	"source/render/ChunkAge.cpp"
 	"source/render/FrameCapture.cpp"
 	"source/render/ImGuiLayer.cpp"
+	"source/render/AirDistances.cpp"
 	"source/render/Renderer.cpp"
 	"source/voxel/VoxImport.cpp"
 	"source/world/RoomMap.cpp"
@@ -64,6 +65,7 @@ set(SOLAR_SHADER_OUTPUT_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/$<CONFIG>/shaders
 set(SOLAR_SHADER_INCLUDES
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/Color.hlsli"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/Cutaway.hlsli"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/Scene.frag.hlsl"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/SceneShared.hlsli"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/SceneTrace.hlsli"
 	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/TerrainDistance.hlsli"
@@ -97,6 +99,7 @@ endfunction()
 
 solar_compile_shader("shaders/Fullscreen.vert.hlsl" vs_6_0 fullscreen_vert)
 solar_compile_shader("shaders/Scene.frag.hlsl" ps_6_0 scene_frag)
+solar_compile_shader("shaders/SceneDetailed.frag.hlsl" ps_6_0 scene_detailed_frag)
 solar_compile_shader("shaders/Beam.frag.hlsl" ps_6_0 beam_frag)
 solar_compile_shader("shaders/SunBeam.frag.hlsl" ps_6_0 sun_beam_frag)
 solar_compile_shader("shaders/FrameBlend.frag.hlsl" ps_6_0 frame_blend)
@@ -113,6 +116,7 @@ solar_compile_shader("shaders/TerrainDistanceZ.comp.hlsl" cs_6_0 terrain_distanc
 add_custom_target(solar_shaders DEPENDS
 	"${fullscreen_vert}"
 	"${scene_frag}"
+	"${scene_detailed_frag}"
 	"${beam_frag}"
 	"${sun_beam_frag}"
 	"${frame_blend}"
@@ -132,6 +136,7 @@ add_dependencies(solar_client solar_shaders)
 target_sources(solar_client PRIVATE
 	"shaders/Fullscreen.vert.hlsl"
 	"shaders/Scene.frag.hlsl"
+	"shaders/SceneDetailed.frag.hlsl"
 	"shaders/Beam.frag.hlsl"
 	"shaders/SunBeam.frag.hlsl"
 	"shaders/FrameBlend.frag.hlsl"
@@ -152,6 +157,7 @@ target_sources(solar_client PRIVATE
 set_source_files_properties(
 	"shaders/Fullscreen.vert.hlsl"
 	"shaders/Scene.frag.hlsl"
+	"shaders/SceneDetailed.frag.hlsl"
 	"shaders/Beam.frag.hlsl"
 	"shaders/SunBeam.frag.hlsl"
 	"shaders/FrameBlend.frag.hlsl"

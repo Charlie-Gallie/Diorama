@@ -1,5 +1,6 @@
 #include "solar/render/Renderer.hpp"
 
+#include "AirDistances.hpp"
 #include "CameraData.hpp"
 #include "ChunkAge.hpp"
 #include "CutawayData.hpp"
@@ -41,8 +42,6 @@ constexpr SDL_GPUTextureFormat sceneFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_
 
 // A distance for each tile of the scene
 constexpr SDL_GPUTextureFormat beamFormat = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
-
-using shader::coarseCell;
 
 static_assert(
 	sizeof(shader::ModelData) == 32 && sizeof(shader::InstanceData) == 48,
@@ -259,7 +258,7 @@ constexpr int terrainGroupSize = 4;
 // What a buffer that is filled every frame starts with, in bytes, before any frame has asked for more
 constexpr size_t smallestFrameBuffer = 65536;
 
-constexpr bool enableGpuDebug = SOLAR_GPU_VALIDATION_ENABLED;
+constexpr bool canCheckGpu = SOLAR_GPU_VALIDATION_ENABLED;
 
 // TODO: This will need to change/be ripped out
 //
@@ -1900,14 +1899,15 @@ void FindTerrainDistances(GpuResources& inout_gpu, SDL_GPUCommandBuffer* in_comm
 Renderer::Renderer() = default;
 Renderer::~Renderer() = default;
 
-Error Renderer::Initialize(Window& in_window, DebugUiCallback in_debugUiCallback)
+Error Renderer::Initialize(Window& in_window, bool in_isGpuChecked, DebugUiCallback in_debugUiCallback)
 {
+	const bool isGpuChecked = canCheckGpu && in_isGpuChecked;
 	SDL_Window* const sdlWindow = in_window.GetHandle();
 	debugUiCallback = in_debugUiCallback;
 
 	gpu = std::make_unique<GpuResources>();
 
-	if (enableGpuDebug)
+	if (isGpuChecked)
 	{
 		// Said of every 3D texture, about how SDL prepares them, and harmless. It buries the warnings that matter
 		SDL_setenv_unsafe("VK_LAYER_MESSAGE_ID_FILTER", "0x9b0d5645", 0);
@@ -1916,7 +1916,7 @@ Error Renderer::Initialize(Window& in_window, DebugUiCallback in_debugUiCallback
 	// TODO: advertise DXIL and MSL once the shader toolchain produces them.
 	// Only offering SPIR-V means SDL will always select Vulkan, including on
 	// Windows where D3D12 would be the better default.
-	if (gpu->device.Create(SDL_GPU_SHADERFORMAT_SPIRV, enableGpuDebug) == false)
+	if (gpu->device.Create(SDL_GPU_SHADERFORMAT_SPIRV, isGpuChecked) == false)
 	{
 		SOLAR_LOG_ERR(
 			RENDER,
@@ -2009,16 +2009,18 @@ Error Renderer::Initialize(Window& in_window, DebugUiCallback in_debugUiCallback
 
 	// Four uniform buffers: camera, palette, environment, scene. This has to match the number
 	// of cbuffers the shader declares or the bindings silently slide along by one, and four
-	// is also as many as SDL_GPU allows per stage. Eight storage textures: the model atlas and its
-	// skip volume, the block patterns, the terrain's blocks, what is cut away, how light its rooms are and both kinds of beams. Three
+	// is also as many as SDL_GPU allows per stage. Seven storage textures: the model atlas,
+	// the block patterns, the terrain's blocks, what is cut away, how light its rooms are and both kinds of beams. Three
 	// storage buffers: models, instances and block colours
-	const GpuHandle<SDL_GPUShader> sceneShader = LoadShader(gpuDevice, "shaders/Scene.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 8, 0, 4);
+	const GpuHandle<SDL_GPUShader> sceneShader = LoadShader(gpuDevice, "shaders/Scene.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 7, 0, 4);
+	const GpuHandle<SDL_GPUShader> detailedShader =
+		LoadShader(gpuDevice, "shaders/SceneDetailed.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 7, 0, 4);
 
 	// The same but for the beams, which it makes, and the buffers, which it has no use for
-	const GpuHandle<SDL_GPUShader> beamShader = LoadShader(gpuDevice, "shaders/Beam.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 6, 0, 0);
-	const GpuHandle<SDL_GPUShader> sunBeamShader = LoadShader(gpuDevice, "shaders/SunBeam.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 6, 0, 0);
+	const GpuHandle<SDL_GPUShader> beamShader = LoadShader(gpuDevice, "shaders/Beam.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 5, 0, 0);
+	const GpuHandle<SDL_GPUShader> sunBeamShader = LoadShader(gpuDevice, "shaders/SunBeam.frag.spv", SDL_GPU_SHADERSTAGE_FRAGMENT, 4, 5, 0, 0);
 
-	if (sceneShader.Get() == nullptr || beamShader.Get() == nullptr || sunBeamShader.Get() == nullptr)
+	if (sceneShader.Get() == nullptr || detailedShader.Get() == nullptr || beamShader.Get() == nullptr || sunBeamShader.Get() == nullptr)
 	{
 		return Error::RENDERER_FAILURE;
 	}
@@ -2041,9 +2043,13 @@ Error Renderer::Initialize(Window& in_window, DebugUiCallback in_debugUiCallback
 
 	gpu->scenePipeline = GpuHandle<SDL_GPUGraphicsPipeline>(gpuDevice, SDL_CreateGPUGraphicsPipeline(gpuDevice, &sceneInfo));
 
-	if (gpu->scenePipeline.Get() == nullptr)
+	sceneInfo.fragment_shader = detailedShader.Get();
+	gpu->detailedPipeline =
+		GpuHandle<SDL_GPUGraphicsPipeline>(gpuDevice, SDL_CreateGPUGraphicsPipeline(gpuDevice, &sceneInfo));
+
+	if (gpu->scenePipeline.Get() == nullptr || gpu->detailedPipeline.Get() == nullptr)
 	{
-		SOLAR_LOG_ERR(RENDER, "Failed to create the scene pipeline: {}", SDL_GetError());
+		SOLAR_LOG_ERR(RENDER, "Failed to create the scene pipelines: {}", SDL_GetError());
 		return Error::RENDERER_FAILURE;
 	}
 
@@ -2229,7 +2235,6 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 	// deep as all of them together. Wasteful when their shapes disagree, and exactly what a real
 	// brick pool replaces later
 	IVec3 atlasSize = { 0, 0, 0 };
-	IVec3 coarseAtlasSize = { 0, 0, 0 };
 
 	// One palette serves the whole scene, so each color that any model uses is given a slot in it and the voxel
 	// data is remapped to match as it uploads. Counting only the used colors matters because an artist can pick
@@ -2285,34 +2290,23 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 			}
 		}
 
-		// Rounded up, so a model whose size is not a whole number of cells still gets a cell
-		// covering the remainder
-		const IVec3 coarseSize = (size + (coarseCell - 1)) / coarseCell;
-
 		layout[index].atlasOffset = { 0, 0, atlasSize.z };
 		layout[index].size = size;
 		layout[index].voxelSize = model.voxelSize;
-		layout[index].coarseOffset = { 0, 0, coarseAtlasSize.z };
-		layout[index].coarseSize = coarseSize;
 
 		atlasSize.x = SDL_max(atlasSize.x, size.x);
 		atlasSize.y = SDL_max(atlasSize.y, size.y);
 		atlasSize.z += size.z;
-
-		coarseAtlasSize.x = SDL_max(coarseAtlasSize.x, coarseSize.x);
-		coarseAtlasSize.y = SDL_max(coarseAtlasSize.y, coarseSize.y);
-		coarseAtlasSize.z += coarseSize.z;
 	}
 
 	const int paletteUsed = static_cast<int>(usedColors.size());
 
-	// Index 0 stays air, so only the rest are available to share out
-	if (paletteUsed >= static_cast<int>(voxel::paletteSize))
+	if (paletteUsed > shader::voxelAir)
 	{
 		SOLAR_LOG_ERR(
 			RENDER,
 			"Scene models need {} palette entries, only {} exist",
-			paletteUsed, voxel::paletteSize - 1
+			paletteUsed, shader::voxelAir
 		);
 		return Error::INVALID_DATA;
 	}
@@ -2320,7 +2314,6 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 	// Created alongside the old atlas rather than in its place, so the old one is still there to
 	// fall back on if anything from here fails. Memory briefly holds both
 	GpuHandle<SDL_GPUTexture> newVoxelTexture(gpuDevice, CreateVoxelTexture(gpuDevice, atlasSize));
-	GpuHandle<SDL_GPUTexture> newCoarseTexture(gpuDevice, CreateVoxelTexture(gpuDevice, coarseAtlasSize));
 
 	std::vector<shader::ModelData> modelData(in_count);
 
@@ -2328,14 +2321,14 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 	{
 		const LoadedModel& loaded = layout[index];
 
-		modelData[index].place = Vec4(static_cast<float>(loaded.atlasOffset.z), static_cast<float>(loaded.coarseOffset.z), 0.0f, loaded.voxelSize);
+		modelData[index].place = Vec4(static_cast<float>(loaded.atlasOffset.z), 0.0f, 0.0f, loaded.voxelSize);
 		modelData[index].size = Vec4(loaded.size, 0.0f);
 	}
 
 	const size_t modelBytes = modelData.size() * sizeof(shader::ModelData);
 	GpuHandle<SDL_GPUBuffer> newModelBuffer = CreateStorageBuffer(gpuDevice, modelBytes);
 
-	if (newVoxelTexture.Get() == nullptr || newCoarseTexture.Get() == nullptr || newModelBuffer.Get() == nullptr)
+	if (newVoxelTexture.Get() == nullptr || newModelBuffer.Get() == nullptr)
 	{
 		SOLAR_LOG_ERR(RENDER, "Failed to create voxel atlas: {}", SDL_GetError());
 		return Error::RENDERER_FAILURE;
@@ -2355,7 +2348,6 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 	// Released on the way out of this function, after the submit. SDL keeps each one alive until
 	// its copy completes
 	std::vector<GpuHandle<SDL_GPUTransferBuffer>> transferBuffers(in_count);
-	std::vector<GpuHandle<SDL_GPUTransferBuffer>> coarseBuffers(in_count);
 	SDL_GPUCopyPass* copyPass = SDL_BeginGPUCopyPass(commandBuffer);
 
 	const GpuHandle<SDL_GPUTransferBuffer> modelTransfer = UploadBuffer(
@@ -2371,50 +2363,21 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 		const LoadedModel& loaded = layout[index];
 		const std::array<uint8_t, voxel::paletteSize>& remap = paletteRemaps[index];
 
-		// Both built in one pass: the materials remapped into the shared palette, and a cell
-		// marked for every voxel that turns out to be solid. Air leaves each alone, so the
-		// vectors start as all air and only the solid voxels are written
-		std::vector<uint8_t> materials(grid.materials.size(), 0);
-		std::vector<uint8_t> coarse(
-			static_cast<size_t>(loaded.coarseSize.x) * loaded.coarseSize.y * loaded.coarseSize.z,
-			0
-		);
+		// The materials as they are in the shared palette, where air is still 0.
+		std::vector<uint8_t> materials(grid.materials.size());
 
-		for (int z = 0; z < grid.size.z; ++z)
+		std::transform(grid.materials.begin(), grid.materials.end(), materials.begin(), [&](uint8_t in_material)
 		{
-			for (int y = 0; y < grid.size.y; ++y)
-			{
-				for (int x = 0; x < grid.size.x; ++x)
-				{
-					const size_t at = voxel::VoxelIndex(grid.size, x, y, z);
-					const uint8_t material = grid.materials[at];
+			return remap[in_material];
+		});
 
-					if (material == 0)
-					{
-						continue;
-					}
-
-					materials[at] = remap[material];
-
-					coarse[voxel::VoxelIndex(
-						loaded.coarseSize,
-						x / coarseCell,
-						y / coarseCell,
-						z / coarseCell
-					)] = 1;
-				}
-			}
-		}
+		StoreAirDistances(grid.size, materials);
 
 		transferBuffers[index] = UploadVoxels(
 			gpuDevice, copyPass, newVoxelTexture.Get(), materials, grid.size, loaded.atlasOffset.z
 		);
 
-		coarseBuffers[index] = UploadVoxels(
-			gpuDevice, copyPass, newCoarseTexture.Get(), coarse, loaded.coarseSize, loaded.coarseOffset.z
-		);
-
-		if (transferBuffers[index].Get() == nullptr || coarseBuffers[index].Get() == nullptr)
+		if (transferBuffers[index].Get() == nullptr)
 		{
 			result = Error::RENDERER_FAILURE;
 		}
@@ -2430,17 +2393,15 @@ Error Renderer::SetVoxelModels(const VoxelModel* in_models, int in_count)
 	// The old textures are released as these replace them, and SDL defers that until the GPU
 	// has finished with them, so the frame already in flight keeps reading the old ones safely
 	gpu->voxelTexture = std::move(newVoxelTexture);
-	gpu->coarseTexture = std::move(newCoarseTexture);
 	gpu->modelBuffer = std::move(newModelBuffer);
 	gpu->loadedModels = std::move(layout);
 	voxelPalette = palette;
 
 	SOLAR_LOG_TRACE(
 		RENDER,
-		"Uploaded {} models into a {}x{}x{} atlas with a {}x{}x{} skip volume, {} palette entries",
+		"Uploaded {} models into a {}x{}x{} atlas, {} palette entries",
 		in_count,
 		atlasSize.x, atlasSize.y, atlasSize.z,
-		coarseAtlasSize.x, coarseAtlasSize.y, coarseAtlasSize.z,
 		paletteUsed
 	);
 
@@ -3123,11 +3084,10 @@ void Renderer::Render(
 
 		// Until a scene has uploaded there is no atlas to bind, so the target is cleared and
 		// nothing is drawn rather than handing the shader a null texture
-		const bool hasScene = hasInstances && gpu->voxelTexture.Get() != nullptr && gpu->coarseTexture.Get() != nullptr && gpu->modelBuffer.Get() != nullptr;
+		const bool hasScene = hasInstances && gpu->voxelTexture.Get() != nullptr && gpu->modelBuffer.Get() != nullptr;
 
 		SDL_GPUTexture* const volumes[] = {
 			gpu->voxelTexture.Get(),
-			gpu->coarseTexture.Get(),
 			gpu->patterns.texture.Get(),
 			gpu->terrainBlockTexture.Get(),
 			gpu->cutawayTexture.Get(),
@@ -3137,7 +3097,7 @@ void Renderer::Render(
 		};
 
 		// What the passes that find the beams need, which is all but those
-		constexpr Uint32 beamVolumeCount = 6;
+		constexpr Uint32 beamVolumeCount = 5;
 
 		SDL_GPUBuffer* const buffers[] = {
 			gpu->modelBuffer.Get(),
@@ -3196,7 +3156,12 @@ void Renderer::Render(
 
 		if (hasScene)
 		{
-			SDL_BindGPUGraphicsPipeline(scenePass, gpu->scenePipeline.Get());
+			const bool isDetailed =
+				shading.smoothNormals || shading.ambientOcclusion || shading.heatmap != ShadingSettings::Heatmap::OFF;
+
+			SDL_BindGPUGraphicsPipeline(
+				scenePass, isDetailed ? gpu->detailedPipeline.Get() : gpu->scenePipeline.Get()
+			);
 			SDL_BindGPUFragmentStorageTextures(scenePass, 0, volumes, SDL_arraysize(volumes));
 			SDL_BindGPUFragmentStorageBuffers(scenePass, 0, buffers, SDL_arraysize(buffers));
 			SDL_DrawGPUPrimitives(scenePass, 3, 1, 0, 0);

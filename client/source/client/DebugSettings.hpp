@@ -1,6 +1,7 @@
 #pragma once
 
 #include "solar/client/Console.hpp"
+#include "solar/client/StartSettings.hpp"
 #include "solar/render/AtmosphereSettings.hpp"
 #include "solar/render/Camera.hpp"
 #include "solar/render/LightSettings.hpp"
@@ -20,6 +21,7 @@ struct DebugSettings
 	PostSettings post;
 	FollowCameraSettings follow;
 	ConsoleSettings console;
+	StartSettings start;
 };
 
 // One "name = value" line for each setting that differs from its default. The rest are left out, so

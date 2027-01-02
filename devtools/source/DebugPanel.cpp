@@ -2,6 +2,7 @@
 
 #include "KeepOnScreen.hpp"
 #include "solar/client/DebugUiHook.hpp"
+#include "solar/client/StartSettings.hpp"
 #include "solar/core/Log.hpp"
 #include "solar/net/FakeConditions.hpp"
 #include "solar/render/AtmosphereSettings.hpp"
@@ -669,6 +670,13 @@ void DrawRenderingTab(DebugUiContext& inout_context)
 		DrawPost(*inout_context.post);
 		DrawResetButton("Reset post", *inout_context.post);
 	}
+
+#if SOLAR_GPU_VALIDATION_ENABLED
+	if (inout_context.start != nullptr)
+	{
+		ImGui::Checkbox("GPU validation after a restart", &inout_context.start->isGpuChecked);
+	}
+#endif
 }
 
 // Asks first, because it throws away everything tuned so far

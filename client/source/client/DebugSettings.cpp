@@ -93,6 +93,9 @@ void VisitSettings(First& inout_a, Second& inout_b, Visitor&& in_visit)
 	SOLAR_VISIT_SETTING(console.showWorld);
 	SOLAR_VISIT_SETTING(console.showNetwork);
 	SOLAR_VISIT_SETTING(console.showCommands);
+
+	SOLAR_VISIT_SETTING(start.isFullscreen);
+	SOLAR_VISIT_SETTING(start.isGpuChecked);
 #undef SOLAR_VISIT_SETTING
 }
 

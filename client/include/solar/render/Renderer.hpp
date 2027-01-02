@@ -38,7 +38,10 @@ public:
 	Renderer(const Renderer&) = delete;
 	Renderer& operator=(const Renderer&) = delete;
 
-	[[nodiscard]] Error Initialize(Window& in_window, DebugUiCallback in_debugUiCallback = nullptr);
+	// in_isGpuChecked has the driver look for mistakes in every call, which is never done in Shipping.
+	[[nodiscard]] Error Initialize(
+		Window& in_window, bool in_isGpuChecked, DebugUiCallback in_debugUiCallback = nullptr
+	);
 
 	// Returns once there is room for another frame, which Render would wait for otherwise. By then whatever was read before it
 	// is old, so this goes first

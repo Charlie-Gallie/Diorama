@@ -199,9 +199,6 @@ struct LoadedModel
 	IVec3 atlasOffset = { 0, 0, 0 };
 	IVec3 size = { 0, 0, 0 };
 	float voxelSize = 0.0f;
-
-	IVec3 coarseOffset = { 0, 0, 0 };
-	IVec3 coarseSize = { 0, 0, 0 };
 };
 
 // An instance as the shader wants it, plus how near it is to the camera for the sort
@@ -269,6 +266,9 @@ struct GpuResources
 	GpuHandle<SDL_GPUGraphicsPipeline> beamPipeline;
 	GpuHandle<SDL_GPUGraphicsPipeline> sunBeamPipeline;
 	GpuHandle<SDL_GPUGraphicsPipeline> scenePipeline;
+
+	// For when anything that is off by default is on, which the usual one is built without.
+	GpuHandle<SDL_GPUGraphicsPipeline> detailedPipeline;
 	GpuHandle<SDL_GPUGraphicsPipeline> blendPipeline;
 	GpuHandle<SDL_GPUGraphicsPipeline> presentPipeline;
 	GpuHandle<SDL_GPUGraphicsPipeline> heldBlockPipeline;
@@ -287,10 +287,9 @@ struct GpuResources
 	// The scene blended with the frames before. Each frame reads one and writes the other
 	std::array<GpuHandle<SDL_GPUTexture>, 2> blendedTextures;
 
-	// Every model shares one 3D texture, so a scene draws from a single binding. The coarse
-	// texture is the same thing one cell per block of voxels, for skipping empty space
+	// Every model shares one 3D texture, so a scene draws from a single binding.
+	// Their air holds distances, as shader::voxelAir describes.
 	GpuHandle<SDL_GPUTexture> voxelTexture;
-	GpuHandle<SDL_GPUTexture> coarseTexture;
 
 	// Describes the atlas, so it is rebuilt with it and a reload swaps both together
 	GpuHandle<SDL_GPUBuffer> modelBuffer;

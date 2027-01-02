@@ -5,6 +5,13 @@
 #include "Cutaway.hlsli"
 #include "SceneShared.hlsli"
 
+#ifndef SCENE_DETAILED
+	#define SCENE_DETAILED 0
+#endif
+
+// Whether this is the shader for when anything that is off by default is on.
+static const bool isDetailed = SCENE_DETAILED != 0;
+
 cbuffer CameraData : register(b0, space3)
 {
 	float4 positionAndScale; // xyz camera position, w tan(fovY/2)
@@ -41,38 +48,35 @@ cbuffer SceneData : register(b3, space3)
 	SceneConstants scene;
 };
 
+// Every model's voxels. Air holds how far the nearest solid voxel is, as voxelAir in SceneShared.hlsli describes.
 Texture3D<uint> voxels : register(t0, space2);
-
-// One texel per cell of voxels, non-zero if anything in that cell is solid. Lets a ray
-// cross empty space a cell at a time instead of a voxel at a time
-Texture3D<uint> coarseVoxels : register(t1, space2);
 
 // Every block type's 10 cubed voxels, tiled in 3D. A voxel's value is a material index into that
 // pattern's own run of blockColours
-Texture3D<uint> blockPatterns : register(t2, space2);
+Texture3D<uint> blockPatterns : register(t1, space2);
 
 // The resident terrain, one block entry per texel. A block lives at its world position wrapped to the
 // texture's size, so the area held can follow the camera by rewriting slots
-Texture3D<uint> terrainBlocks : register(t3, space2);
+Texture3D<uint> terrainBlocks : register(t2, space2);
 
 // What is cut away around the player, as SceneShared.hlsli describes. Every layer of both maps, one above another
-Texture3D<uint> cutawayColumns : register(t4, space2);
+Texture3D<uint> cutawayColumns : register(t3, space2);
 
 // How light every block around the player is, for both maps
-Texture3D<uint> roomLight : register(t5, space2);
+Texture3D<uint> roomLight : register(t4, space2);
 
 // How far each tile of the screen can be crossed from the camera before anything could be met, in metres
-Texture2D<float> beams : register(t6, space2);
+Texture2D<float> beams : register(t5, space2);
 
 // How high up anything could stand between the sun and each of its tiles, in blocks from the corner of the origin chunk
-Texture2D<float> sunBeams : register(t7, space2);
+Texture2D<float> sunBeams : register(t6, space2);
 
 // SDL_GPU puts a fragment shader's storage buffers after its storage textures in the same set, so
 // these follow the volumes. Sized by the renderer, so nothing here bounds how many there are
-StructuredBuffer<ModelData> modelData : register(t8, space2);
-StructuredBuffer<InstanceData> instanceData : register(t9, space2);
-StructuredBuffer<float4> blockColours : register(t10, space2);
-StructuredBuffer<uint> instanceTiles : register(t11, space2);
+StructuredBuffer<ModelData> modelData : register(t7, space2);
+StructuredBuffer<InstanceData> instanceData : register(t8, space2);
+StructuredBuffer<float4> blockColours : register(t9, space2);
+StructuredBuffer<uint> instanceTiles : register(t10, space2);
 
 // Two things that every part of the shader needs, in one number because anything kept takes a register all the way through.
 // A static global is private to each pixel, so changing it needs no atomics.
@@ -85,12 +89,18 @@ static const int pixelFadeShift = 28;
 
 void CountStep()
 {
-	pixelState += shadingC.x < 1.5f ? 1u : 0u;
+	if (isDetailed)
+	{
+		pixelState += shadingC.x < 1.5f ? 1u : 0u;
+	}
 }
 
 void CountRead()
 {
-	pixelState += shadingC.x < 1.5f ? 0u : 1u;
+	if (isDetailed)
+	{
+		pixelState += shadingC.x < 1.5f ? 0u : 1u;
+	}
 }
 
 uint GetCount()
@@ -103,9 +113,8 @@ bool HasFaded(uint in_fade)
 	return in_fade > pixelState >> pixelFadeShift;
 }
 
-// Only has to be generous enough for the largest model. The fine bound, maxFineSteps, is per coarse
-// cell rather than per ray and lives with the cell size it depends on
-static const int maxCoarseSteps = 256;
+// The most voxels and jumps a ray can take through a model, which only has to be enough for the largest of them.
+static const int maxModelSteps = 1024;
 
 // The terrain walk's bounds. Blocks covers the resident terrain's diagonal, which a ray with no air to
 // jump across could need, and voxels covers one block's
@@ -181,7 +190,6 @@ struct BlockPatternRef
 struct Model
 {
 	int firstSlice;
-	int firstCoarseSlice;
 	int3 size;
 	float voxelSize;
 
@@ -207,7 +215,6 @@ Model GetModel(int in_index)
 	const ModelData data = modelData[in_index];
 
 	model.firstSlice = (int)data.place.x;
-	model.firstCoarseSlice = (int)data.place.y;
 	model.size = (int3)data.size.xyz;
 	model.voxelSize = data.place.w;
 	model.terrain = false;
@@ -268,7 +275,6 @@ Model TerrainModel()
 {
 	Model model;
 	model.firstSlice = 0;
-	model.firstCoarseSlice = 0;
 	model.size = int3(0, 0, 0);
 	model.voxelSize = 1.0f / voxelsPerMetre;
 	model.terrain = true;
@@ -370,7 +376,7 @@ BlockPatternRef GetBlockPattern(uint in_entry)
 	return result;
 }
 
-// One voxel of a block, as an index into blockColours, or 0 for air. The block's quarter turn about
+// One voxel of a block, as an index into its own colours, or 0 for air. The block's quarter turn about
 // the vertical is undone here, so a pattern is stored once however its blocks are turned
 uint PatternVoxel(BlockPatternRef in_pattern, int3 in_local)
 {
@@ -395,9 +401,7 @@ uint PatternVoxel(BlockPatternRef in_pattern, int3 in_local)
 		voxel = int3(last - local.z, local.y, local.x);
 	}
 
-	const uint material = blockPatterns.Load(int4(in_pattern.corner + voxel, 0));
-
-	return material == 0 ? 0 : in_pattern.colourBase + material;
+	return blockPatterns.Load(int4(in_pattern.corner + voxel, 0));
 }
 
 uint SampleTerrainVoxel(int3 in_voxel)
@@ -405,7 +409,9 @@ uint SampleTerrainVoxel(int3 in_voxel)
 	const int3 block = BlockOfVoxel(in_voxel);
 	const BlockPatternRef pattern = GetBlockPattern(TerrainBlock(block));
 
-	return pattern.solid ? PatternVoxel(pattern, in_voxel - block * blockVoxels) : 0;
+	const uint material = pattern.solid ? PatternVoxel(pattern, in_voxel - block * blockVoxels) : 0;
+
+	return material == 0 ? 0 : pattern.colourBase + material;
 }
 
 float3 MaterialColour(Model in_model, uint in_material)
@@ -429,17 +435,9 @@ uint SampleVoxel(Model in_model, int3 in_voxel)
 		return 0;
 	}
 
-	return voxels.Load(int4(in_voxel.xy, in_model.firstSlice + in_voxel.z, 0));
-}
+	const uint material = voxels.Load(int4(in_voxel.xy, in_model.firstSlice + in_voxel.z, 0));
 
-uint SampleCoarse(Model in_model, int3 in_cell)
-{
-	if (any(in_cell < 0) || any(in_cell * coarseCell >= in_model.size))
-	{
-		return 0;
-	}
-
-	return coarseVoxels.Load(int4(in_cell.xy, in_model.firstCoarseSlice + in_cell.z, 0));
+	return material > (uint)voxelAir ? 0 : material;
 }
 
 struct TraceResult
@@ -451,7 +449,7 @@ struct TraceResult
 };
 
 // Amanatides and Woo. The cells are whatever unit the caller hands it, which is what lets the
-// same walk serve both the coarse grid and the voxels inside it
+// same walk serve both blocks and the voxels inside them
 struct Walk
 {
 	int3 cell;
@@ -552,12 +550,8 @@ void Advance(inout Walk io_walk)
 	}
 }
 
-// Two levels: walk the coarse grid, and only step voxel by voxel inside a cell that holds
-// something. Air is what a voxel ray spends nearly all its time in, so skipping it a cell at a
-// time is most of the cost of a trace.
-//
-// Both levels are the same ray, so t carries between them untouched - the coarse grid is just
-// this one divided through by the cell size
+// Follows a ray through a model. A voxel of air knows how far the nearest solid one is, so the ray jumps to where it leaves
+// the cube of air around that voxel, as TraceTerrain does with blocks.
 TraceResult TraceGrid(Model in_model, float3 in_origin, float3 in_direction, float in_tStart, float in_tEnd, float3 in_entryNormal)
 {
 	TraceResult result;
@@ -566,66 +560,63 @@ TraceResult TraceGrid(Model in_model, float3 in_origin, float3 in_direction, flo
 	result.t = in_tStart;
 	result.voxel = int3(0, 0, 0);
 
-	// One reciprocal rather than six divides, and the coarse grid is just the fine one scaled, so
-	// its step length per axis is the fine one multiplied by the cell size
-	const float inverseCell = 1.0f / coarseCell;
+	const float3 delta = 1.0f / abs(in_direction);
 
-	const float3 coarseOrigin = in_origin * inverseCell;
-	const float3 coarseDirection = in_direction * inverseCell;
+	// Kept inside, as rounding can put where a ray enters the box just outside of it.
+	const int3 first = clamp((int3)floor(in_origin + in_direction * (in_tStart + 0.0001f)), 0, in_model.size - 1);
+	Walk walk = WalkInCell(in_origin, in_direction, delta, first, in_tStart, in_entryNormal);
 
-	const float3 fineDelta = 1.0f / abs(in_direction);
-	const float3 coarseDelta = fineDelta * coarseCell;
-
-	Walk coarse = BeginWalk(coarseOrigin, coarseDirection, coarseDelta, in_tStart, in_entryNormal);
-
-	for (int cellStep = 0; cellStep < maxCoarseSteps; ++cellStep)
+	for (int taken = 0; taken < maxModelSteps; ++taken)
 	{
-		if (coarse.t > in_tEnd)
+		// A negative place is a large one once it has no sign.
+		if (walk.t > in_tEnd || any((uint3)walk.cell >= (uint3)in_model.size))
 		{
 			break;
 		}
 
-		const float cellExit = WalkExit(coarse);
+		CountRead();
 
-		if (SampleCoarse(in_model, coarse.cell) != 0)
+		const uint material = voxels.Load(int4(walk.cell.xy, in_model.firstSlice + walk.cell.z, 0));
+
+		if (material <= (uint)voxelAir)
 		{
-			const float fineEnd = min(cellExit, in_tEnd);
+			result.material = material;
+			result.t = walk.t;
+			result.normal = walk.normal;
+			result.voxel = walk.cell;
 
-			Walk fine = BeginWalk(in_origin, in_direction, fineDelta, max(coarse.t, in_tStart), coarse.normal);
-
-			for (int voxelStep = 0; voxelStep < maxFineSteps; ++voxelStep)
-			{
-				if (fine.t > fineEnd)
-				{
-					break;
-				}
-
-				result.material = SampleVoxel(in_model, fine.cell);
-
-				if (result.material != 0)
-				{
-					result.t = fine.t;
-					result.normal = fine.normal;
-					result.voxel = fine.cell;
-
-					return result;
-				}
-
-				Advance(fine);
-			}
+			return result;
 		}
 
-		Advance(coarse);
-	}
+		// Every voxel within this many of this one is air too.
+		const int clear = (int)material - voxelAir - 1;
 
-	result.material = 0;
+		if (clear == 0)
+		{
+			Advance(walk);
+			continue;
+		}
+
+		CountStep();
+
+		const float3 upper = (float3)(walk.cell + clear + 1) - in_origin;
+		const float3 lower = in_origin - (float3)(walk.cell - clear);
+		const float3 faces = select(in_direction >= 0.0f, upper, lower) * delta;
+		const float leave = min(min(faces.x, faces.y), faces.z);
+		const int3 axis = leave == faces.x ? int3(1, 0, 0) : (leave == faces.y ? int3(0, 1, 0) : int3(0, 0, 1));
+
+		// Kept inside the cube on the other axes, for the same reason as in TraceTerrain.
+		const int3 inside = clamp((int3)floor(in_origin + in_direction * leave), walk.cell - clear, walk.cell + clear);
+		const int3 next = select(axis != 0, walk.cell + walk.step * (clear + 1), inside);
+
+		walk = WalkInCell(in_origin, in_direction, delta, next, leave, -(float3)(axis * walk.step));
+	}
 
 	return result;
 }
 
 // Two levels: the resident blocks, then the voxels of a block that is not air. Both are the same ray
-// in voxel units divided through by the cell size, so t carries between them untouched, as it does in
-// TraceGrid.
+// in voxel units divided through by the cell size, so t carries between them untouched.
 //
 // An air block knows how far it is from the nearest solid one, so rather than cross the empty cube
 // around it a block at a time the ray jumps to where it leaves that cube. High above the ground the
@@ -684,7 +675,8 @@ TraceResult TraceTerrain(float3 in_origin, float3 in_direction, float in_tEnd, C
 				break;
 			}
 
-			const uint entry = TerrainBlock(block.cell);
+			// Without checking that it is resident, as the ray ends where the box of those that are does.
+			const uint entry = terrainBlocks.Load(int4(WrapSlot(ToWorldBlock(block.cell), terrainSlots * chunkBlocks), 0));
 			const BlockPatternRef pattern = GetBlockPattern(entry);
 
 			if (pattern.solid)
@@ -705,7 +697,7 @@ TraceResult TraceTerrain(float3 in_origin, float3 in_direction, float in_tEnd, C
 
 					if (material != 0)
 					{
-						result.material = material;
+						result.material = pattern.colourBase + material;
 						result.t = voxel.t;
 						result.normal = voxel.normal;
 						result.voxel = voxel.cell;

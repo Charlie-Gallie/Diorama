@@ -20,6 +20,7 @@ struct FollowCameraSettings;
 struct LightSettings;
 struct PostSettings;
 struct ShadingSettings;
+struct StartSettings;
 
 // What the debug UI is allowed to see and change.
 // The convention is that pointers are writable - devtools writes through them and the engine reads the
@@ -55,6 +56,7 @@ struct DebugUiContext
 	LightSettings* lights = nullptr;
 	AtmosphereSettings* atmosphere = nullptr;
 	PostSettings* post = nullptr;
+	StartSettings* start = nullptr;
 
 	// Times a fixed list of shading setups from the first preset and logs the results
 	bool* startBenchmark = nullptr;

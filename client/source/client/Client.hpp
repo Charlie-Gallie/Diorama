@@ -44,6 +44,9 @@ struct WindowOptions
 	int32_t width = 1280;
 	int32_t height = 720;
 	bool isMaximised = false;
+
+	// Whether it can fill the screen from the start, if that is how the game was last played.
+	bool canStartFullscreen = true;
 };
 
 // One player's game: the window, their input, the camera and everything drawn. It decides nothing about

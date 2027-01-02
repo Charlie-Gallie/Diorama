@@ -341,7 +341,7 @@ float3 ShadeVoxel(SceneHit in_hit, float3 in_worldPoint, float3 in_direction, Li
 	// in_hit.gridNormal stays the geometric normal. Shadow rays are offset along it and the
 	// ambient hemisphere is built from it, so it has to be the face the ray actually entered.
 	// The shading normal only feeds the light response
-	const float3 gridShadingNormal = shadingA.w > 0.5f
+	const float3 gridShadingNormal = isDetailed && shadingA.w > 0.5f
 		? ShadingNormal(model, gridPoint, in_hit.gridNormal, voxelsPerPixel)
 		: in_hit.gridNormal;
 
@@ -384,7 +384,7 @@ float3 ShadeVoxel(SceneHit in_hit, float3 in_worldPoint, float3 in_direction, Li
 	occlusion.visibility = 1.0f;
 	occlusion.occluderColour = float3(1.0f, 1.0f, 1.0f);
 
-	if (shadingB.w > 0.5f && in_lighting.hasOcclusion && (in_hit.terrain && IsOpenGround(gridPoint, in_hit.gridNormal)) == false)
+	if (isDetailed && shadingB.w > 0.5f && in_lighting.hasOcclusion && (in_hit.terrain && IsOpenGround(gridPoint, in_hit.gridNormal)) == false)
 	{
 		occlusion = VoxelAmbientOcclusion(model, gridPoint, in_hit.gridNormal);
 	}
@@ -628,7 +628,7 @@ float4 main(PSInput in_input) : SV_Target
 	}
 
 	// Drawn after the shading has run, so the counts include everything this pixel paid for
-	if (shadingC.x > 0.5f)
+	if (isDetailed && shadingC.x > 0.5f)
 	{
 		return float4(HeatColour((float)GetCount(), shadingC.y), 1.0f);
 	}

@@ -90,6 +90,7 @@ Options ReadOptions(const ClientConfig& in_config)
 		if (argument.starts_with(windowedArgument))
 		{
 			options.window.isMaximised = false;
+			options.window.canStartFullscreen = false;
 			ReadWindowSize(argument.substr(windowedArgument.size()), options.window.width, options.window.height);
 		}
 		else if (argument == benchmarkArgument)

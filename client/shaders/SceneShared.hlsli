@@ -19,14 +19,9 @@ namespace solar::shader
 	using uint = uint32_t;
 #endif
 
-	// Voxels per side of a coarse cell. 16 is the measured optimum: 4, 8, 16 and 32 gave roughly
-	// 14.5, 10.3, 7.4 and 10.8 ms on the same scene. Too small and the coarse walk costs as much as
-	// it saves, too large and a cell holding one voxel still drags the ray through all of it
-	static const int coarseCell = 16;
-
-	// Steps the fine walk may take inside one coarse cell. It has to cover the cell's diagonal,
-	// which is three cells' worth of axis crossings, so it follows the cell size
-	static const int maxFineSteps = 4 * coarseCell;
+	// In the models' voxels, anything above this is air, and is this plus how many voxels away the nearest solid one is
+	// along whichever axis is furthest. Up to this are the materials, so it is also the most colors that models can share.
+	static const int voxelAir = 224;
 
 	// The terrain's units, which world/Block.hpp also defines. The renderer checks the two agree
 	static const int voxelsPerMetre = 40;
@@ -177,7 +172,7 @@ namespace solar::shader
 	struct ModelData
 	{
 		// Models are stacked along z in the atlas, so the slice each starts at is all it takes to find it
-		float4 place; // x first slice of its voxels, y first slice of its coarse cells, w voxel size in metres
+		float4 place; // x first slice of its voxels, w voxel size in metres
 		float4 size; // xyz size in voxels
 	};
 
